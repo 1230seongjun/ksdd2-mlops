@@ -43,6 +43,7 @@ infra/mlops/
 │   ├── 002_accounts.sql           # 계정 관련 SQL
 │   ├── 003_grafana_reader.sql     # Grafana 읽기 전용 권한 설정
 │   ├── 004_inference_review.sql   # 검사 결과 검토 관련 SQL
+│   ├── 005_detector_threshold.sql # 탐지 임계값 컬럼 추가
 │   └── README.md                  # DB 상세 문서
 ├── experiments-ui/                # MLflow 실험 대시보드
 ├── mlflow/

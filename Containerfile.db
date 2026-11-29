@@ -9,6 +9,7 @@ COPY infra/mlops/db/001_inference_schema.sql \
      infra/mlops/db/002_accounts.sql \
      infra/mlops/db/003_grafana_reader.sql \
      infra/mlops/db/004_inference_review.sql \
+     infra/mlops/db/005_detector_threshold.sql \
      /schema/
 
 # 빈 데이터 폴더로 처음 뜰 때 공식 이미지가 /docker-entrypoint-initdb.d 의 스크립트를 한 번 실행한다

@@ -23,10 +23,10 @@
 | 테이블 | SQL에 정의된 컬럼 |
 | --- | --- |
 | `inference_requests` | `id`, `created_at`, `filename`, `model_choice`, `prediction`, `total_latency_ms`, `reviewed_label`, `reviewed_at`, `user_id`, `review_status`, `reviewed_defect_type`, `reviewed_boxes` |
-| `detector_results` | `request_id`, `model_name`, `model_version`, `anomaly_score`, `is_defect`, `latency_ms` |
+| `detector_results` | `request_id`, `model_name`, `model_version`, `anomaly_score`, `is_defect`, `latency_ms`, `threshold`(005) |
 | `classifier_results` | `request_id`, `model_name`, `model_version`, `defect_type`, `confidence`, `regions`, `latency_ms` |
 
-**[확인 필요] 탐지 임계값 컬럼:** 현재 `db.py`는 `detector_results.threshold`를 INSERT·SELECT한다. 그러나 저장소의 `001`~`004` SQL에는 해당 컬럼 생성이 없다. 운영 `\d public.detector_results`와 마이그레이션 이력을 대조해야 한다. 위 표는 SQL 정의이며 `threshold`가 운영에서 없다고 확정한 것은 아니다. 이번 변경은 README만 수정하며 SQL을 임의로 추가·실행하지 않는다.
+**탐지 임계값 컬럼:** `db.py`는 `detector_results.threshold`를 INSERT·SELECT하지만 `001`~`004`에는 이 컬럼을 만드는 SQL이 없어, 새 DB에서는 검사 결과 저장이 `column "threshold" ... does not exist`로 실패했습니다(로컬 실행에서 확인). `005_detector_threshold.sql`이 `ADD COLUMN IF NOT EXISTS`로 추가합니다. 운영 DB에 이미 수동으로 추가돼 있었다면 아무것도 바꾸지 않습니다. 운영에 실제로 있었는지는 여전히 `\d public.detector_results`로 확인이 필요합니다.
 
 | 원래 모델 결과 | 작업자 판단 | 사용 방식 |
 | --- | --- | --- |
@@ -101,6 +101,7 @@ erDiagram
 | [002_accounts.sql](002_accounts.sql) | 계정·초대·세션, 요청 user_id·인덱스 추가 |
 | [003_grafana_reader.sql](003_grafana_reader.sql) | Grafana 조회 역할·권한 |
 | [004_inference_review.sql](004_inference_review.sql) | 검토 컬럼·CHECK·대기 큐 추가 |
+| [005_detector_threshold.sql](005_detector_threshold.sql) | `detector_results.threshold` 추가 (이미 있으면 그대로) |
 
 SQL 파일의 존재와 운영 적용 완료는 별개다. 기존 DB에 초기 SQL을 반복 실행하지 않는다. DB 변경은 실제 스키마·적용 이력을 확인한 뒤 별도 작업으로 수행한다.
 
