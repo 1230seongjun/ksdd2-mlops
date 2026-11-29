@@ -104,3 +104,16 @@ Prometheus와 Grafana는 공식 이미지를 버전을 고정해 씁니다(`dock
 - `infra/`의 compose 파일과 모니터링 · 알림 코드는 운영 당시 구성 그대로 둡니다. 로컬 실행에서도 DB 스키마(`infra/mlops/db/*.sql`), Grafana 대시보드, 실험 대시보드 코드는 같은 파일을 그대로 씁니다.
 - 운영 배포 워크플로(`deploy`, `ncr-check`, `runner-check`, `train`)와 `deploy_stack.sh`는 `docs/operations/`로 옮겨 기록으로 보존합니다. NHN 시크릿과 자가 호스팅 러너가 있어야 동작해서, `.github/workflows/`에 두면 공개 저장소의 PR마다 실패하거나 러너를 기다리며 멈추기 때문입니다. 운영 당시 상태 그대로의 저장소는 태그 `v1.0-operated`에서 볼 수 있습니다.
 - main CI는 기존 테스트(`ci.yaml`)에 더해, 받은 사람과 같은 방법으로 이미지 3개를 빌드하고 실행해 확인하는 워크플로를 둡니다. README의 실행 방법이 실제로 동작하는지 PR마다 확인하기 위해서입니다.
+
+## 8. 직접 실행해 보며 고친 것
+
+4GB 메모리 · 2코어(Ivy Bridge, AVX2 없음) 가상머신에서 받은 사람과 같은 순서로 실행해 보며 찾은 문제와 고친 방법입니다.
+
+| 증상 | 원인 | 고친 방법 |
+|---|---|---|
+| 검사 결과가 검사 이력에 저장되지 않음 | 추론 API는 `detector_results.threshold`를 저장하는데 스키마 SQL(001~004)에 이 컬럼이 없었음(운영 DB에는 수동으로 추가돼 있던 것으로 보임) | `005_detector_threshold.sql` 추가 (`ADD COLUMN IF NOT EXISTS`라 운영 DB에도 안전) |
+| 재학습한 모델을 API가 불러오지 못함 | MLflow DB 드라이버를 psycopg(v3)로 바꾸자 모델 버전 조회 SQL이 `integer = character varying`으로 실패 | 운영과 같은 psycopg2로 되돌림 |
+| 결함 분류 재학습이 강제 종료(exit 137) | 배치 8에서 학습 프로세스가 2GB를 넘어 메모리 부족 | CPU 설정에서 배치 4, MLflow 작업 프로세스 1개 |
+| 실행 직후 로그인까지 502 | API가 기본 모델을 다 불러올 때까지 요청을 받지 않음 | 모델을 모두 백그라운드에서 불러오고, 검사만 "모델 준비 중"(503)으로 답함 |
+| "선택 모델을 불러오는 중"이 5분 넘게 이어지다 시간 초과 | ① 화면이 기본 모델과 같은 조합을 따로 준비해 달라고 해서 같은 모델을 두 번 받음 ② 모델 파일을 MLflow 서버를 거쳐 받아 2코어에서 모델 하나에 3~4분 | ① 모델 주소마다 잠금을 두어 한 번만 받음 ② 모델 파일을 볼륨에서 직접 읽음(`--no-serve-artifacts`). 233초 → 14초 |
+| 실제 이미지로 검사하면 API가 소리 없이 죽음 | 이 CPU에서 MKL이 이상 탐지 점수 계산(`torch.cdist`)의 제곱근을 AVX-512 코드로 실행(invalid opcode). faulthandler와 심볼 조회로 위치를 찾고, 죽는 입력을 저장해 새 프로세스에서 재현 | AVX2가 없는 CPU에서만 `MKL_CBWR=COMPATIBLE` (`deploy/app/cpu-env.sh`). AVX2 이상 CPU는 아무것도 바꾸지 않음 |

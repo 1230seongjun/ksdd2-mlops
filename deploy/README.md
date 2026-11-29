@@ -1,0 +1,34 @@
+# deploy — 로컬 실행 구성
+
+노트북 한 대에서 불량제로를 실행하기 위한 Podman 구성입니다. 운영에서는 NHN Cloud 서버 두 대와 사설 네트워크를 썼지만, 여기서는 같은 기능을 **db · app · web 3계층**(Pod 3개)으로 다시 묶었습니다. 왜 이렇게 바꿨는지는 [로컬 실행 설계](../docs/local-run-design.md)에 있습니다.
+
+## 실행
+
+```bash
+# 저장소 최상위에서 (이미지 3개는 최상위의 Containerfile.* 로 빌드)
+deploy/up.sh                 # 네트워크 2개를 만들고 Pod 3개를 띄움
+deploy/down.sh               # 종료 (데이터 유지)
+deploy/down.sh --volumes     # 종료 + 데이터 · 모델 등록 기록까지 지움 (처음 상태로)
+```
+
+## 파일
+
+| 파일 · 폴더 | 내용 |
+|---|---|
+| `up.sh` · `down.sh` | 실행 · 종료 스크립트. 이미지가 있는지 확인하고, 계층 사이 네트워크를 만든 뒤 `podman kube play`로 띄웁니다 |
+| `db.yaml` | db 계층 Pod `ksdd2-db` (PostgreSQL) |
+| `app.yaml` | app 계층 Pod `ksdd2-app` (추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana) |
+| `web.yaml` | web 계층 Pod `ksdd2-web` (nginx. 바깥에 열리는 곳은 여기뿐) |
+| `demo-config.yaml` | 로컬 전용 데모 값(DB 비밀번호, 데모 관리자 계정 등). 운영 비밀값이 아닙니다 |
+| [`app/`](app/) | app 계층이 쓰는 스크립트와 설정 (모델 · 데이터셋 받기, 시작 스크립트, 재학습 데이터 만들기) |
+| [`db/`](db/) | db 계층 초기화 스크립트 |
+| [`web/`](web/) | web 계층 nginx 설정 |
+
+## 네트워크
+
+| 네트워크 | 연결 | 이유 |
+|---|---|---|
+| `ksdd2-app-db` (192.168.210.0/24) | app ↔ db | DB는 app 계층만 접근 |
+| `ksdd2-web-app` (192.168.220.0/24) | web ↔ app | web 계층은 DB에 닿지 않음. nginx는 고정 주소 192.168.220.10 (Grafana가 이 주소에서 온 인증 헤더만 믿음) |
+
+포트는 모두 `127.0.0.1`에만 열립니다(8080 검사 화면, 5000 MLflow, 8502 실험 대시보드).

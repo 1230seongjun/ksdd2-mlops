@@ -14,5 +14,5 @@ NHN 시크릿(NCR 키 등)과 서버마다 설치한 자가 호스팅 러너가 
 | `runner-check.yaml` | 서버별 자가 호스팅 러너 동작 점검 | 자가 호스팅 러너 |
 | `train.yaml` | 학습 PC(Windows GPU)에서 모델 학습 실행 | 자가 호스팅 러너(`windows`, `gpu`) |
 
-현재 main의 CI는 [`.github/workflows/ci.yaml`](../../../.github/workflows/ci.yaml)(스모크 테스트)과
+이 브랜치(`local-run/3tier-jsj`)의 CI는 [`.github/workflows/ci.yaml`](../../../.github/workflows/ci.yaml)(스모크 테스트)과
 [`.github/workflows/local-build.yaml`](../../../.github/workflows/local-build.yaml)(받은 사람과 같은 방법으로 이미지 3개를 빌드해 실행 확인)입니다.

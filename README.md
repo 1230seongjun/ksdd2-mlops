@@ -6,10 +6,13 @@
 
 NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.25
 
+**이 브랜치(`local-run/3tier-jsj`)는 운영이 끝난 뒤 누구나 노트북 한 대에서 실행해 볼 수 있게 다시 구성한 버전입니다.**<br>
+운영 당시 상태는 [`main`](https://github.com/1230seongjun/ksdd2-mlops/tree/main) · 태그 [`v1.0-operated`](https://github.com/1230seongjun/ksdd2-mlops/tree/v1.0-operated)에 있습니다.
+
 <br>
 
-[![CI](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/ci.yaml/badge.svg)](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/ci.yaml)
-[![Local build](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/local-build.yaml/badge.svg)](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/local-build.yaml)
+[![CI](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/ci.yaml/badge.svg?branch=local-run/3tier-jsj)](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/ci.yaml?query=branch%3Alocal-run%2F3tier-jsj)
+[![Local build](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/local-build.yaml/badge.svg?branch=local-run/3tier-jsj)](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/local-build.yaml?query=branch%3Alocal-run%2F3tier-jsj)
 ![Dataset License](https://img.shields.io/badge/Dataset-CC_BY--NC--SA_4.0-lightgrey?style=flat-square)
 
 
@@ -19,6 +22,7 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 ![MLflow](https://img.shields.io/badge/MLflow_3.6-0194E2?style=flat-square&logo=mlflow&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-4169E1?style=flat-square&logo=postgresql&logoColor=white)
 <br>
+![Podman](https://img.shields.io/badge/Podman-892CA0?style=flat-square&logo=podman&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![Nginx](https://img.shields.io/badge/Nginx-009639?style=flat-square&logo=nginx&logoColor=white)
 ![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?style=flat-square&logo=prometheus&logoColor=white)
@@ -28,7 +32,7 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 
 <br>
 
-[소개](#-프로젝트-소개) · [검사 방식](#-검사-방식) · [모델](#-모델) · [아키텍처](#-아키텍처) · [CI/CD](#-cicd) · [로컬에서 실행하기](#-로컬에서-실행하기) · [로드맵](#-로드맵) · [팀](#-팀)
+[로컬에서 실행하기](#-로컬에서-실행하기) · [소개](#-프로젝트-소개) · [검사 방식](#-검사-방식) · [모델](#-모델) · [아키텍처](#-아키텍처) · [CI/CD](#-cicd) · [저장소 구조](#-저장소-구조) · [로드맵](#-로드맵) · [팀](#-팀)
 
 </div>
 
@@ -54,6 +58,7 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 - **사람과 함께하는 검사:** 불량 판정에서 위치나 유형을 확인하지 못하면 작업자가 정상 · 불량과 결함 유형을 확정하고 필요한 박스를 지정. 모델 원본 결과와 작업자 판단은 DB에 구분해 저장
 - **검사 이력 · 모니터링:** 작업자별 검사 결과를 DB에 쌓고, 작업자 · 관리자 대시보드와 Slack · 카카오톡 알림(12개 규칙)으로 감시
 - **재학습 · 자동 배포:** GPU 서버에서 매주 정기 재학습(cron)과 관리자 버튼 재학습을 지원하고, 새 모델은 MLflow 등록 후 자동 배포
+- **노트북 한 대에서 실행:** 운영 구성을 db · app · web 3계층 Podman 구성으로 다시 묶어, 운영 최종 모델로 검사 → 재검토 → 작업자 확정 이미지로 재학습까지 그대로 해 볼 수 있음
 
 ### ✨ 주요 결과
 
@@ -66,6 +71,65 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 ### 📅 진행 단계
 
 `문제 정의` → `데이터 · 설계` → `베이스라인 · PoC` → `모델 · 설계 개선` → `서빙 · 통합` → `최종 정리 · 발표`
+
+<br>
+
+---
+
+## 💻 로컬에서 실행하기
+
+운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 3계층으로 다시 구성했습니다. 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 함께 들어가서, 실행하면 바로 검사할 수 있습니다. 바꾼 이유와 구성, 실행해 보며 고친 문제는 [로컬 실행 설계](docs/local-run-design.md)에 정리했습니다.
+
+**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상 · 디스크 여유 15GB 정도(app 이미지에 PyTorch가 들어갑니다) · 메모리 4GB 이상 · 인터넷(빌드할 때만)
+
+### 1. 빌드하고 실행하기
+
+```bash
+git clone -b local-run/3tier-jsj https://github.com/1230seongjun/ksdd2-mlops.git
+cd ksdd2-mlops
+
+podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
+podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .   # 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다
+podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
+
+deploy/up.sh
+```
+
+- 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
+- `up.sh` 후 1분쯤 지나면 로그인할 수 있고, 모델을 불러오면(수십 초) 검사할 수 있습니다. 준비 확인: `curl -s http://localhost:8080/api/health` → `"model_loaded":true,"classifier_loaded":true`
+
+| 주소 | 내용 |
+|---|---|
+| http://localhost:8080 | 검사 화면 — 데모 관리자 `admin@example.com` / `localdemo-admin` |
+| http://localhost:8080/grafana/ | 모니터링 대시보드 (검사 화면에 로그인한 뒤) |
+| http://localhost:5000 | MLflow (실험 기록 · 모델 Registry) |
+| http://localhost:8502 | 실험 비교 대시보드 |
+
+### 2. 해 볼 것
+
+1. **검사:** 이미지 검사 탭에서 KSDD2 이미지를 올립니다. 검사용 이미지는 이미지 안에 들어 있어 이렇게 꺼낼 수 있습니다.
+   ```bash
+   mkdir samples && podman cp ksdd2-app-trainer:/opt/ksdd2/dataset/. samples/
+   ```
+   `samples/정상`, `samples/청색 결함` 등 폴더별로 들어 있습니다(가로 184 × 세로 597 PNG).
+2. **재검토:** 불량으로 판정했는데 결함 위치(박스)나 유형을 찾지 못한 결과는 재검토 대기로 갑니다. 작업자가 정상 · 불량과 결함 유형 · 박스를 확정합니다.
+3. **재학습:** 재학습 탭에서 **이상 탐지** 또는 **결함 분류**를 고르고 "모델 등록"을 체크해 시작합니다. 기본 데이터셋에 **작업자가 재검토에서 확정한 검사 이미지**를 더해 CPU로 학습하고(로그에 `기본 N장 + 작업자 확정 M장`), 로컬 MLflow에 v2부터 등록합니다. `podman restart ksdd2-app-api`를 하면 새 버전을 기본 모델로 불러옵니다.
+4. **모니터링:** 모니터링 탭(Grafana)에서 운영 때 쓰던 대시보드로 API 지표와 검사 이력을 봅니다.
+
+### 3. 구성
+
+| 계층 | Pod | 내용 |
+|---|---|---|
+| web | `ksdd2-web` | nginx: 검사 화면, `/api` · `/grafana` 전달 (바깥에 열리는 곳은 여기뿐) |
+| app | `ksdd2-app` | 추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana |
+| db | `ksdd2-db` | PostgreSQL (MLflow 메타데이터, 검사 이력) — web 계층과는 네트워크가 분리돼 닿지 않음 |
+
+- **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 app 이미지를 빌드할 때 GitHub Release에서 받아 sha256을 확인합니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
+- **CPU 학습:** GPU 없이 돌도록 이상 탐지는 파인튜닝을 끄고, 결함 분류는 5에폭으로 줄였습니다(2코어 기준 결함 분류 약 1시간). 로컬 재학습은 흐름을 보여 주는 용도이고, 성능은 운영 모델이 맡습니다.
+- **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`deploy/app/cpu-env.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
+- **종료:** `deploy/down.sh` (데이터 유지) · `deploy/down.sh --volumes` (처음 상태로)
+- 포트는 모두 `127.0.0.1`에만 열립니다. 가상머신에서 실행했다면 SSH 터널(`ssh -L 8080:127.0.0.1:8080 …`)로 접속합니다.
+- 데모 계정 · 비밀번호는 로컬 전용 값이며 [`deploy/demo-config.yaml`](deploy/demo-config.yaml)에 있습니다.
 
 <br>
 
@@ -344,7 +408,7 @@ flowchart LR
 
 > 셀프 호스티드 러너는 PR에서 실행하지 않습니다 (main push와 수동 실행만).
 
-> 위 배포 흐름은 운영 당시 구성입니다. NHN 시크릿과 서버별 러너가 있어야 동작해서, 워크플로와 배포 스크립트는 [docs/operations/github-actions](docs/operations/github-actions/)로 옮겨 기록으로 보존했습니다. 지금 main에서는 스모크 테스트(`ci.yaml`)와, 받은 사람과 같은 방법으로 이미지 3개를 빌드해 실행까지 확인하는 `local-build.yaml`이 돕니다.
+> 위 배포 흐름은 운영 당시 구성입니다. NHN 시크릿과 서버별 러너가 있어야 동작해서, 워크플로와 배포 스크립트는 [docs/operations/github-actions](docs/operations/github-actions/)로 옮겨 기록으로 보존했습니다. 이 브랜치에서는 push마다 스모크 테스트(`ci.yaml`)와, 받은 사람과 같은 방법으로 이미지 3개를 빌드해 실행까지 확인하는 `local-build.yaml`이 돕니다([설명](.github/workflows/README.md)).
 
 <br>
 
@@ -354,63 +418,25 @@ flowchart LR
 
 ```
 Containerfile.db · .app · .web   로컬 실행 이미지 3개 (db · app · web 계층)
-deploy/               로컬 실행 매니페스트(kube play) · 실행 스크립트 · 계층별 설정
-.github/workflows/    CI(ci.yaml) · 로컬 실행 검증(local-build.yaml)
-infra/
-├── mlops/            MLflow · PostgreSQL · 실험 대시보드
-└── service/          Nginx · Prometheus · Grafana · 알림(monitoring/)
+deploy/               로컬 실행: Pod 매니페스트(kube play) · 실행/종료 스크립트 · 계층별 설정
 serving/
 ├── api/              추론 API (FastAPI)
-├── web/              검사 화면 (로그인 · 검사 이력)
-└── tests/            PR마다 실행하는 스모크 테스트
+├── web/              검사 화면
+└── tests/            스모크 테스트
 model/
 ├── 이상치 모델/       이상 탐지 학습 (PatchCore)
 ├── 분류 모델/         결함 유형 분류 학습 (U-Net)
-└── common.yaml       두 모델 공통 설정
-docs/                 README 이미지 · 로컬 실행 설계 · 운영 당시 CI/CD 기록(operations/)
+├── 주간 자동 학습/    운영 정기 재학습 (cron)
+└── gpu_training_api.py · run_training.sh   재학습 API · 학습 실행기
+infra/                운영 서버 스택 (로컬 이미지가 일부 코드 · 설정을 가져다 씀)
+├── mlops/            MLflow · PostgreSQL(스키마 SQL) · 실험 대시보드 · 백업
+└── service/          Nginx · Prometheus · Grafana · 카카오 알림 중계
+docs/                 로컬 실행 설계 · README 그림 · 운영 당시 CI/CD 기록(operations/)
+.github/workflows/    CI (스모크 테스트 · 로컬 실행 빌드 검증)
 ```
 
-> 각 스택의 실행 방법과 설정은 폴더별 README(`infra/mlops`, `infra/service`, `serving/api`)에 있습니다.
-
-<br>
-
----
-
-## 💻 로컬에서 실행하기
-
-운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 3계층으로 다시 구성했습니다. 바꾼 이유와 구성은 [로컬 실행 설계](docs/local-run-design.md)에 정리했습니다.
-
-**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상, 디스크 여유 15GB 정도 (app 이미지에 PyTorch가 들어갑니다), 메모리 4GB 이상 (CPU 재학습 기준)
-
-```bash
-git clone https://github.com/1230seongjun/ksdd2-mlops.git
-cd ksdd2-mlops
-
-podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
-podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
-
-deploy/up.sh
-```
-
-| 주소 | 내용 |
-|---|---|
-| http://localhost:8080 | 검사 화면 — 데모 관리자 `admin@example.com` / `localdemo-admin` |
-| http://localhost:8080/grafana/ | 모니터링 대시보드 (검사 화면에 로그인한 뒤) |
-| http://localhost:5000 | MLflow (실험 기록 · 모델 Registry) |
-| http://localhost:8502 | 실험 비교 대시보드 |
-
-| 계층 | Pod | 내용 |
-|---|---|---|
-| web | `ksdd2-web` | nginx: 검사 화면, `/api` · `/grafana` 전달 (바깥에 열리는 곳은 여기뿐) |
-| app | `ksdd2-app` | 추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana |
-| db | `ksdd2-db` | PostgreSQL (MLflow 메타데이터, 검사 이력) — web 계층과는 네트워크가 분리돼 닿지 않음 |
-
-- **모델과 데이터:** 운영에서 쓰던 모델과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 app 이미지를 빌드할 때 GitHub Release에서 받습니다. 처음 실행하면 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)이 로컬 MLflow에 각각 v1로 등록되어 바로 검사할 수 있습니다.
-- **재학습:** 관리자로 로그인 → 재학습 → **이상 탐지** 또는 **결함 분류** 선택, "모델 등록" 체크. 데이터셋에 **작업자가 재검토에서 확정한 검사 이미지**(판정 · 결함 유형 · 박스)를 더해 CPU로 학습하고, v2부터 로컬 MLflow에만 등록합니다. CPU로 학습하므로 결함 분류는 5에폭으로 줄였고, 2코어 기준 약 1시간 걸립니다. `podman restart ksdd2-app-api`를 하면 새 버전을 기본 모델로 불러옵니다.
-- **종료:** `deploy/down.sh` (데이터 유지) · `deploy/down.sh --volumes` (처음 상태로)
-- 포트는 모두 `127.0.0.1`에만 열립니다. 가상머신에서 실행했다면 SSH 터널(`ssh -L 8080:127.0.0.1:8080 …`)로 접속합니다.
-- 데모 계정 · 비밀번호는 로컬 전용 값이며 [`deploy/demo-config.yaml`](deploy/demo-config.yaml)에 있습니다.
+- 폴더마다 무엇을 하는 곳인지, 로컬 실행에서 쓰는지를 README.md로 적어 두었습니다.
+- `Containerfile.*`이 최상위에 있는 이유: 이미지 3개가 `serving/` · `model/` · `infra/` · `deploy/`의 파일을 함께 가져가므로 빌드 기준 폴더(context)가 저장소 최상위여야 하고, 최상위에 두면 빌드 명령이 `podman build -f Containerfile.app .`처럼 짧아집니다.
 
 <br>
 
