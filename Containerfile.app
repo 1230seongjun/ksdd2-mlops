@@ -57,9 +57,16 @@ RUN sed -i \
 
 # Grafana 대시보드: 운영 대시보드 JSON 의 데이터 소스 자리표시자를 로컬 데이터 소스 uid 로 바꿔 넣는다
 # (운영에서는 Grafana 화면에서 가져오기 할 때 골랐던 값. 설정: deploy/app/grafana/datasources/datasources.yaml)
+# 검사 화면의 모니터링 탭은 uid 로 대시보드를 부른다 (serving/web/zerodefect-ui.html)
+#   worker-dashboard  작업자 탭: worker-dashboard.json (팀원 local-3tier 브랜치에서 가져온 운영 대시보드)
+#   admin-dashboard   관리자 탭: backend-flow.json 을 uid 만 바꿔서 (팀원 브랜치와 같은 방식. 운영 관리자 대시보드 JSON 은 남아 있지 않음)
 COPY infra/service/monitoring/grafana/dashboards/ /app/local/grafana/dashboards/files/
-RUN sed -i -e 's/\${DS_PROMETHEUS}/prometheus/g' -e 's/\${DS_INFERENCE}/inference/g' \
-      /app/local/grafana/dashboards/files/*.json
+RUN cd /app/local/grafana/dashboards/files \
+ && sed -i -e 's/\${DS_PROMETHEUS}/prometheus/g' -e 's/\${DS_INFERENCE}/inference/g' *.json \
+ && sed -e 's/"uid": "zerodefect-flow"/"uid": "admin-dashboard"/' backend-flow.json > admin-dashboard.json \
+ && grep -q '"uid": "admin-dashboard"' admin-dashboard.json \
+ && grep -q '"uid": "worker-dashboard"' worker-dashboard.json \
+ && rm backend-flow.json
 
 # 학습 서버(model/gpu_training_api.py)가 학습을 실행할 파이썬 (기본값은 운영 GPU 서버의 경로라 바꿔 준다)
 ENV GPU_TRAINING_PYTHON=/usr/local/bin/python \
