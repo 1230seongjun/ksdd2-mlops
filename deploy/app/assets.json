@@ -3,7 +3,7 @@
   "release_url": "https://github.com/1230seongjun/ksdd2-mlops/releases/download/assets-v1",
   "dataset": {
     "file": "ksdd2-dataset.tar.gz",
-    "sha256": ""
+    "sha256": "6d28dece28785c4657429906575d76d24f239cbb5e9958484459612bd690fbab"
   },
   "models": []
 }
