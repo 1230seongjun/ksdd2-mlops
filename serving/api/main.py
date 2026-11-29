@@ -160,26 +160,9 @@ async def lifespan(app: FastAPI):
     app.state.registry_models = {}
     app.state.registry_load_task = None
     app.state.registry_prepare_lock = asyncio.Lock()
-    started = time.perf_counter()
-
-    try:
-        app.state.sets["champion"]["detector"] = load_model(
-            MLFLOW_TRACKING_URI,
-            MODEL_URI
-        )
-
-        logger.info(
-            "Model loaded: champion detector %s (%.0fs)",
-            MODEL_URI,
-            time.perf_counter() - started
-        )
-
-    except Exception:
-        # API 서버 자체는 실행 유지
-        app.state.sets["champion"]["failed"] = True
-        logger.exception("Model loading failed")
-
-    # 나머지 모델은 서버 시작(/ready)을 늦추지 않도록 백그라운드에서 올린다.
+    # 모델은 모두 백그라운드에서 올린다. 모델 파일을 받는 동안에도 로그인 · 화면 · 이력 조회는 바로 되고,
+    # 검사는 모델이 준비될 때까지 503 "모델을 불러오는 중"으로 답한다. 준비 여부는 /ready 가 알려 준다.
+    # (예전에는 기본 이상 탐지 모델을 다 받을 때까지 서버가 요청을 받지 않아 로그인까지 502 로 실패했다)
     loading_task = asyncio.create_task(load_in_background(app))
 
     yield

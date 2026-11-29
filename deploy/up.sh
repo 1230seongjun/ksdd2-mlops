@@ -27,7 +27,8 @@ podman kube play --replace --network ksdd2-web-app:ip=192.168.220.10 web.yaml
 
 cat <<'MSG'
 
-실행했습니다. 처음에는 운영 모델 등록과 DB 초기화로 1~2분 걸립니다.
+실행했습니다. 1분쯤 뒤 로그인할 수 있고, 검사는 모델을 불러온 뒤(처음 실행은 몇 분) 됩니다.
+모델 준비 확인: curl -s http://localhost:8080/api/health  → "model_loaded":true,"classifier_loaded":true
   검사 화면     http://localhost:8080        (데모 관리자 admin@example.com / localdemo-admin)
   Grafana       http://localhost:8080/grafana/   (검사 화면에 로그인한 뒤)
   MLflow        http://localhost:5000
