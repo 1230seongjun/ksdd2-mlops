@@ -380,7 +380,7 @@ docs/                 README 이미지 · 로컬 실행 설계 · 운영 당시 
 
 운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 3계층으로 다시 구성했습니다. 바꾼 이유와 구성은 [로컬 실행 설계](docs/local-run-design.md)에 정리했습니다.
 
-**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상, 디스크 여유 15GB 정도 (app 이미지에 PyTorch가 들어갑니다)
+**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상, 디스크 여유 15GB 정도 (app 이미지에 PyTorch가 들어갑니다), 메모리 4GB 이상 (CPU 재학습 기준)
 
 ```bash
 git clone https://github.com/1230seongjun/ksdd2-mlops.git

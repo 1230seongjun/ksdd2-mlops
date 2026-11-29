@@ -44,12 +44,13 @@ COPY deploy/app/ /app/local/
 #   FINE_TUNE_STAGE 0      : 백본 파인튜닝은 CPU 로 너무 오래 걸려 끈다 (파인튜닝 전 PatchCore 로 학습)
 #   CORESET_POOL_SIZE 100000: coreset 후보 패치 30만 개(약 1.8GB 메모리)를 노트북에 맞게 줄인다
 #   EPOCHS 20 (결함 분류)   : 60 에폭은 CPU 로 너무 오래 걸려 줄인다. 조기 종료(PATIENCE)는 그대로
+#   BATCH_SIZE 4 (결함 분류): 배치 8 은 학습 프로세스가 2GB 넘게 써서 메모리 4GB VM 에서 OOM 으로 종료됨(확인함). 절반으로 줄인다
 RUN sed -i \
       -e 's#^FINE_TUNE_STAGE:.*#FINE_TUNE_STAGE: 0#' \
       -e 's#^CORESET_POOL_SIZE:.*#CORESET_POOL_SIZE: 100000#' \
       "/app/model/이상치 모델/config.yaml" \
- && sed -i -e 's#^EPOCHS:.*#EPOCHS: 20#' "/app/model/분류 모델/config.yaml" \
- && grep -E '^(FINE_TUNE_STAGE|CORESET_POOL_SIZE|EPOCHS):' "/app/model/이상치 모델/config.yaml" "/app/model/분류 모델/config.yaml"
+ && sed -i -e 's#^EPOCHS:.*#EPOCHS: 20#' -e 's#^BATCH_SIZE:.*#BATCH_SIZE: 4#' "/app/model/분류 모델/config.yaml" \
+ && grep -E '^(FINE_TUNE_STAGE|CORESET_POOL_SIZE|EPOCHS|BATCH_SIZE):' "/app/model/이상치 모델/config.yaml" "/app/model/분류 모델/config.yaml"
 
 # Grafana 대시보드: 운영 대시보드 JSON 의 데이터 소스 자리표시자를 로컬 데이터 소스 uid 로 바꿔 넣는다
 # (운영에서는 Grafana 화면에서 가져오기 할 때 골랐던 값. 설정: deploy/app/grafana/datasources/datasources.yaml)
