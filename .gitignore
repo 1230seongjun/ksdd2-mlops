@@ -39,3 +39,6 @@ infra/mlops/.env
 
 # GitHub Release 에 올릴 묶음 (deploy/app/pack_dataset.py · pack_model.py 출력, 저장소에는 올리지 않음)
 *.tar.gz
+
+# build.md 의 "검사" 단계에서 꺼낸 검사용 이미지 (데이터셋은 git 에 넣지 않음)
+samples/
