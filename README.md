@@ -6,6 +6,9 @@
 
 NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.25
 
+**이 `main` 브랜치는 NHN Cloud에서 운영하던 당시 상태입니다.** 운영이 끝나 서버가 없으므로 그대로는 실행되지 않습니다.<br>
+**노트북에서 직접 실행해 보려면 [`local-run/3tier-jsj`](https://github.com/1230seongjun/ksdd2-mlops/tree/local-run/3tier-jsj) 브랜치를 받아 주세요** → [로컬에서 실행하기](#-로컬에서-실행하기)
+
 <br>
 
 [![CI](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/ci.yaml/badge.svg)](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/ci.yaml)
@@ -28,7 +31,7 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 
 <br>
 
-[소개](#-프로젝트-소개) · [검사 방식](#-검사-방식) · [모델](#-모델) · [아키텍처](#-아키텍처) · [CI/CD](#-cicd) · [시작하기](#-시작하기) · [로드맵](#-로드맵) · [팀](#-팀)
+[로컬에서 실행하기](#-로컬에서-실행하기) · [소개](#-프로젝트-소개) · [검사 방식](#-검사-방식) · [모델](#-모델) · [아키텍처](#-아키텍처) · [CI/CD](#-cicd) · [운영 당시 학습 · 배포](#-운영-당시-학습--배포) · [로드맵](#-로드맵) · [팀](#-팀)
 
 </div>
 
@@ -52,8 +55,9 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 - **자동 배포 · 롤백:** main 병합 시 바뀐 이미지만 빌드해 배포하고, 헬스체크 실패 시 직전 버전으로 자동 복원
 - **분리된 네트워크:** 외부 공개는 HTTPS 입구 하나, 실험 기록 · DB는 공인 IP 없는 Private 서브넷
 - **사람과 함께하는 검사:** 불량 판정에서 위치나 유형을 확인하지 못하면 작업자가 정상 · 불량과 결함 유형을 확정하고 필요한 박스를 지정. 모델 원본 결과와 작업자 판단은 DB에 구분해 저장
-- **검사 이력 · 모니터링:** 작업자별 검사 결과를 DB에 쌓고, 작업자 · 관리자 대시보드와 Slack · 카카오톡 알림(12개 규칙)으로 감시
+- **검사 이력 · 모니터링:** 작업자별 검사 결과를 DB에 쌓고, 작업자 · 관리자 대시보드와 Slack · 카카오톡 알림(13개 규칙)으로 감시
 - **재학습 · 자동 배포:** GPU 서버에서 매주 정기 재학습(cron)과 관리자 버튼 재학습을 지원하고, 새 모델은 MLflow 등록 후 자동 배포
+- **노트북 한 대에서 실행:** 운영이 끝난 뒤 같은 기능을 db · app · web 3계층 Podman 구성으로 다시 묶어, 운영 최종 모델로 검사 → 재검토 → 작업자 확정 이미지로 재학습까지 해 볼 수 있게 했습니다([`local-run/3tier-jsj`](https://github.com/1230seongjun/ksdd2-mlops/tree/local-run/3tier-jsj) 브랜치)
 
 ### ✨ 주요 결과
 
@@ -66,6 +70,37 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 ### 📅 진행 단계
 
 `문제 정의` → `데이터 · 설계` → `베이스라인 · PoC` → `모델 · 설계 개선` → `서빙 · 통합` → `최종 정리 · 발표`
+
+<br>
+
+---
+
+## 💻 로컬에서 실행하기
+
+운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 운영이 끝난 뒤 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 3계층으로 다시 구성했습니다. 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋(GitHub Release)이 함께 들어가 실행하면 바로 검사할 수 있습니다.
+
+> ⚠️ 로컬 실행 파일은 **`local-run/3tier-jsj` 브랜치에만** 있습니다. `main`을 받으면 운영 당시 파일만 있어 실행되지 않으니, 꼭 브랜치를 지정해 받아 주세요.
+
+**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상 · 메모리 4GB 이상 · 디스크 여유 15GB 정도 · 인터넷(빌드할 때만)
+
+```bash
+git clone -b local-run/3tier-jsj https://github.com/1230seongjun/ksdd2-mlops.git
+cd ksdd2-mlops
+
+podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
+podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
+podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
+
+deploy/up.sh
+```
+
+실행 후 http://localhost:8080 에 데모 관리자 `admin@example.com` / `localdemo-admin`으로 로그인합니다.
+
+| 문서 (브랜치 `local-run/3tier-jsj`) | 내용 |
+|---|---|
+| [README](https://github.com/1230seongjun/ksdd2-mlops/tree/local-run/3tier-jsj#-로컬에서-실행하기) | 로컬 실행 요약, 구성, 저장소 구조 |
+| [build.md](https://github.com/1230seongjun/ksdd2-mlops/blob/local-run/3tier-jsj/build.md) | 실행 가이드: 준비 → 빌드 → 실행 → 접속 → 검사 · 재검토 · 재학습 → 문제 해결 |
+| [로컬 실행 설계](https://github.com/1230seongjun/ksdd2-mlops/blob/local-run/3tier-jsj/docs/local-run-design.md) | 외부 의존성을 어떻게 안으로 가져왔는지, 그 이유, 직접 실행해 보며 고친 문제 |
 
 <br>
 
@@ -344,6 +379,8 @@ flowchart LR
 
 > 셀프 호스티드 러너는 PR에서 실행하지 않습니다 (main push와 수동 실행만).
 
+> 위 배포 흐름은 운영 당시 구성입니다. 운영이 끝나 서버 · 러너가 없으므로 지금은 배포가 동작하지 않습니다. 로컬 실행 브랜치에서는 배포 워크플로를 기록으로 옮기고, 받은 사람과 같은 방법으로 이미지 3개를 빌드해 실행까지 확인하는 CI로 바꿨습니다([설명](https://github.com/1230seongjun/ksdd2-mlops/blob/local-run/3tier-jsj/.github/workflows/README.md)).
+
 <br>
 
 ---
@@ -374,7 +411,9 @@ docs/                 README 이미지
 
 ---
 
-## 🚀 시작하기
+## 🚀 운영 당시 학습 · 배포
+
+> NHN Cloud에서 운영할 때의 방법입니다. 서버 · 버킷 · 러너가 있어야 해서 지금은 그대로 실행되지 않습니다. 직접 실행해 보려면 [로컬에서 실행하기](#-로컬에서-실행하기)를 따라 주세요.
 
 ### 모델 학습 (GPU 서버 · 학습 PC)
 
@@ -417,9 +456,10 @@ python summary.py
 - [x] GitHub Actions + 셀프 호스티드 러너 자동 배포 · 롤백
 - [x] 로그인 · 검사 이력 · 검사 결과 DB 저장
 - [x] HTTPS, NCR 이미지 정리 정책
-- [x] 검사 결과 DB 기반 성능 저하 감지 → Slack · 카카오톡 알림 (12개 규칙)
+- [x] 검사 결과 DB 기반 성능 저하 감지 → Slack · 카카오톡 알림 (13개 규칙)
 - [x] 작업자 · 관리자 접근 구분, 재검토 최종 판정 · 유형 · 박스 DB 저장
-- [ ] 새 검사 이미지 · 재검토 라벨의 Object Storage 업로드 및 학습 데이터 연결 확인
+- [ ] 새 검사 이미지 · 재검토 라벨의 Object Storage 업로드 및 학습 데이터 연결 확인 (로컬 실행 브랜치에서는 검사 이미지를 볼륨에 저장하고 작업자 확정 이미지로 재학습하도록 구현)
+- [x] 노트북 한 대에서 실행하는 3계층 로컬 구성 — 데이터셋 · 모델은 GitHub Release ([`local-run/3tier-jsj`](https://github.com/1230seongjun/ksdd2-mlops/tree/local-run/3tier-jsj))
 - [ ] 폐기한 0.88 기준의 Grafana 패널 · 변수 · iframe URL · 관련 알림 정리
 - [ ] 재검사 후 이전 재검토 대기 기록 처리 검증
 - [x] GPU 서버 재학습 (cron 주 1회 · 관리자 버튼) → MLflow 등록 → 자동 배포
@@ -452,7 +492,8 @@ python summary.py
 - **KolektorSDD2:** https://www.vicos.si/resources/kolektorsdd2/
 - **라이선스:** CC BY-NC-SA 4.0
 
-> ⚠️ 원본 이미지와 이를 변형한 이미지, 재라벨링 데이터는 이 저장소에 포함하지 않습니다. 데이터셋은 비공개 Object Storage 버킷에 버전별로 보관합니다.
+> ⚠️ 원본 이미지와 이를 변형한 이미지, 재라벨링 데이터는 이 저장소(git)에 포함하지 않습니다. 운영 학습 데이터는 비공개 Object Storage 버킷에 버전별로 보관했습니다.
+> 로컬 실행용으로는 그중 약 50MB(184×597로 자른 이미지 + 팀이 정한 결함 유형 폴더 · 바운딩 박스)를 같은 라이선스(CC BY-NC-SA 4.0)와 출처 · 변경 내용을 함께 넣어 [GitHub Release `assets-v1`](https://github.com/1230seongjun/ksdd2-mlops/releases/tag/assets-v1)로 배포합니다.
 
 <br>
 
