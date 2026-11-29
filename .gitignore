@@ -42,3 +42,6 @@ infra/mlops/.env
 
 # build.md 의 "검사" 단계에서 꺼낸 검사용 이미지 (데이터셋은 git 에 넣지 않음)
 samples/
+
+# deploy/up.sh 단계별 출력
+logs/
