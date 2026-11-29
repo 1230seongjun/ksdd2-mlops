@@ -1,0 +1,221 @@
+# 불량제로 로컬 실행 가이드
+
+이 저장소를 받아 **노트북 한 대에서 불량제로를 빌드하고 실행하는 방법**입니다. 명령을 위에서부터 순서대로 따라 하면 됩니다.
+
+- 구성: db · app · web 3계층(Podman Pod 3개). 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 이미지에 들어가 실행 직후 바로 검사할 수 있습니다.
+- 왜 이렇게 구성했는지는 [로컬 실행 설계](docs/local-run-design.md), 프로젝트 전체 소개는 [README](README.md)에 있습니다.
+
+---
+
+## 1. 준비
+
+| 항목 | 기준 |
+|---|---|
+| Podman | 4.9 이상 (Docker가 아니라 Podman의 `kube play`를 씁니다) |
+| 메모리 | 4GB 이상 (결함 분류 재학습까지 하려면 필요) |
+| 디스크 | 여유 15GB 정도 (app 이미지에 PyTorch가 들어갑니다) |
+| 인터넷 | 빌드할 때만 (기반 이미지 · 패키지 · GitHub Release의 데이터셋과 모델) |
+
+**확인한 환경:** Rocky Linux 가상머신(2코어 · 4GB, AVX2 없는 CPU), GitHub Actions `ubuntu-24.04`(Podman 4.9.3). macOS · Windows는 아직 확인하지 않았습니다.
+
+### Podman 설치
+
+```bash
+# Rocky Linux · RHEL · Fedora
+sudo dnf install -y podman
+
+# Ubuntu 24.04 이상 (22.04의 기본 패키지는 3.4라 4.9 이상을 따로 설치해야 합니다)
+sudo apt-get update && sudo apt-get install -y podman
+
+podman --version   # 4.9 이상인지 확인
+```
+
+macOS · Windows는 [Podman Desktop](https://podman-desktop.io/)이나 `podman machine`으로 리눅스 가상머신을 만들어 씁니다. 가상머신의 기본 메모리(2GB)로는 부족하니 늘려 주세요.
+
+```bash
+podman machine init --cpus 2 --memory 6144 --disk-size 40
+podman machine start
+```
+
+---
+
+## 2. 받기
+
+```bash
+git clone -b local-run/3tier-jsj https://github.com/1230seongjun/ksdd2-mlops.git
+cd ksdd2-mlops
+```
+
+> `-b local-run/3tier-jsj`를 꼭 붙여 주세요. 기본 브랜치(`main`)는 운영 당시 상태라 로컬 실행 파일이 없습니다.
+
+---
+
+## 3. 이미지 3개 빌드
+
+저장소 최상위에서 실행합니다.
+
+```bash
+podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
+podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
+podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
+```
+
+| 이미지 | 내용 | 걸리는 시간(참고) |
+|---|---|---|
+| `db` | PostgreSQL 16 + 검사 이력 스키마 | 1분 이내 |
+| `app` | Python 3.11 + CPU PyTorch + 추론 API · MLflow · 학습 서버 · 실험 대시보드, GitHub Release에서 받은 데이터셋(약 50MB) · 모델 2개(약 210MB). 받은 파일은 sha256으로 확인합니다 | 처음 수 분~수십 분 (인터넷 속도에 따라) |
+| `web` | nginx + 검사 화면 | 1분 이내 |
+
+빌드 확인:
+
+```bash
+podman images | grep ksdd2
+```
+
+---
+
+## 4. 실행
+
+```bash
+deploy/up.sh
+```
+
+`up.sh`는 계층 사이 네트워크 2개를 만들고 db → app → web 순서로 Pod를 띄웁니다. 처음 실행하면 app 계층이 다음을 자동으로 합니다.
+
+1. DB와 MLflow가 뜰 때까지 기다림
+2. 이미지 안의 운영 모델 2개를 로컬 MLflow에 v1로 등록
+3. 데모 관리자 계정 생성
+4. 추론 API 시작 → 모델을 백그라운드에서 불러옴
+
+**준비 확인** (1~2분 뒤):
+
+```bash
+curl -s http://localhost:8080/api/health; echo
+# {"status":"ok","model_loaded":true,"classifier_loaded":true} 이면 검사할 수 있습니다
+```
+
+- `"model_loaded":false`면 모델을 불러오는 중입니다. 로그인과 화면은 먼저 쓸 수 있고, 검사만 잠시 기다리면 됩니다.
+- 진행 상황 보기: `podman logs -f ksdd2-app-api` (`[bootstrap]` 줄과 `Model loaded:` 두 줄이 나오면 준비 완료)
+
+---
+
+## 5. 접속
+
+| 주소 | 내용 |
+|---|---|
+| http://localhost:8080 | 검사 화면 — 데모 관리자 `admin@example.com` / `localdemo-admin` |
+| http://localhost:8080/grafana/ | 모니터링 대시보드 (검사 화면에 로그인한 뒤) |
+| http://localhost:5000 | MLflow (실험 기록 · 모델 Registry) |
+| http://localhost:8502 | 실험 비교 대시보드 |
+
+포트는 보안을 위해 모두 `127.0.0.1`(실행한 컴퓨터 자신)에만 열립니다. **가상머신이나 원격 서버에서 실행했다면** 내 PC에서 SSH 터널을 열고 내 PC 브라우저로 접속합니다.
+
+```bash
+# 내 PC의 터미널(PowerShell도 같음)에서. 이 창을 열어 둔 동안 터널이 유지됩니다
+ssh -L 8080:127.0.0.1:8080 -L 5000:127.0.0.1:5000 -L 8502:127.0.0.1:8502 <계정>@<서버 주소> -p <SSH 포트>
+```
+
+---
+
+## 6. 해 볼 것
+
+### 검사
+
+검사용 이미지(KSDD2, 가로 184 × 세로 597 PNG)는 app 이미지 안에 들어 있어 이렇게 꺼낼 수 있습니다.
+
+```bash
+mkdir -p samples && podman cp ksdd2-app-trainer:/opt/ksdd2/dataset/. samples/
+ls samples   # 정상/  갈적색결함/  청색 결함/  표면 결함/  흑색 결함/  coco.json
+```
+
+검사 화면의 **이미지 검사** 탭에서 이미지를 추가하고(폴더째 끌어 놓아도 됨) 검사를 실행합니다. 이상 탐지가 불량으로 판정하면 결함 분류가 유형 · 위치 박스 · 확신도를 붙입니다.
+
+### 재검토
+
+불량으로 판정했는데 결함 위치(박스)나 유형을 찾지 못한 결과는 재검토 대기로 갑니다. 작업자가 정상 · 불량과 결함 유형 · 박스를 정해 확정합니다. 저장됐는지 확인:
+
+```bash
+podman exec ksdd2-db-postgres psql -U mlflow -d inference -c "
+SELECT id, prediction, review_status, reviewed_label, reviewed_defect_type,
+       jsonb_array_length(reviewed_boxes) AS boxes, reviewed_at
+FROM inference_requests WHERE review_status <> 'not_required'
+ORDER BY reviewed_at DESC NULLS LAST LIMIT 10;"
+```
+
+`review_status`가 `finalized`인 것만 재학습에 쓰입니다.
+
+### 재학습
+
+관리자로 로그인 → **재학습** 탭 → 모델(**이상 탐지** 또는 **결함 분류**) 선택 → "MLflow 모델 버전 등록" 체크 → **학습 시작**.
+
+- 기본 데이터셋에 **작업자가 확정한 검사 이미지**를 더해 CPU로 학습합니다. 학습 로그 위쪽에 `기본 N장 + 작업자 확정 M장`이 나옵니다.
+- 2코어 기준 이상 탐지는 몇 분, 결함 분류는 약 1시간 걸립니다(CPU에 맞게 5에폭으로 줄임).
+- 끝나면 로컬 MLflow에 v2, v3 … 로 등록됩니다. 새 모델로 검사하려면:
+
+```bash
+podman restart ksdd2-app-api
+```
+
+> **알려진 한계:** 위에서 꺼낸 검사용 이미지는 학습 데이터셋에 들어 있는 이미지입니다. 그래서 이 이미지를 재검토해 재학습하면 "새 데이터"가 아니라 같은 이미지가 한 번 더 들어갑니다. 학습에 쓰지 않은 별도 샘플 세트와 재학습 시 중복 제외를 추가할 예정입니다.
+
+---
+
+## 7. 상태 확인 명령
+
+```bash
+podman pod ps                                           # Pod 3개 (ksdd2-db · ksdd2-app · ksdd2-web)
+podman ps --format "{{.Names}}  {{.Status}}"            # 컨테이너별 상태
+podman logs ksdd2-app-api 2>&1 | grep -E "bootstrap|cpu-env|Model loaded"
+podman logs --tail 50 ksdd2-app-trainer                 # 학습 서버
+podman stats --no-stream                                # CPU · 메모리
+```
+
+컨테이너 이름은 `<Pod>-<컨테이너>` 형태입니다: `ksdd2-db-postgres`, `ksdd2-app-api`, `ksdd2-app-mlflow`, `ksdd2-app-trainer`, `ksdd2-app-experiments-ui`, `ksdd2-app-prometheus`, `ksdd2-app-grafana`, `ksdd2-web-nginx`.
+
+---
+
+## 8. 종료 · 초기화
+
+```bash
+deploy/down.sh              # 종료. 검사 이력 · 학습한 모델 · 검사 이미지는 볼륨에 남아 다음 up.sh 때 그대로 씀
+deploy/down.sh --volumes    # 볼륨까지 지워 처음 상태로
+```
+
+완전히 지우려면(이미지 · 네트워크까지):
+
+```bash
+deploy/down.sh --volumes
+podman network rm ksdd2-app-db ksdd2-web-app
+podman rmi localhost/ksdd2/db:v1 localhost/ksdd2/app:v1 localhost/ksdd2/web:v1
+```
+
+---
+
+## 9. 코드를 받아 다시 반영하기
+
+```bash
+git pull
+# 바뀐 곳에 해당하는 이미지만 다시 빌드
+#   serving/api · model · deploy/app · infra/mlops/experiments-ui · Containerfile.app → app
+#   serving/web · deploy/web                                           → web
+#   infra/mlops/db · deploy/db                                         → db (DB를 새로 만들어야 반영: --volumes)
+podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
+deploy/up.sh                # 바뀐 이미지로 Pod를 다시 띄움 (데이터는 유지)
+```
+
+`deploy/*.yaml`만 바뀌었으면 빌드 없이 `deploy/up.sh`만 다시 실행하면 됩니다.
+
+---
+
+## 10. 문제 해결
+
+| 증상 | 원인 · 해결 |
+|---|---|
+| `up.sh`가 "이미지가 없습니다"로 멈춤 | 3단계의 빌드 명령을 먼저 실행합니다. 이미지 이름(`localhost/ksdd2/…:v1`)이 정확해야 합니다 |
+| 로그인할 때 "로그인 요청에 실패했습니다" | API가 아직 시작 중입니다(502). 1분쯤 기다렸다 다시 시도합니다. 계속되면 `podman logs ksdd2-app-api` |
+| 검사할 때 "선택 모델을 불러오는 중"이 계속됨 | 모델을 불러오는 중입니다. `curl -s http://localhost:8080/api/health`에서 두 값이 `true`가 될 때까지 기다립니다 |
+| 검사 결과 대신 "추론 실패", API가 다시 시작됨 | `sudo dmesg -T \| tail`에 `invalid opcode`가 보이면 오래된 CPU(AVX2 없음) 문제입니다. `podman logs ksdd2-app-api \| grep cpu-env`가 `MKL_CBWR=COMPATIBLE`인지 확인합니다(자동으로 켜짐). 원인은 [설계 문서 8절](docs/local-run-design.md#8-직접-실행해-보며-고친-것) |
+| 결함 분류 재학습이 `code=137`로 끝남 | 메모리 부족입니다. 4GB 이상인지, 다른 프로그램이 메모리를 쓰고 있지 않은지 확인합니다 |
+| `bind: address already in use` | 8080 · 5000 · 8502 포트를 다른 프로그램이 쓰고 있습니다. 그 프로그램을 끄고 다시 `deploy/up.sh` |
+| 빌드 중 디스크 부족 | `podman system df`로 확인하고 `podman image prune`으로 안 쓰는 이미지를 지웁니다 |
+| 브라우저에서 접속이 안 됨(가상머신) | 포트가 `127.0.0.1`에만 열려 있습니다. 5단계의 SSH 터널로 접속합니다 |
