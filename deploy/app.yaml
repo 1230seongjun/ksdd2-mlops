@@ -73,12 +73,13 @@ spec:
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
       # 운영과 같은 방식: 메타데이터는 DB, 모델 파일은 MLflow 가 대신 저장(--serve-artifacts). 저장 위치만 Object Storage 대신 볼륨
+      # DB 드라이버는 추론 API 와 같은 psycopg(v3) (운영은 psycopg2, Containerfile.app 참고)
       command:
         - sh
         - -c
         - >-
           exec mlflow server --host 0.0.0.0 --port 5000
-          --backend-store-uri "postgresql+psycopg2://$DB_USER:$DB_PASSWORD@ksdd2-db:5432/mlflow"
+          --backend-store-uri "postgresql+psycopg://$DB_USER:$DB_PASSWORD@ksdd2-db:5432/mlflow"
           --artifacts-destination /mlartifacts --serve-artifacts
           --allowed-hosts "localhost:5000,127.0.0.1:5000"
       env:

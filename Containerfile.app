@@ -14,9 +14,14 @@ COPY serving/api/requirements.txt /tmp/requirements/api.txt
 COPY model/requirements.txt /tmp/requirements/model.txt
 COPY infra/mlops/mlflow/requirements.txt /tmp/requirements/mlflow.txt
 COPY infra/mlops/experiments-ui/requirements.txt /tmp/requirements/experiments-ui.txt
+# 로컬에서 쓰지 않는 것은 같은 단계에서 지운다 (다른 단계에서 지우면 아래 레이어에 남아 이미지가 줄지 않음)
+#   boto3 · botocore · s3transfer : 운영 Object Storage 전용. 로컬은 학습 폴더(DATASET_ROOT)와 MLflow 로컬 볼륨을 쓴다
+#                                   (학습 코드 storage.py 도 버킷을 쓸 때만 boto3 를 불러온다)
+#   psycopg2-binary               : MLflow 의 DB 접속을 추론 API 와 같은 psycopg(v3)로 해서 드라이버를 하나로 통일 (deploy/app.yaml)
 RUN pip install --no-cache-dir \
       -r /tmp/requirements/api.txt -r /tmp/requirements/model.txt \
       -r /tmp/requirements/mlflow.txt -r /tmp/requirements/experiments-ui.txt \
+ && pip uninstall -y boto3 botocore s3transfer psycopg2-binary \
  && rm -rf /tmp/requirements
 
 # 사전학습 가중치를 미리 받아 둔다 → 재학습할 때 인터넷이 없어도 시작
