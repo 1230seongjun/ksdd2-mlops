@@ -103,6 +103,9 @@ spec:
       command: [/app/local/start-api.sh]   # 운영 모델 등록 · 데모 관리자 생성 · 기본 모델 선택 후 API 실행
       env:
         - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
+        # PyTorch 네이티브 코드가 CPU 가 모르는 명령어(invalid opcode)로 죽으면 Python 은 아무 로그도 못 남긴다.
+        # 이 값을 켜 두면 죽는 순간 모든 스레드의 Python 호출 위치를 로그에 남긴다 (성능 영향 없음)
+        - {name: PYTHONFAULTHANDLER, value: "1"}
         - {name: INFERENCE_DB_HOST, value: ksdd2-db}
         - {name: INFERENCE_DB_PORT, value: "5432"}
         - {name: INFERENCE_DB_NAME, value: inference}
