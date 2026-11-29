@@ -77,25 +77,28 @@ podman images | grep ksdd2
 ## 4. 실행
 
 ```bash
-deploy/up.sh
+deploy/up.sh            # 점검 후 실행
+deploy/up.sh --check    # 점검만
 ```
 
-`up.sh`는 계층 사이 네트워크 2개를 만들고 db → app → web 순서로 Pod를 띄웁니다. 처음 실행하면 app 계층이 다음을 자동으로 합니다.
+`up.sh`는 먼저 실행 환경을 점검하고, db → app → web 순서로 Pod를 띄우면서 **계층마다 준비될 때까지 확인**합니다. 기다리는 동안 점(`.`)이 찍히고, 끝나면 걸린 시간이 나옵니다. 중간에 컨테이너가 죽으면 그 컨테이너의 마지막 로그를 보여 주고 멈춥니다. 단계별 자세한 출력은 저장소의 `logs/`에 남습니다.
 
-1. DB와 MLflow가 뜰 때까지 기다림
-2. 이미지 안의 운영 모델 2개를 로컬 MLflow에 v1로 등록
-3. 데모 관리자 계정 생성
-4. 추론 API 시작 → 모델을 백그라운드에서 불러옴
+```text
+[0/3] 점검      Podman 버전 · 저장 드라이버 · 이미지 3개 · 디스크 · 메모리 · CPU(AVX2) · 포트 · SELinux · linger
+[1/3] DB 계층   네트워크 → Pod 실행 → PostgreSQL 준비 → 검사 이력 DB 스키마 맞추기
+[2/3] app 계층  Pod 실행 → MLflow → 추론 API(처음에는 운영 모델 등록 포함) → 학습 서버
+[3/3] web 계층  Pod 실행 → 검사 화면 → nginx → 추론 API
+[완료]          모델 불러오기 확인 · 컨테이너 상태 · 접속 주소
+```
 
-**준비 확인** (1~2분 뒤):
+처음 실행하면 app 계층이 자동으로 이미지 안의 운영 모델 2개를 로컬 MLflow에 v1로 등록하고, 데모 관리자 계정을 만들고, 모델을 불러옵니다. 마지막에 `✓ 모델 불러오기 — 바로 검사할 수 있습니다`가 나오면 준비가 끝난 것입니다.
+
+나중에 다시 확인할 때:
 
 ```bash
 curl -s http://localhost:8080/api/health; echo
 # {"status":"ok","model_loaded":true,"classifier_loaded":true} 이면 검사할 수 있습니다
 ```
-
-- `"model_loaded":false`면 모델을 불러오는 중입니다. 로그인과 화면은 먼저 쓸 수 있고, 검사만 잠시 기다리면 됩니다.
-- 진행 상황 보기: `podman logs -f ksdd2-app-api` (`[bootstrap]` 줄과 `Model loaded:` 두 줄이 나오면 준비 완료)
 
 ---
 
@@ -211,11 +214,14 @@ deploy/up.sh                # 바뀐 이미지로 Pod를 다시 띄움 (데이�
 
 | 증상 | 원인 · 해결 |
 |---|---|
-| `up.sh`가 "이미지가 없습니다"로 멈춤 | 3단계의 빌드 명령을 먼저 실행합니다. 이미지 이름(`localhost/ksdd2/…:v1`)이 정확해야 합니다 |
+| `[0/3] 점검`에서 멈춤 | 화면의 ✗ 줄에 원인과 해결 명령이 나옵니다(이미지 없음 → 빌드, 포트 사용 중, 디스크 부족, Podman 4.9 미만). `deploy/up.sh --check`로 점검만 다시 해 볼 수 있습니다 |
+| 실행 중 `✗ … 종료되거나 다시 시작됐습니다` | 그 아래에 나온 컨테이너 로그가 원인입니다. 단계별 전체 출력은 `logs/` |
 | 로그인할 때 "로그인 요청에 실패했습니다" | API가 아직 시작 중입니다(502). 1분쯤 기다렸다 다시 시도합니다. 계속되면 `podman logs ksdd2-app-api` |
 | 검사할 때 "선택 모델을 불러오는 중"이 계속됨 | 모델을 불러오는 중입니다. `curl -s http://localhost:8080/api/health`에서 두 값이 `true`가 될 때까지 기다립니다 |
 | 검사 결과 대신 "추론 실패", API가 다시 시작됨 | `sudo dmesg -T \| tail`에 `invalid opcode`가 보이면 오래된 CPU(AVX2 없음) 문제입니다. `podman logs ksdd2-app-api \| grep cpu-env`가 `MKL_CBWR=COMPATIBLE`인지 확인합니다(자동으로 켜짐). 원인은 [설계 문서 8절](docs/local-run-design.md#8-직접-실행해-보며-고친-것) |
 | 결함 분류 재학습이 `code=137`로 끝남 | 메모리 부족입니다. 4GB 이상인지, 다른 프로그램이 메모리를 쓰고 있지 않은지 확인합니다 |
-| `bind: address already in use` | 8080 · 5000 · 8502 포트를 다른 프로그램이 쓰고 있습니다. 그 프로그램을 끄고 다시 `deploy/up.sh` |
+| `포트 … 를 다른 프로그램이 쓰고 있습니다` | 8080 · 5000 · 8502 포트를 쓰는 프로그램을 끄고 다시 `deploy/up.sh` |
+| `linger 가 꺼져 있어…` 경고 | 일반 사용자로 실행할 때 SSH를 끊으면 컨테이너가 멈출 수 있습니다. `sudo loginctl enable-linger <사용자>` |
 | 빌드 중 디스크 부족 | `podman system df`로 확인하고 `podman image prune`으로 안 쓰는 이미지를 지웁니다 |
+| 모니터링 탭에 "Dashboard not found" | 대시보드를 넣기 전에 만든 app 이미지입니다. `git pull` 후 app 이미지를 다시 빌드하고 `deploy/up.sh` |
 | 브라우저에서 접속이 안 됨(가상머신) | 포트가 `127.0.0.1`에만 열려 있습니다. 5단계의 SSH 터널로 접속합니다 |

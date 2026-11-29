@@ -6,7 +6,8 @@
 
 ```bash
 # 저장소 최상위에서 (이미지 3개는 최상위의 Containerfile.* 로 빌드)
-deploy/up.sh                 # 네트워크 2개를 만들고 Pod 3개를 띄움
+deploy/up.sh                 # 점검 → 네트워크 2개 → Pod 3개를 띄우고 계층마다 준비될 때까지 확인
+deploy/up.sh --check         # 점검만
 deploy/down.sh               # 종료 (데이터 유지)
 deploy/down.sh --volumes     # 종료 + 데이터 · 모델 등록 기록까지 지움 (처음 상태로)
 ```
@@ -15,7 +16,7 @@ deploy/down.sh --volumes     # 종료 + 데이터 · 모델 등록 기록까지 
 
 | 파일 · 폴더 | 내용 |
 |---|---|
-| `up.sh` · `down.sh` | 실행 · 종료 스크립트. 이미지가 있는지 확인하고, 계층 사이 네트워크를 만든 뒤 `podman kube play`로 띄웁니다 |
+| `up.sh` · `down.sh` | 실행 · 종료 스크립트. `up.sh`는 실행 전 점검(Podman 버전, 이미지, 디스크, 메모리, CPU, 포트), 계층별 진행 표시, 검사 이력 DB 스키마 맞추기(이미 쓰던 DB에도 005 적용)까지 합니다. 단계별 출력은 저장소의 `logs/`에 남습니다 |
 | `db.yaml` | db 계층 Pod `ksdd2-db` (PostgreSQL) |
 | `app.yaml` | app 계층 Pod `ksdd2-app` (추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana) |
 | `web.yaml` | web 계층 Pod `ksdd2-web` (nginx. 바깥에 열리는 곳은 여기뿐) |

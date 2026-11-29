@@ -96,7 +96,7 @@ deploy/up.sh
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh` 후 1분쯤 지나면 로그인할 수 있고, 모델을 불러오면(수십 초) 검사할 수 있습니다. 준비 확인: `curl -s http://localhost:8080/api/health` → `"model_loaded":true,"classifier_loaded":true`
+- `up.sh`는 실행 전 점검(Podman · 이미지 · 디스크 · 메모리 · 포트)을 하고, 계층마다 준비될 때까지 진행을 보여 줍니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다. 점검만 하려면 `deploy/up.sh --check`
 
 | 주소 | 내용 |
 |---|---|
