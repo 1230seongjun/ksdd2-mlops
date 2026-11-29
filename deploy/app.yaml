@@ -131,7 +131,8 @@ spec:
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
       workingDir: /app/model
-      command: [uvicorn, "gpu_training_api:app", --host, 127.0.0.1, --port, "8100"]
+      # cpu-env.sh: MKL 이 CPU 에 없는 명령어를 고르지 않게 상한을 정한 뒤 학습 서버를 띄운다 (학습도 같은 cdist 를 쓴다)
+      command: [sh, -c, ". /app/local/cpu-env.sh && exec uvicorn gpu_training_api:app --host 127.0.0.1 --port 8100"]
       env:
         - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
         - name: GPU_TRAINING_TOKEN
