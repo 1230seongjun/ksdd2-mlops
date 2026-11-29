@@ -5,5 +5,24 @@
     "file": "ksdd2-dataset.tar.gz",
     "sha256": "6d28dece28785c4657429906575d76d24f239cbb5e9958484459612bd690fbab"
   },
-  "models": []
+  "models": [
+    {
+      "name": "Zero-Defects",
+      "file": "zero-defects-prod-v5.tar.gz",
+      "sha256": "a66e39e1dab5183ac28335b475e5b5323fab1a6145173e16665ad066e29fdc61",
+      "tags": {
+        "prod_version": "5",
+        "ui_selectable": "true",
+        "classifier_version": "1"
+      }
+    },
+    {
+      "name": "Zero-Defects-Classifier",
+      "file": "zero-defects-classifier-prod-v2.tar.gz",
+      "sha256": "040b77651bff747c0e12a8f223e1f6a18d86d3a8bdcba43ec772313a0fc3d53b",
+      "tags": {
+        "prod_version": "2"
+      }
+    }
+  ]
 }

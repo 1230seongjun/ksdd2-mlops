@@ -55,7 +55,7 @@ def main() -> None:
     models_dir.mkdir(parents=True, exist_ok=True)
     for model in manifest.get("models", []):
         if not model.get("sha256"):
-            print(f"모델 {model.get('name')} v{model.get('version')}: sha256 이 없어 건너뜀")
+            print(f"모델 {model.get('file')}: sha256 이 없어 건너뜀")
             continue
         download(f"{base}/{model['file']}", models_dir / model["file"], model["sha256"])
 
