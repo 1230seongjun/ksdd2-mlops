@@ -30,10 +30,24 @@ def clear_shared_modules():
         sys.modules.pop(name, None)
 
 
+# 같은 모델을 동시에 요청하면(기본 모델을 백그라운드에서 받는 중에 화면이 같은 조합을 /prepare 로 요청하는 경우)
+# lru_cache 는 아직 비어 있어 같은 파일을 두 번 받고 메모리에도 두 벌 올린다(로컬 실행에서 확인).
+# 모델 주소마다 잠금을 두어, 나중 요청은 먼저 시작한 쪽이 끝나기를 기다렸다가 캐시된 모델을 그대로 쓴다.
+_uri_locks = {}
+_uri_locks_guard = threading.Lock()
+
+
+def load_model(tracking_uri, model_uri):
+    with _uri_locks_guard:
+        lock = _uri_locks.setdefault((tracking_uri, model_uri), threading.Lock())
+    with lock:
+        return _load_model_cached(tracking_uri, model_uri)
+
+
 # 학습 PC의 절대경로가 기록된 model_code_path는 파일명만 남기고,
 # artifacts 경로의 역슬래시는 슬래시로 바꿔 로드한다.
 @lru_cache(maxsize=8)
-def load_model(tracking_uri, model_uri):
+def _load_model_cached(tracking_uri, model_uri):
     if not isinstance(model_uri, str) or not model_uri.strip():
         raise ValueError("MODEL_URI가 설정되지 않았습니다.")
 
