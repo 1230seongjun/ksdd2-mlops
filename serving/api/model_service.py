@@ -2,6 +2,7 @@ import json
 import math
 import re
 import sys
+import tempfile
 import threading
 import yaml
 from dataclasses import dataclass
@@ -52,7 +53,9 @@ def _load_model_cached(tracking_uri, model_uri):
         raise ValueError("MODEL_URI가 설정되지 않았습니다.")
 
     mlflow.set_tracking_uri(tracking_uri)
-    local = Path(download_artifacts(artifact_uri=model_uri))
+    # dst_path 를 주어 항상 임시 폴더에 복사한다. 모델 저장소가 로컬 경로(로컬 실행의 /mlartifacts)이면
+    # dst_path 없이는 원본 폴더 경로를 그대로 돌려줘, 아래에서 MLmodel 을 고칠 때 등록된 원본이 바뀌기 때문이다.
+    local = Path(download_artifacts(artifact_uri=model_uri, dst_path=tempfile.mkdtemp(prefix="model-")))
     mlmodel = local / "MLmodel"
     info = yaml.safe_load(mlmodel.read_text(encoding="utf-8"))
     flavor = info.get("flavors", {}).get("python_function", {})

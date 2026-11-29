@@ -26,6 +26,7 @@ deploy/up.sh
 | PostgreSQL | mlops 서버 (사설 IP) | db 계층 이미지 | 사설 IP에 닿을 수 없음 |
 | MLflow 메타데이터 · 모델 레지스트리 | 운영 DB | db 계층의 `mlflow` DB | 위와 같음 |
 | 모델 파일 | NHN Object Storage | GitHub Release에서 빌드할 때 받아 이미지에 포함 → 처음 실행할 때 로컬 MLflow에 등록 | NHN 계정은 부트캠프가 끝나면 사라져, NHN에 의존하면 지원 시점에 동작하지 않음 |
+| 모델 파일 저장 · 읽기 방식 | MLflow 서버가 대신 읽고 씀(`--serve-artifacts`) | app 계층 컨테이너가 같은 볼륨(`/mlartifacts`)을 직접 읽고 씀(`--no-serve-artifacts`) | 운영은 Object Storage 키를 MLflow만 갖게 하려고 거쳤지만 로컬엔 키가 없음. 거치면 2코어에서 모델 하나 받는 데 3~4분(MLflow CPU 85%) 걸렸음 |
 | 학습 데이터셋 | NHN Object Storage (이상 탐지용 · 분류용 두 벌) | 한 벌로 합친 약 50MB 데이터셋을 GitHub Release에서 빌드할 때 받아 이미지에 포함 | 위와 같은 이유 + CPU로 학습할 수 있는 크기 |
 | GPU 학습 서버 | 별도 서버 (외부 URL) | app 계층 안에서 CPU로 학습 | 재학습 버튼이 동작해야 함 |
 | HTTPS · 공인 IP | 서버 인증서, 공인 IP 하드코딩 | `http://localhost:8080` | localhost는 브라우저가 안전한 주소로 취급해 로그인 쿠키가 그대로 동작함. 자체 서명 인증서는 경고만 늘림 |
