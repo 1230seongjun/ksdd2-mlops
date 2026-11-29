@@ -50,23 +50,26 @@ def read_binary_mask(path) -> np.ndarray:
 
 @lru_cache
 def load_boxes(path: Path) -> dict[str, list]:
-    """WISE 에서 내보낸 COCO JSON → {이미지 번호: [[x, y, 너비, 높이], ...]}"""
+    """WISE 에서 내보낸 COCO JSON → {이미지 번호: [([x, y, 너비, 높이], 결함 유형 이름), ...]}
+    유형 이름은 WISE 에서 박스마다 고른 결함 분류(categories.name, 라벨 폴더 이름과 같음). 없으면 None"""
     with open(path, encoding="utf-8") as file:
         coco = json.load(file)
     names = {image["id"]: Path(image["file_name"]).stem for image in coco["images"]}
+    categories = {category["id"]: category["name"] for category in coco.get("categories", [])}
     boxes = {name: [] for name in names.values()}
     for annotation in coco["annotations"]:
-        boxes[names[annotation["image_id"]]].append(annotation["bbox"])
+        boxes[names[annotation["image_id"]]].append((annotation["bbox"], categories.get(annotation.get("category_id"))))
     return boxes
 
 
 def load_box_mask(row: pd.Series, labels: list[str], config: Config) -> np.ndarray:
-    """박스 안을 그 이미지의 색 번호로 칠한 마스크.
-    두 색 섞인 이미지는 박스마다 색을 하나 정해야 해서, 색별 마스크 픽셀이 박스 안에 가장 많은 색을 쓴다"""
+    """박스 안을 그 박스의 색 번호로 칠한 마스크.
+    박스의 색은 WISE 에서 박스마다 고른 결함 유형을 쓴다. 유형이 없는 JSON 이면 예전 방식대로
+    한 색 이미지는 그 색, 두 색 섞인 이미지는 색별 마스크 픽셀이 박스 안에 가장 많은 색을 쓴다"""
     mask = np.zeros(config.image_size, np.int64)
-    for x, y, width, height in load_boxes(config.bbox_json)[row["id"]]:
+    for (x, y, width, height), category in load_boxes(config.bbox_json)[row["id"]]:
         box = slice(round(y), round(y + height)), slice(round(x), round(x + width))
-        label = labels[0] if len(labels) == 1 else max(labels, key=lambda name: read_binary_mask(
+        label = category if category in config.label_dir_names else labels[0] if len(labels) == 1 else max(labels, key=lambda name: read_binary_mask(
             config.mask_dir / f"{row['id']}_GT({config.part_mask_names[name]}).png")[box].sum())
         mask[box] = config.classes.index(label)
     return mask
@@ -96,7 +99,8 @@ def load_defect_items(config: Config) -> pd.DataFrame:
     if not rows:
         raise FileNotFoundError(f"결함 이미지를 찾지 못했습니다: {config.dataset_dir}")
     df = pd.DataFrame(rows)
-    missing = [mask for mask in df["mask"] if not Path(mask).exists()]
+    # 마스크 파일은 정답이나 검증에 마스크를 쓸 때만 필요하다 (박스만 쓰면 결함마스크 폴더 없이 학습)
+    missing = [mask for mask in df["mask"] if not Path(mask).exists()] if "mask" in (config.label_type, config.eval_label_type) else []
     if missing:
         raise FileNotFoundError(f"마스크 {len(missing)}장이 없습니다. 예: {missing[0]}")
     missing = [name for name in df["id"] if name not in load_boxes(config.bbox_json)] if "bbox" in (config.label_type, config.eval_label_type) else []

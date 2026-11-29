@@ -19,10 +19,12 @@ RUN pip install --no-cache-dir \
       -r /tmp/requirements/mlflow.txt -r /tmp/requirements/experiments-ui.txt \
  && rm -rf /tmp/requirements
 
-# 이상 탐지 백본(Wide ResNet50-2, ImageNet V1) 가중치를 미리 받아 둔다 → 재학습할 때 인터넷이 없어도 시작
-RUN python -c "from torchvision.models import wide_resnet50_2, Wide_ResNet50_2_Weights as W; wide_resnet50_2(weights=W.IMAGENET1K_V1)"
+# 사전학습 가중치를 미리 받아 둔다 → 재학습할 때 인터넷이 없어도 시작
+#   이상 탐지 백본: Wide ResNet50-2 (ImageNet V1)  /  결함 분류 U-Net 인코더: ResNet34 (ImageNet, model/분류 모델/config.yaml 의 ENCODER)
+RUN python -c "from torchvision.models import wide_resnet50_2, Wide_ResNet50_2_Weights as W; wide_resnet50_2(weights=W.IMAGENET1K_V1)" \
+ && python -c "import segmentation_models_pytorch as smp; smp.Unet('resnet34', encoder_weights='imagenet', classes=5)"
 
-# 부분 데이터셋과 운영 모델을 GitHub Release 에서 받아 sha256 을 확인한다 (목록: deploy/app/assets.json)
+# 데이터셋과 운영 모델을 GitHub Release 에서 받아 sha256 을 확인한다 (목록: deploy/app/assets.json)
 # 코드보다 먼저 받아서, 코드만 고쳤을 때는 이 단계를 다시 하지 않게 한다
 COPY deploy/app/assets.json deploy/app/fetch_assets.py /tmp/assets/
 RUN python /tmp/assets/fetch_assets.py /tmp/assets/assets.json /opt/ksdd2 && rm -rf /tmp/assets
@@ -36,11 +38,13 @@ COPY deploy/app/ /app/local/
 # 로컬(CPU)에서 바꾸는 학습 설정 — 원본 config.yaml 은 저장소에 그대로 두고 이미지 안에서만 바꾼다
 #   FINE_TUNE_STAGE 0      : 백본 파인튜닝은 CPU 로 너무 오래 걸려 끈다 (파인튜닝 전 PatchCore 로 학습)
 #   CORESET_POOL_SIZE 100000: coreset 후보 패치 30만 개(약 1.8GB 메모리)를 노트북에 맞게 줄인다
+#   EPOCHS 20 (결함 분류)   : 60 에폭은 CPU 로 너무 오래 걸려 줄인다. 조기 종료(PATIENCE)는 그대로
 RUN sed -i \
       -e 's#^FINE_TUNE_STAGE:.*#FINE_TUNE_STAGE: 0#' \
       -e 's#^CORESET_POOL_SIZE:.*#CORESET_POOL_SIZE: 100000#' \
       "/app/model/이상치 모델/config.yaml" \
- && grep -E '^(FINE_TUNE_STAGE|CORESET_POOL_SIZE):' "/app/model/이상치 모델/config.yaml"
+ && sed -i -e 's#^EPOCHS:.*#EPOCHS: 20#' "/app/model/분류 모델/config.yaml" \
+ && grep -E '^(FINE_TUNE_STAGE|CORESET_POOL_SIZE|EPOCHS):' "/app/model/이상치 모델/config.yaml" "/app/model/분류 모델/config.yaml"
 
 # Grafana 대시보드: 운영 대시보드 JSON 의 데이터 소스 자리표시자를 로컬 데이터 소스 uid 로 바꿔 넣는다
 # (운영에서는 Grafana 화면에서 가져오기 할 때 골랐던 값. 설정: deploy/app/grafana/datasources/datasources.yaml)
