@@ -87,16 +87,12 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 ```bash
 git clone -b local-run/3tier-jsj https://github.com/1230seongjun/ksdd2-mlops.git
 cd ksdd2-mlops
-
-podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .   # 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다
-podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
-
-deploy/up.sh
+deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh`는 실행 전 점검(Podman · 이미지 · 디스크 · 메모리 · 포트)을 하고, 계층마다 준비될 때까지 진행을 보여 줍니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다. 점검만 하려면 `deploy/up.sh --check`
+- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`Containerfile.db` · `.app` · `.web`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. app 이미지를 빌드할 때 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
+- 이미 빌드했으면 `deploy/up.sh`(빌드 없이 실행), 점검만 하려면 `deploy/up.sh --check`. 빌드를 따로 하는 방법은 [build.md](build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
 
 | 주소 | 내용 |
 |---|---|
@@ -436,7 +432,7 @@ docs/                 로컬 실행 설계 · README 그림 · 운영 당시 CI/
 ```
 
 - 폴더마다 무엇을 하는 곳인지, 로컬 실행에서 쓰는지를 README.md로 적어 두었습니다.
-- `Containerfile.*`이 최상위에 있는 이유: 이미지 3개가 `serving/` · `model/` · `infra/` · `deploy/`의 파일을 함께 가져가므로 빌드 기준 폴더(context)가 저장소 최상위여야 하고, 최상위에 두면 빌드 명령이 `podman build -f Containerfile.app .`처럼 짧아집니다.
+- `Containerfile.*`이 최상위에 있는 이유: 이미지 3개가 `serving/` · `model/` · `infra/` · `deploy/`의 파일을 함께 가져가므로 빌드 기준 폴더(context)가 저장소 최상위여야 하고, 최상위에 두면 빌드 명령이 `podman build -f Containerfile.app .`처럼 짧아집니다(`deploy/up.sh --build`가 이 명령을 실행).
 
 <br>
 

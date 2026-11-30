@@ -23,15 +23,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 이미지 3개 빌드 (README 와 같은 명령)
+      - name: 빌드하고 실행 (README 와 같은 명령)
         run: |
           podman --version
-          podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-          podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
-          podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
-
-      - name: 실행
-        run: deploy/up.sh
+          deploy/up.sh --build
 
       - name: 응답 확인
         run: |
@@ -53,6 +48,7 @@ jobs:
       - name: 실패 시 로그
         if: failure()
         run: |
+          for f in logs/*.log; do echo "===== $f"; tail -n 40 "$f"; done 2>/dev/null || true
           podman pod ps
           podman ps -a --format '{{.Names}}\t{{.Status}}'
           for name in $(podman ps -a --format '{{.Names}}' | grep '^ksdd2-'); do

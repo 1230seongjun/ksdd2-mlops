@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# 불량제로 로컬 실행: 점검 → db → app → web 순서로 Pod 3개를 띄우고, 계층마다 준비될 때까지 확인한다.
-#   deploy/up.sh           점검 후 실행
+# 불량제로 로컬 실행: 점검 → (빌드) → db → app → web 순서로 Pod 3개를 띄우고, 계층마다 준비될 때까지 확인한다.
+#   deploy/up.sh --build   점검 → 이미지 3개 빌드 → 실행 (처음 받았을 때, 코드를 바꿨을 때)
+#   deploy/up.sh           점검 → 실행 (이미 빌드한 이미지로. 다시 빌드하는 시간을 아낌)
 #   deploy/up.sh --check   점검만
 #
-# 먼저 이미지 3개를 빌드한다 (build.md 참고):
+# --build 는 아래 세 명령을 하나씩 차례로 실행하는 것과 같다 (동시에 빌드하면 디스크 · 메모리를 한꺼번에 써서
+# 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
 #   podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
 #   podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
 #   podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
@@ -14,9 +16,23 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-LOG_DIR="$(cd .. && pwd)/logs"
+ROOT="$(cd .. && pwd)"
+LOG_DIR="$ROOT/logs"
+TIERS=(db app web)
 MIN_PODMAN="4.9"
 MIN_FREE_GB=3          # 볼륨(DB · 모델 · 검사 이미지)과 API 가 불러오는 모델 복사본 자리
+MIN_FREE_GB_BUILD=15   # 처음 빌드할 때 (app 이미지의 PyTorch · 데이터셋 · 모델 + 빌드 중 임시 공간)
+
+CHECK_ONLY=0
+BUILD=0
+for arg in "$@"; do
+    case "$arg" in
+        --check) CHECK_ONLY=1 ;;
+        --build) BUILD=1 ;;
+        -h|--help) sed -n '2,5p' "$(basename "$0")" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "알 수 없는 옵션: $arg (deploy/up.sh --help)" >&2; exit 2 ;;
+    esac
+done
 PORTS=(8080 5000 8502) # 검사 화면 · MLflow · 실험 대시보드 (모두 127.0.0.1 에만 열림)
 
 # ---------- 출력 ----------
@@ -36,6 +52,24 @@ run_step() {
     else
         printf '\n'
         tail -n 20 "$log" | sed 's/^/    | /' >&2
+        die "$label 실패 (전체 로그: logs/$(basename "$log"))"
+    fi
+}
+
+# 오래 걸리는 명령(이미지 빌드)을 실행하며 5초마다 점을 찍는다. 출력은 로그 파일로, 실패하면 끝부분을 보여 주고 멈춘다
+run_long() {
+    local label="$1" log="$LOG_DIR/$2"; shift 2
+    local t=$SECONDS pid status
+    printf '  … %s ' "$label"
+    "$@" >"$log" 2>&1 &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do printf '.'; sleep 5; done
+    if wait "$pid"; then status=0; else status=$?; fi
+    if [ "$status" -eq 0 ]; then
+        printf '\r\033[K  ✓ %s (%s)\n' "$label" "$(elapsed "$t")"
+    else
+        printf '\n'
+        tail -n 25 "$log" | sed 's/^/    | /' >&2
         die "$label 실패 (전체 로그: logs/$(basename "$log"))"
     fi
 }
@@ -88,21 +122,27 @@ preflight() {
         warn "저장 드라이버가 $driver 입니다. vfs 면 레이어를 공유하지 않아 용량을 몇 배로 씁니다 (~/.config/containers/storage.conf 확인)"
     fi
 
-    local tier missing=0
-    for tier in db app web; do
-        if ! podman image exists "localhost/ksdd2/$tier:v1"; then
-            warn "이미지 없음: localhost/ksdd2/$tier:v1 → podman build -f Containerfile.$tier -t localhost/ksdd2/$tier:v1 ."
-            missing=1
-        fi
+    local tier missing=0 need=$MIN_FREE_GB
+    for tier in "${TIERS[@]}"; do
+        podman image exists "localhost/ksdd2/$tier:v1" || missing=1
     done
-    [ "$missing" -eq 0 ] || die "이미지를 먼저 빌드하세요 (저장소 최상위에서, build.md 3절)"
-    ok "이미지 3개: localhost/ksdd2/{db,app,web}:v1"
+    if [ "$BUILD" -eq 1 ]; then
+        ok "이미지: 이번에 빌드 ($([ "$missing" -eq 0 ] && echo '이미 있음, 바뀐 부분만 다시' || echo '처음 빌드'))"
+        podman image exists localhost/ksdd2/app:v1 || need=$MIN_FREE_GB_BUILD
+    elif [ "$missing" -eq 1 ]; then
+        for tier in "${TIERS[@]}"; do
+            podman image exists "localhost/ksdd2/$tier:v1" || warn "이미지 없음: localhost/ksdd2/$tier:v1"
+        done
+        die "이미지를 먼저 빌드하세요 → deploy/up.sh --build (빌드부터 실행까지 한 번에)"
+    else
+        ok "이미지 3개: localhost/ksdd2/{db,app,web}:v1"
+    fi
 
     local store free
     store="$(podman info --format '{{.Store.GraphRoot}}' 2>/dev/null || echo /)"
     free=$(( $(df -Pk "$store" | awk 'NR==2 {print $4}') / 1024 / 1024 ))
-    [ "$free" -ge "$MIN_FREE_GB" ] || die "디스크 여유 ${free}GB (필요 ${MIN_FREE_GB}GB, 저장 위치 $store). 정리: podman image prune"
-    ok "디스크 여유 ${free}GB (저장 위치 $store)"
+    [ "$free" -ge "$need" ] || die "디스크 여유 ${free}GB (필요 ${need}GB, 저장 위치 $store). 정리: podman image prune"
+    ok "디스크 여유 ${free}GB (필요 ${need}GB, 저장 위치 $store)"
 
     local mem_gb
     mem_gb=$(awk '/^MemTotal:/ {printf "%.1f", $2 / 1024 / 1024}' /proc/meminfo)
@@ -153,7 +193,26 @@ models_ready() { in_api http://127.0.0.1:8000/health | grep -q '"model_loaded":t
 mkdir -p "$LOG_DIR"
 START=$SECONDS
 preflight
-[ "${1:-}" = "--check" ] && { printf '\n점검만 했습니다. 실행: deploy/up.sh\n'; exit 0; }
+if [ "$CHECK_ONLY" -eq 1 ]; then
+    printf '\n점검만 했습니다. 실행: deploy/up.sh%s\n' "$([ "$BUILD" -eq 1 ] && echo ' --build')"
+    exit 0
+fi
+
+# 다시 빌드하면 예전 이미지는 이름 없는 이미지로 남아 공간을 차지한다(app 은 수 GB).
+# 빌드 전 이미지 ID 를 기억해 두었다가, 새 이미지로 Pod 를 다시 띄운 뒤 이 구성의 옛 이미지만 지운다
+OLD_IMAGES=()
+if [ "$BUILD" -eq 1 ]; then
+    section "빌드" "이미지 3개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
+    for tier in "${TIERS[@]}"; do
+        old="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
+        hint=""
+        [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch · 데이터셋 · 모델을 받느라 오래 걸립니다"
+        run_long "$tier 이미지$hint" "build-$tier.log" \
+            podman build -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:v1" "$ROOT"
+        new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1")"
+        [ -n "$old" ] && [ "$old" != "$new" ] && OLD_IMAGES+=("$old")
+    done
+fi
 
 section "1/3" "DB 계층 (ksdd2-db)"
 # 계층 사이 네트워크 두 개: web ↔ app, app ↔ db (web 은 DB 에 닿지 않는다)
@@ -189,6 +248,12 @@ for _ in $(seq 150); do
     printf '.'; sleep 2
 done
 models_ready 2>/dev/null || { printf '\n'; warn "모델을 아직 불러오는 중입니다. 로그인은 됩니다. 확인: curl -s http://localhost:8080/api/health"; }
+
+if [ "${#OLD_IMAGES[@]}" -gt 0 ]; then
+    removed=0
+    for id in "${OLD_IMAGES[@]}"; do podman rmi "$id" >/dev/null 2>&1 && removed=$((removed + 1)); done
+    ok "예전 이미지 ${removed}개 정리 (다시 빌드하기 전 것)"
+fi
 
 printf '\n'
 podman ps --filter name=ksdd2- --format '  {{.Names}}\t{{.Status}}' | sort
