@@ -127,3 +127,5 @@ Prometheus와 Grafana는 공식 이미지를 버전을 고정해 씁니다(`dock
 | 실행 직후 로그인까지 502 | API가 기본 모델을 다 불러올 때까지 요청을 받지 않음 | 모델을 모두 백그라운드에서 불러오고, 검사만 "모델 준비 중"(503)으로 답함 |
 | "선택 모델을 불러오는 중"이 5분 넘게 이어지다 시간 초과 | ① 화면이 기본 모델과 같은 조합을 따로 준비해 달라고 해서 같은 모델을 두 번 받음 ② 모델 파일을 MLflow 서버를 거쳐 받아 2코어에서 모델 하나에 3~4분 | ① 모델 주소마다 잠금을 두어 한 번만 받음 ② 모델 파일을 볼륨에서 직접 읽음(`--no-serve-artifacts`). 233초 → 14초 |
 | 실제 이미지로 검사하면 API가 소리 없이 죽음 | 이 CPU에서 MKL이 이상 탐지 점수 계산(`torch.cdist`)의 제곱근을 AVX-512 코드로 실행(invalid opcode). faulthandler와 심볼 조회로 위치를 찾고, 죽는 입력을 저장해 새 프로세스에서 재현 | AVX2가 없는 CPU에서만 `MKL_CBWR=COMPATIBLE` (`deploy/app/cpu-env.sh`). AVX2 이상 CPU는 아무것도 바꾸지 않음 |
+| 처음 실행할 때 API가 `eval: 🏃: not found`로 죽음 | MLflow가 모델을 등록하며 표준 출력에 `🏃 View run …`을 찍어, `start-api.sh`가 `eval`하는 출력에 섞임 | `bootstrap.py`에서 작업 중 표준 출력을 표준 오류로 돌리고 export 한 줄만 내보냄 |
+| 고친 뒤에도 팀원 첫 실행에서 같은 오류 | `git pull`만 하고 `--build` 없이 실행해, 고치기 전 코드로 만든 이미지가 그대로 뜸(이미지 안의 코드는 빌드할 때 들어감) | 빌드할 때 이미지에 커밋 라벨(`org.opencontainers.image.revision`)을 붙이고, `up.sh` 점검에서 지금 커밋과 다르면(문서 · CI 설정만 바뀐 경우 제외) 실행하지 않고 `--build`를 안내 |

@@ -17,7 +17,7 @@ deploy/down.sh --volumes     # 종료 + 데이터 · 모델 등록 기록까지 
 
 | 파일 · 폴더 | 내용 |
 |---|---|
-| `up.sh` · `down.sh` | 실행 · 종료 스크립트. `up.sh`는 이미지 빌드(`--build`, 하나씩 차례로, 옛 이미지 정리), 실행 전 점검(Podman 버전, 이미지, 디스크, 메모리, CPU, 포트), 계층별 진행 표시, 검사 이력 DB 스키마 맞추기(이미 쓰던 DB에도 005 적용)까지 합니다. 단계별 출력은 저장소의 `logs/`에 남습니다 |
+| `up.sh` · `down.sh` | 실행 · 종료 스크립트. `up.sh`는 이미지 빌드(`--build`, 하나씩 차례로, 옛 이미지 정리), 실행 전 점검(Podman 버전, 이미지와 지금 코드의 커밋 비교, 디스크, 메모리, CPU, 포트), 계층별 진행 표시, 검사 이력 DB 스키마 맞추기(이미 쓰던 DB에도 005 적용)까지 합니다. 단계별 출력은 저장소의 `logs/`에 남습니다 |
 | `db.yaml` | db 계층 Pod `ksdd2-db` (PostgreSQL) |
 | `app.yaml` | app 계층 Pod `ksdd2-app` (추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana) |
 | `web.yaml` | web 계층 Pod `ksdd2-web` (nginx. 바깥에 열리는 곳은 여기뿐) |

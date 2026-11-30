@@ -9,6 +9,7 @@
 #   podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
 #   podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
 #   podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
+# (여기에 더해 이미지에 지금 git 커밋을 라벨로 붙인다. 아래 "이미지와 코드 맞추기" 참고)
 #
 # 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그)는
 # 팀원 local-3tier 브랜치의 scripts/local.sh 방식을 가져와 이 구성(kube play, Pod 3개)에 맞춘 것이다.
@@ -34,6 +35,14 @@ for arg in "$@"; do
     esac
 done
 PORTS=(8080 5000 8502) # 검사 화면 · MLflow · 실험 대시보드 (모두 127.0.0.1 에만 열림)
+
+# 이미지와 코드 맞추기: 이미지 안의 코드(bootstrap.py, API 등)는 빌드할 때 들어가므로, git pull 만 하고
+# --build 없이 실행하면 예전 코드로 뜬다(팀원이 첫 실행에서 이미 고친 오류를 다시 만난 원인).
+# 그래서 빌드할 때 이미지에 커밋을 라벨로 남기고, 실행 전에 지금 커밋과 비교한다.
+# safe.directory: sudo 로 실행해 저장소 소유자와 실행 사용자가 달라도 git 이 거부하지 않게
+GIT=(git -c safe.directory="$ROOT" -C "$ROOT")
+REV_LABEL=org.opencontainers.image.revision
+REVISION="$("${GIT[@]}" rev-parse HEAD 2>/dev/null || true)"   # git 저장소가 아니면(zip 으로 받음) 비어 있음
 
 # ---------- 출력 ----------
 ok()      { printf '  ✓ %s\n' "$*"; }
@@ -102,6 +111,32 @@ wait_until() {
 }
 
 # ---------- 0. 점검 ----------
+# 이미 있는 이미지 3개가 지금 코드(커밋)로 빌드됐는지 확인한다. 다르면 실행하지 않고 다시 빌드하라고 알린다.
+# 커밋이 달라도 그 사이 바뀐 것이 문서(*.md, docs/) · CI 설정(.github/)뿐이면 이미지 내용은 같으므로 통과.
+# 한계: 커밋하지 않은 수정은 알 수 없다(직접 코드를 고쳤다면 deploy/up.sh --build).
+check_image_revisions() {
+    if [ -z "$REVISION" ]; then
+        ok "이미지 3개: localhost/ksdd2/{db,app,web}:v1 (git 저장소가 아니라 코드와 같은지는 확인하지 않음)"
+        return
+    fi
+    local tier rev stale=()
+    for tier in "${TIERS[@]}"; do
+        rev="$(podman image inspect -f "{{index .Labels \"$REV_LABEL\"}}" "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
+        [ "$rev" = "<no value>" ] && rev=""
+        [ "$rev" = "$REVISION" ] && continue
+        if [ -n "$rev" ] && "${GIT[@]}" cat-file -e "$rev^{commit}" 2>/dev/null \
+            && "${GIT[@]}" diff --quiet "$rev" HEAD -- . ':(exclude)*.md' ':(exclude)docs' ':(exclude).github'; then
+            continue
+        fi
+        if [ -n "$rev" ]; then stale+=("$tier(커밋 ${rev:0:7})"); else stale+=("$tier(커밋 기록 없음)"); fi
+    done
+    if [ "${#stale[@]}" -gt 0 ]; then
+        die "이미지가 지금 코드(커밋 ${REVISION:0:7})보다 예전 것입니다: ${stale[*]}
+    git pull 로 받은 코드는 다시 빌드해야 이미지에 들어갑니다 → deploy/up.sh --build (바뀐 부분만 다시 빌드)"
+    fi
+    ok "이미지 3개: localhost/ksdd2/{db,app,web}:v1 (지금 코드 ${REVISION:0:7} 로 빌드됨)"
+}
+
 preflight() {
     section "0/3" "점검"
 
@@ -135,7 +170,7 @@ preflight() {
         done
         die "이미지를 먼저 빌드하세요 → deploy/up.sh --build (빌드부터 실행까지 한 번에)"
     else
-        ok "이미지 3개: localhost/ksdd2/{db,app,web}:v1"
+        check_image_revisions
     fi
 
     local store free
@@ -201,6 +236,8 @@ fi
 # 다시 빌드하면 예전 이미지는 이름 없는 이미지로 남아 공간을 차지한다(app 은 수 GB).
 # 빌드 전 이미지 ID 를 기억해 두었다가, 새 이미지로 Pod 를 다시 띄운 뒤 이 구성의 옛 이미지만 지운다
 OLD_IMAGES=()
+LABEL_ARGS=()
+[ -n "$REVISION" ] && LABEL_ARGS=(--label "$REV_LABEL=$REVISION")
 if [ "$BUILD" -eq 1 ]; then
     section "빌드" "이미지 3개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
     for tier in "${TIERS[@]}"; do
@@ -208,7 +245,7 @@ if [ "$BUILD" -eq 1 ]; then
         hint=""
         [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch · 데이터셋 · 모델을 받느라 오래 걸립니다"
         run_long "$tier 이미지$hint" "build-$tier.log" \
-            podman build -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:v1" "$ROOT"
+            podman build ${LABEL_ARGS[@]+"${LABEL_ARGS[@]}"} -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:v1" "$ROOT"
         new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1")"
         [ -n "$old" ] && [ "$old" != "$new" ] && OLD_IMAGES+=("$old")
     done

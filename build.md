@@ -83,12 +83,13 @@ deploy/up.sh --build
 <details>
 <summary>빌드와 실행을 따로 하고 싶을 때</summary>
 
-`--build`는 아래 명령을 차례로 실행하는 것과 같습니다.
+`--build`는 아래 명령을 차례로 실행하는 것과 같습니다. `--label`은 이미지를 어느 커밋으로 빌드했는지 남기는 것으로, `deploy/up.sh`가 실행 전에 지금 코드와 비교합니다. 빼고 빌드하면 점검에서 "커밋 기록 없음"으로 멈춥니다.
 
 ```bash
-podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
-podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
+REV=$(git rev-parse HEAD)
+podman build --label org.opencontainers.image.revision=$REV -f Containerfile.db  -t localhost/ksdd2/db:v1  .
+podman build --label org.opencontainers.image.revision=$REV -f Containerfile.app -t localhost/ksdd2/app:v1 .
+podman build --label org.opencontainers.image.revision=$REV -f Containerfile.web -t localhost/ksdd2/web:v1 .
 deploy/up.sh
 ```
 
@@ -225,6 +226,7 @@ deploy/up.sh --build        # 바뀐 이미지만 실제로 다시 빌드되고(
 | 증상 | 원인 · 해결 |
 |---|---|
 | `[0/3] 점검`에서 멈춤 | 화면의 ✗ 줄에 원인과 해결 명령이 나옵니다(이미지 없음 → `deploy/up.sh --build`, 포트 사용 중, 디스크 부족, Podman 4.9 미만). `deploy/up.sh --check`로 점검만 다시 해 볼 수 있습니다 |
+| `[0/3] 점검`에서 `이미지가 지금 코드(…)보다 예전 것입니다` | `git pull`로 코드는 새로 받았지만 이미지는 예전 코드로 빌드한 것입니다. 이미지 안의 코드는 빌드할 때 들어가므로 `deploy/up.sh --build`로 다시 빌드합니다(바뀐 부분만 다시 빌드). 그 사이 문서만 바뀌었으면 멈추지 않습니다 |
 | `[빌드]`에서 `✗ … 이미지 실패` | 그 아래에 나온 빌드 로그 끝부분이 원인입니다. 인터넷 연결(PyTorch · Release 다운로드)과 디스크 여유를 확인하고, 전체 로그는 `logs/build-<이미지>.log` |
 | 실행 중 `✗ … 종료되거나 다시 시작됐습니다` | 그 아래에 나온 컨테이너 로그가 원인입니다. 단계별 전체 출력은 `logs/` |
 | 로그인할 때 "로그인 요청에 실패했습니다" | API가 아직 시작 중입니다(502). 1분쯤 기다렸다 다시 시도합니다. 계속되면 `podman logs ksdd2-app-api` |
