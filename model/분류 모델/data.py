@@ -63,14 +63,19 @@ def load_boxes(path: Path) -> dict[str, list]:
 
 
 def load_box_mask(row: pd.Series, labels: list[str], config: Config) -> np.ndarray:
-    """박스 안을 그 박스의 색 번호로 칠한 마스크.
-    박스의 색은 WISE 에서 박스마다 고른 결함 유형을 쓴다. 유형이 없는 JSON 이면 예전 방식대로
-    한 색 이미지는 그 색, 두 색 섞인 이미지는 색별 마스크 픽셀이 박스 안에 가장 많은 색을 쓴다"""
+    """박스 안을 그 박스의 색 번호로 칠한 마스크. 박스의 색은 BOX_COLOR_SOURCE 로 정한다
+      mask     : 한 색 이미지는 그 색, 두 색 섞인 이미지는 색별 마스크 픽셀이 박스 안에 가장 많은 색 (운영 학습 방식)
+      category : WISE 에서 박스마다 고른 결함 유형. 유형이 없거나 라벨 폴더 이름이 아니면 mask 방식으로 정한다"""
     mask = np.zeros(config.image_size, np.int64)
     for (x, y, width, height), category in load_boxes(config.bbox_json)[row["id"]]:
         box = slice(round(y), round(y + height)), slice(round(x), round(x + width))
-        label = category if category in config.label_dir_names else labels[0] if len(labels) == 1 else max(labels, key=lambda name: read_binary_mask(
-            config.mask_dir / f"{row['id']}_GT({config.part_mask_names[name]}).png")[box].sum())
+        if config.box_color_source == "category" and category in config.label_dir_names:
+            label = category
+        elif len(labels) == 1:
+            label = labels[0]
+        else:
+            label = max(labels, key=lambda name: read_binary_mask(
+                config.mask_dir / f"{row['id']}_GT({config.part_mask_names[name]}).png")[box].sum())
         mask[box] = config.classes.index(label)
     return mask
 
@@ -99,8 +104,10 @@ def load_defect_items(config: Config) -> pd.DataFrame:
     if not rows:
         raise FileNotFoundError(f"결함 이미지를 찾지 못했습니다: {config.dataset_dir}")
     df = pd.DataFrame(rows)
-    # 마스크 파일은 정답이나 검증에 마스크를 쓸 때만 필요하다 (박스만 쓰면 결함마스크 폴더 없이 학습)
-    missing = [mask for mask in df["mask"] if not Path(mask).exists()] if "mask" in (config.label_type, config.eval_label_type) else []
+    # 마스크 파일은 정답 · 검증에 마스크를 쓰거나, 박스 색을 마스크로 정할 때(BOX_COLOR_SOURCE: mask, 운영 방식) 필요하다.
+    # 박스 색을 WISE 유형으로 정하고 박스만 쓰면(로컬 실행) 결함마스크 폴더 없이 학습한다
+    needs_mask = "mask" in (config.label_type, config.eval_label_type) or config.box_color_source == "mask"
+    missing = [mask for mask in df["mask"] if not Path(mask).exists()] if needs_mask else []
     if missing:
         raise FileNotFoundError(f"마스크 {len(missing)}장이 없습니다. 예: {missing[0]}")
     missing = [name for name in df["id"] if name not in load_boxes(config.bbox_json)] if "bbox" in (config.label_type, config.eval_label_type) else []

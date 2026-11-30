@@ -44,6 +44,8 @@ COPY deploy/app/ /app/local/
 # 로컬(CPU)에서 바꾸는 학습 설정 — 원본 config.yaml 은 저장소에 그대로 두고 이미지 안에서만 바꾼다
 #   FINE_TUNE_STAGE 0      : 백본 파인튜닝은 CPU 로 너무 오래 걸려 끈다 (파인튜닝 전 PatchCore 로 학습)
 #   CORESET_POOL_SIZE 100000: coreset 후보 패치 30만 개(약 1.8GB 메모리)를 노트북에 맞게 줄인다
+#   BOX_COLOR_SOURCE category (결함 분류): Release 데이터셋에는 결함마스크(_GT)를 넣지 않았으므로, 박스 색을 마스크 대신
+#                            WISE 에서 박스마다 고른 결함 유형으로 정한다 (운영 기본값 mask 는 결함마스크가 필요)
 # 결함 분류의 에폭(60, 조기 종료 15) · 배치(8)는 운영 학습과 같게 원본 그대로 둔다. 운영 모델과 같은 조건으로 재학습하기 위해서다.
 #   대신 CPU 에서는 오래 걸리고(2코어 기준 에폭당 약 12분) 메모리가 더 든다(배치 8 은 학습 프로세스만 2GB 이상,
 #   메모리 4GB VM 에서는 OOM 으로 종료됨을 확인). build.md · README 에 요구 사양을 적어 둔다.
@@ -51,7 +53,8 @@ RUN sed -i \
       -e 's#^FINE_TUNE_STAGE:.*#FINE_TUNE_STAGE: 0#' \
       -e 's#^CORESET_POOL_SIZE:.*#CORESET_POOL_SIZE: 100000#' \
       "/app/model/이상치 모델/config.yaml" \
- && grep -E '^(FINE_TUNE_STAGE|CORESET_POOL_SIZE|EPOCHS|BATCH_SIZE):' "/app/model/이상치 모델/config.yaml" "/app/model/분류 모델/config.yaml"
+ && sed -i -e 's#^BOX_COLOR_SOURCE:.*#BOX_COLOR_SOURCE: category#' "/app/model/분류 모델/config.yaml" \
+ && grep -E '^(FINE_TUNE_STAGE|CORESET_POOL_SIZE|EPOCHS|BATCH_SIZE|BOX_COLOR_SOURCE):' "/app/model/이상치 모델/config.yaml" "/app/model/분류 모델/config.yaml"
 
 # Grafana 대시보드: 운영 대시보드 JSON 의 데이터 소스 자리표시자를 로컬 데이터 소스 uid 로 바꿔 넣는다
 # (운영에서는 Grafana 화면에서 가져오기 할 때 골랐던 값. 설정: deploy/app/grafana/datasources/datasources.yaml)

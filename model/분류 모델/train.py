@@ -34,6 +34,7 @@ def run_params(config: Config, fold: int, df: pd.DataFrame, train_df: pd.DataFra
         "encoder": config.encoder, "encoder_weights": config.encoder_weights, "epochs": config.epochs,
         "batch_size": config.batch_size, "lr": config.lr, "lr_schedule": config.lr_schedule, "lr_min": config.lr_min,
         "dice_weight": config.dice_weight, "patience": config.patience, "device": config.device,
+        "label_type": config.label_type, "box_color_source": config.box_color_source,
     }
 
 

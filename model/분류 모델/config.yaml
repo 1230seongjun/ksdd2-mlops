@@ -10,6 +10,9 @@ PART_MASK_NAMES: {'청색 결함': '청색', '흑색 결함': '검정', '표면 
 LABEL_TYPE: bbox                  # 학습 정답. mask = 결함마스크 / bbox = BBOX_JSON(WISE 에서 내보낸 COCO)의 박스 안을 그 색으로 칠한 마스크
 EVAL_LABEL_TYPE: bbox             # 검증 Dice 정답. bbox 로 학습해도 mask 로 두면 '진짜 마스크 기준 손해'를 잰다
 BBOX_JSON: 'data/coco.json'       # COCO 형식 (images.file_name, annotations.bbox = [x, y, 너비, 높이]). bbox 일 때만 읽는다. object_storage 면 여기로 내려받는다
+BOX_COLOR_SOURCE: mask            # bbox 정답에서 박스 색(결함 유형)을 정하는 방법
+                                  #   mask     = 한 색 이미지는 그 폴더 색, 두 색 섞인 이미지는 박스 안에서 색별 마스크 픽셀이 가장 많은 색 (운영 학습 방식, 결함마스크 필요)
+                                  #   category = WISE 에서 박스마다 고른 결함 유형(COCO categories.name). 결함마스크 없이 학습할 때 (로컬 실행)
 
 # ---------- 오브젝트 스토리지 (DATA_SOURCE 가 object_storage 일 때만 사용) ----------
 # 접근 키는 여기 쓰지 말고 환경변수/.env 의 OBJECT_STORAGE_ACCESS_KEY, OBJECT_STORAGE_SECRET_KEY 로 넣는다

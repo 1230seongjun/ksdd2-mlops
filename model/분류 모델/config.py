@@ -25,6 +25,7 @@ class Config:
     label_type: str
     eval_label_type: str
     bbox_json: Path
+    box_color_source: str
     object_storage_endpoint: str
     object_storage_region: str
     object_storage_bucket: str
@@ -129,6 +130,8 @@ def load_config(path: str | Path = "config.yaml") -> Config:
     for key in ("label_type", "eval_label_type"):
         if values[key] not in ("mask", "bbox"):
             raise ValueError(f"{key} 는 mask 또는 bbox 여야 합니다: {values[key]}")
+    if values["box_color_source"] not in ("mask", "category"):
+        raise ValueError(f"box_color_source 는 mask 또는 category 여야 합니다: {values['box_color_source']}")
     for key in ("data_dir", "cache_dir", "bbox_json"):
         values[key] = (path.parent / values[key]).resolve()
     values["label_dir_names"] = tuple(values["label_dir_names"])
