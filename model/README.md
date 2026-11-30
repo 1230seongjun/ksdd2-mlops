@@ -13,4 +13,4 @@
 | `requirements.txt` | 학습 의존성 |
 
 - **운영:** 학습 데이터는 비공개 Object Storage에서 내려받고, 학습이 끝나면 MLflow Registry에 등록합니다.
-- **로컬:** `DATASET_ROOT`가 있으면 버킷 대신 그 폴더를 읽습니다. CPU에 맞게 바꾼 설정(파인튜닝 끔, 결함 분류 5에폭 · 배치 4 등)은 원본 `config.yaml`을 두고 app 이미지 안에서만 바꿉니다(`Containerfile.app` 주석).
+- **로컬:** `DATASET_ROOT`가 있으면 버킷 대신 그 폴더를 읽습니다. CPU에 맞게 바꾼 설정(이상 탐지 파인튜닝 끔, coreset 후보 수)은 원본 `config.yaml`을 두고 app 이미지 안에서만 바꿉니다(`Containerfile.app` 주석).

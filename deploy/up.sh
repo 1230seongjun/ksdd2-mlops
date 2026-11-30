@@ -107,7 +107,9 @@ preflight() {
     local mem_gb
     mem_gb=$(awk '/^MemTotal:/ {printf "%.1f", $2 / 1024 / 1024}' /proc/meminfo)
     if awk -v m="$mem_gb" 'BEGIN {exit !(m < 3.5)}'; then
-        warn "메모리 ${mem_gb}GB — 검사는 되지만 결함 분류 재학습은 메모리 부족으로 끝날 수 있습니다 (4GB 이상 권장)"
+        warn "메모리 ${mem_gb}GB — 4GB 이상을 권장합니다. 검사는 되지만 재학습은 메모리 부족으로 끝날 수 있습니다"
+    elif awk -v m="$mem_gb" 'BEGIN {exit !(m < 7.5)}'; then
+        ok "메모리 ${mem_gb}GB (결함 분류 재학습은 배치 8 이라 8GB 권장 — 이 메모리에서는 OOM 으로 끝날 수 있음)"
     else
         ok "메모리 ${mem_gb}GB"
     fi
