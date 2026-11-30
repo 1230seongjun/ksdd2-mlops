@@ -397,14 +397,11 @@ flowchart LR
 |---|---|
 | 🛡️ **main 보호** | 직접 push 금지 · PR 필수 · CI 통과 · 작성자가 아닌 팀원 1명 승인 |
 | 🏷️ **이미지 태그** | 커밋 SHA 앞 7자리만 사용 (`latest` 미사용) |
-| 🚀 **배포** | 인스턴스별 셀프 호스티드 러너가 `deploy_stack.sh`로 배포. MLOps 스택을 먼저 배포 |
 | ↩️ **롤백** | 헬스체크 실패 시 직전 태그(`.env.prev`)로 자동 복원 |
 | 🧹 **정리** | 서버는 현재 · 직전 태그만 남김, NCR은 30일 기준 정리 정책 |
 | 🖐️ **수동 실행** | `all` · `api` · `mlflow` · `experiments-ui` · `deploy-only` |
 
-> 셀프 호스티드 러너는 PR에서 실행하지 않습니다 (main push와 수동 실행만).
-
-> 한 코드로 로컬 실행과 NHN 운영 배포를 함께 운용합니다. 위 운영 배포 워크플로(`deploy.yaml`, `deploy_stack.sh`)는 그대로 두었고, NHN 시크릿과 서버별 러너가 있으면 main 병합 시 동작합니다. 여기에 더해 스모크 테스트(`ci.yaml`)와, 받은 사람과 같은 방법(`deploy/up.sh --build`)으로 로컬 3계층을 빌드해 실행까지 확인하는 `local-build.yaml`이 돕니다([설명](.github/workflows/README.md)).
+> 운영 당시 CI/CD 워크플로(GitHub Actions · 자가 호스팅 러너 · NCR)는 이 저장소에서 제거했습니다(0.6). 운영 당시 구성은 팀 저장소의 태그 `v1.0-operated`에서 볼 수 있습니다.
 
 <br>
 
@@ -426,9 +423,8 @@ model/
 └── gpu_training_api.py · run_training.sh   재학습 API · 학습 실행기
 infra/                운영 서버 스택 (로컬 이미지가 일부 코드 · 설정을 가져다 씀)
 ├── mlops/            MLflow · PostgreSQL(스키마 SQL) · 실험 대시보드 · 백업
-└── service/          Nginx · Prometheus · Grafana · 카카오 알림 중계
+└── service/          Nginx · Prometheus · Grafana
 docs/                 로컬 실행 설계 · README 그림
-.github/              CI (스모크 테스트 · 로컬 실행 빌드 검증) · 운영 배포(NCR · 서버별 러너, deploy_stack.sh)
 ```
 
 - 폴더마다 무엇을 하는 곳인지, 로컬 실행에서 쓰는지를 README.md로 적어 두었습니다.
@@ -440,7 +436,7 @@ docs/                 로컬 실행 설계 · README 그림
 
 ## 🚀 NHN Cloud 학습 · 배포
 
-> NHN Cloud 서버 · 버킷 · 러너 · NCR이 있을 때의 방법입니다(운영 배포 워크플로는 `.github/`에 그대로 있음). 서버 없이 실행해 보려면 [로컬에서 실행하기](#-로컬에서-실행하기)를 따르면 됩니다. 같은 코드가 두 환경에서 같게 동작합니다.
+> NHN Cloud 서버 · 버킷 · 러너 · NCR이 있을 때의 방법입니다. 서버 없이 실행해 보려면 [로컬에서 실행하기](#-로컬에서-실행하기)를 따르면 됩니다. 같은 코드가 두 환경에서 같게 동작합니다.
 
 ### 모델 학습 (GPU 서버 · 학습 PC)
 

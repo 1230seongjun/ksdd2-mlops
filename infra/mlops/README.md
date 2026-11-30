@@ -54,8 +54,6 @@ infra/mlops/
 └── README.md                      # MLOps 인프라 설명서
 ```
 
-CI/CD 관련 워크플로와 배포 스크립트는 프로젝트 루트의 `.github/` 디렉터리에서 관리합니다.
-
 ## 4. 구축 및 검증 결과
 
 ### MLflow Tracking Server
