@@ -6,6 +6,7 @@
      운영에서 몇 번이었는지는 버전 태그 prod_version 에 남는다. 로컬에서 재학습한 모델은 v2, v3 … 가 된다.
    - 이미 버전이 하나라도 있으면 건너뛴다 (API 를 다시 시작해도 중복 등록되지 않음).
 3. 데모 관리자 계정을 만든다 (이미 있으면 비밀번호만 데모 값으로 맞춤).
+   ADMIN_PASSWORD 가 있을 때만 만든다. 이메일은 ADMIN_EMAIL, 없으면 admin@example.com (README 의 데모 계정).
 4. 기본으로 쓸 모델을 고른다: 이상 탐지는 가장 최근 버전, 분류는 그 버전의 classifier_version 태그(없으면 가장 최근 버전).
    추론 API 는 MODEL_URI 를 숫자 버전으로만 받으므로(db.model_version) 여기서 숫자로 정해 넘긴다.
 
@@ -84,8 +85,9 @@ def import_models(client: MlflowClient) -> None:
 
 
 def seed_admin() -> None:
-    email, password = os.environ.get("ADMIN_EMAIL"), os.environ.get("ADMIN_PASSWORD")
-    if not (email and password):
+    email = os.environ.get("ADMIN_EMAIL") or "admin@example.com"
+    password = os.environ.get("ADMIN_PASSWORD")
+    if not password:
         return
     import db
     from auth import hash_password

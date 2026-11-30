@@ -18,10 +18,10 @@ model/run_training.sh 가 PREPARE_DATASET_CMD 로 호출한다 (로컬 실행에
 
 사용: python build_dataset.py <anomaly|classifier>
 환경변수
-  DATASET_ROOT         학습 폴더 (학습 코드 config.py 도 같은 값을 읽는다)
-  BASE_DATASET_DIR     이미지에 들어 있는 기본 데이터셋
-  INFERENCE_IMAGE_DIR  추론 API 가 저장한 검사 이미지 (requests/<요청 ID>.png)
-  INFERENCE_DB_*       검사 이력 DB (추론 API 와 같은 값)
+  DATASET_ROOT         학습 폴더 (학습 코드 config.py 도 같은 값을 읽어서 이미지 ENV 하나로 둔다, Containerfile.app)
+  BASE_DATASET_DIR     기본 데이터셋 (기본값 /opt/ksdd2/dataset: 빌드할 때 fetch_assets.py 가 푼 곳)
+  INFERENCE_IMAGE_DIR  추론 API 가 저장한 검사 이미지 (기본값 /data/inference: 추론 API image_store.py 와 같음)
+  INFERENCE_DB_*       검사 이력 DB (추론 API 와 같은 값. 주소 · 이름 · 계정은 이미지 ENV, 포트 기본값 5432)
 """
 import json
 import os
@@ -44,7 +44,7 @@ def png_files(folder: Path) -> list[Path]:
 
 def reviewed_requests() -> list[dict]:
     """작업자가 확정한 검사: 요청 ID, 판정, 유형, 박스, 저장된 이미지 경로"""
-    image_dir = Path(os.environ["INFERENCE_IMAGE_DIR"]) / "requests"
+    image_dir = Path(os.environ.get("INFERENCE_IMAGE_DIR", "/data/inference")) / "requests"
     with psycopg.connect(
         host=os.environ["INFERENCE_DB_HOST"], port=os.environ.get("INFERENCE_DB_PORT", "5432"),
         dbname=os.environ["INFERENCE_DB_NAME"], user=os.environ["INFERENCE_DB_USER"],
@@ -138,7 +138,7 @@ def main() -> None:
     model = sys.argv[1] if len(sys.argv) > 1 else ""
     if model not in ("anomaly", "classifier"):
         sys.exit("사용법: python build_dataset.py <anomaly|classifier>")
-    base = Path(os.environ["BASE_DATASET_DIR"])
+    base = Path(os.environ.get("BASE_DATASET_DIR", "/opt/ksdd2/dataset"))
     target = Path(os.environ["DATASET_ROOT"]) / model
     if target.exists():
         shutil.rmtree(target)

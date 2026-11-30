@@ -73,5 +73,25 @@ RUN cd /app/local/grafana/dashboards/files \
 ENV GPU_TRAINING_PYTHON=/usr/local/bin/python \
     PYTHONIOENCODING=utf-8
 
+# 로컬 3계층의 기본값. 이 이미지는 로컬 실행에만 쓰므로(운영은 서비스별 Dockerfile) 3계층 구성에서 고정인 값을 넣어 두고,
+# 실행할 때는 비밀번호 · 토큰과 Pod 구성에 따라 달라지는 주소만 넘긴다 (deploy/app.yaml). 다른 값이 필요하면 -e 로 덮어쓴다.
+# 비밀번호 · 토큰은 이미지에 넣지 않는다 (deploy/demo-config.yaml 에서 받음).
+#   INFERENCE_DB_HOST · NAME · USER : 추론 API · 학습 서버(build_dataset.py) · MLflow(start-mlflow.sh)가 함께 쓰는 DB 접속 값.
+#                                     ksdd2-db 는 db 계층 Pod 이름, mlflow 는 db 이미지(Containerfile.db)의 계정 (스키마 003 도 이 이름을 전제).
+#                                     포트는 넣지 않는다: 코드 기본값이 5432 (serving/api/db.py, build_dataset.py)
+#   INFERENCE_IMAGE_STORE=local     : 검사 이미지를 저장해 재학습에 쓴다 (운영 기본값은 none). 저장 폴더는 코드 기본값 /data/inference
+#   DATASET_ROOT · PREPARE_DATASET_CMD : 재학습 직전에 기본 데이터 + 작업자가 확정한 이미지로 학습 폴더를 만든다
+#                                     (model/run_training.sh → build_dataset.py, 학습 코드 config.py 도 DATASET_ROOT 를 읽는다)
+#   PYTHONFAULTHANDLER=1            : PyTorch 네이티브 코드가 CPU 가 모르는 명령어로 죽으면 Python 은 아무 로그도 못 남긴다.
+#                                     켜 두면 죽는 순간의 호출 위치를 로그에 남긴다 (AVX2 없는 CPU 문제를 이걸로 찾음, 성능 영향 없음)
+ENV INFERENCE_DB_HOST=ksdd2-db \
+    INFERENCE_DB_NAME=inference \
+    INFERENCE_DB_USER=mlflow \
+    INFERENCE_IMAGE_STORE=local \
+    DATASET_ROOT=/work/dataset \
+    PREPARE_DATASET_CMD="python /app/local/build_dataset.py" \
+    PYTHONFAULTHANDLER=1
+
 WORKDIR /app
+# 기본은 추론 API. MLflow · 학습 서버는 실행할 때 명령으로 고른다: /app/local/start-mlflow.sh, /app/local/start-trainer.sh
 CMD ["/app/local/start-api.sh"]

@@ -21,7 +21,7 @@ deploy/down.sh --volumes     # 종료 + 데이터 · 모델 등록 기록까지 
 | `db.yaml` | db 계층 Pod `ksdd2-db` (PostgreSQL) |
 | `app.yaml` | app 계층 Pod `ksdd2-app` (추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana) |
 | `web.yaml` | web 계층 Pod `ksdd2-web` (nginx. 바깥에 열리는 곳은 여기뿐) |
-| `demo-config.yaml` | 로컬 전용 데모 값(DB 비밀번호, 데모 관리자 계정 등). 운영 비밀값이 아닙니다 |
+| `demo-config.yaml` | 로컬 전용 데모 비밀번호 · 토큰 4개(DB, Grafana 읽기 계정, 데모 관리자, 학습 서버 호출). 운영 비밀값이 아닙니다. 그 밖의 고정값은 이미지 기본값(`Containerfile.*`의 `ENV`)입니다 |
 | [`app/`](app/) | app 계층이 쓰는 스크립트와 설정 (모델 · 데이터셋 받기, 시작 스크립트, 재학습 데이터 만들기) |
 | [`db/`](db/) | db 계층 초기화 스크립트 |
 | [`web/`](web/) | web 계층 nginx 설정 |

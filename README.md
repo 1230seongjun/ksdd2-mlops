@@ -125,7 +125,7 @@ deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · we
 - **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`deploy/app/cpu-env.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
 - **종료:** `deploy/down.sh` (데이터 유지) · `deploy/down.sh --volumes` (처음 상태로)
 - 포트는 모두 `127.0.0.1`에만 열립니다. 가상머신에서 실행했다면 SSH 터널(`ssh -L 8080:127.0.0.1:8080 …`)로 접속합니다.
-- 데모 계정 · 비밀번호는 로컬 전용 값이며 [`deploy/demo-config.yaml`](deploy/demo-config.yaml)에 있습니다.
+- 데모 관리자는 `admin@example.com`이고, 비밀번호 · 토큰은 로컬 전용 값으로 [`deploy/demo-config.yaml`](deploy/demo-config.yaml)에 있습니다. 계정 이름 · DB 주소처럼 3계층에서 고정인 값은 이미지 기본값입니다(`Containerfile.db` · `Containerfile.app`의 `ENV`).
 
 <br>
 
