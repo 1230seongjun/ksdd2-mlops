@@ -404,7 +404,7 @@ flowchart LR
 
 > 셀프 호스티드 러너는 PR에서 실행하지 않습니다 (main push와 수동 실행만).
 
-> 위 배포 흐름은 운영 당시 구성입니다. NHN 시크릿과 서버별 러너가 있어야 동작해서, 워크플로와 배포 스크립트는 [docs/operations/github-actions](docs/operations/github-actions/)로 옮겨 기록으로 보존했습니다. 이 브랜치에서는 push마다 스모크 테스트(`ci.yaml`)와, 받은 사람과 같은 방법으로 이미지 3개를 빌드해 실행까지 확인하는 `local-build.yaml`이 돕니다([설명](.github/workflows/README.md)).
+> 한 코드로 로컬 실행과 NHN 운영 배포를 함께 운용합니다. 위 운영 배포 워크플로(`deploy.yaml`, `deploy_stack.sh`)는 그대로 두었고, NHN 시크릿과 서버별 러너가 있으면 main 병합 시 동작합니다. 여기에 더해 스모크 테스트(`ci.yaml`)와, 받은 사람과 같은 방법(`deploy/up.sh --build`)으로 로컬 3계층을 빌드해 실행까지 확인하는 `local-build.yaml`이 돕니다([설명](.github/workflows/README.md)).
 
 <br>
 
@@ -427,8 +427,8 @@ model/
 infra/                운영 서버 스택 (로컬 이미지가 일부 코드 · 설정을 가져다 씀)
 ├── mlops/            MLflow · PostgreSQL(스키마 SQL) · 실험 대시보드 · 백업
 └── service/          Nginx · Prometheus · Grafana · 카카오 알림 중계
-docs/                 로컬 실행 설계 · README 그림 · 운영 당시 CI/CD 기록(operations/)
-.github/workflows/    CI (스모크 테스트 · 로컬 실행 빌드 검증)
+docs/                 로컬 실행 설계 · README 그림
+.github/              CI (스모크 테스트 · 로컬 실행 빌드 검증) · 운영 배포(NCR · 서버별 러너, deploy_stack.sh)
 ```
 
 - 폴더마다 무엇을 하는 곳인지, 로컬 실행에서 쓰는지를 README.md로 적어 두었습니다.
@@ -438,9 +438,9 @@ docs/                 로컬 실행 설계 · README 그림 · 운영 당시 CI/
 
 ---
 
-## 🚀 운영 당시 학습 · 배포
+## 🚀 NHN Cloud 학습 · 배포
 
-> NHN Cloud에서 운영할 때의 방법입니다. 서버 · 버킷 · 러너가 있어야 해서 지금은 그대로 실행되지 않으며, 로컬에서는 [로컬에서 실행하기](#-로컬에서-실행하기)를 따르면 됩니다.
+> NHN Cloud 서버 · 버킷 · 러너 · NCR이 있을 때의 방법입니다(운영 배포 워크플로는 `.github/`에 그대로 있음). 서버 없이 실행해 보려면 [로컬에서 실행하기](#-로컬에서-실행하기)를 따르면 됩니다. 같은 코드가 두 환경에서 같게 동작합니다.
 
 ### 모델 학습 (GPU 서버 · 학습 PC)
 
