@@ -21,7 +21,8 @@ model/run_training.sh 가 PREPARE_DATASET_CMD 로 호출한다 (로컬 실행에
   DATASET_ROOT         학습 폴더 (학습 코드 config.py 도 같은 값을 읽어서 이미지 ENV 하나로 둔다, Containerfile.app)
   BASE_DATASET_DIR     기본 데이터셋 (기본값 /opt/ksdd2/dataset: 빌드할 때 fetch_assets.py 가 푼 곳)
   INFERENCE_IMAGE_DIR  추론 API 가 저장한 검사 이미지 (기본값 /data/inference: 추론 API image_store.py 와 같음)
-  INFERENCE_DB_*       검사 이력 DB (추론 API 와 같은 값. 주소 · 이름 · 계정은 이미지 ENV, 포트 기본값 5432)
+  INFERENCE_DB_*       검사 이력 DB. 주소 · 이름 · 포트는 기본값(ksdd2-db · inference · 5432: 3계층의 db Pod 이름과 DB),
+                       계정 · 비밀번호는 실행할 때 받는다 (db 계층과 같은 ConfigMap 값)
 """
 import json
 import os
@@ -46,8 +47,8 @@ def reviewed_requests() -> list[dict]:
     """작업자가 확정한 검사: 요청 ID, 판정, 유형, 박스, 저장된 이미지 경로"""
     image_dir = Path(os.environ.get("INFERENCE_IMAGE_DIR", "/data/inference")) / "requests"
     with psycopg.connect(
-        host=os.environ["INFERENCE_DB_HOST"], port=os.environ.get("INFERENCE_DB_PORT", "5432"),
-        dbname=os.environ["INFERENCE_DB_NAME"], user=os.environ["INFERENCE_DB_USER"],
+        host=os.environ.get("INFERENCE_DB_HOST", "ksdd2-db"), port=os.environ.get("INFERENCE_DB_PORT", "5432"),
+        dbname=os.environ.get("INFERENCE_DB_NAME", "inference"), user=os.environ["INFERENCE_DB_USER"],
         password=os.environ["INFERENCE_DB_PASSWORD"],
     ) as conn:
         rows = conn.execute(

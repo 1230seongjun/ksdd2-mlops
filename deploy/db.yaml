@@ -22,8 +22,12 @@ spec:
     - name: postgres
       image: localhost/ksdd2/db:v1
       imagePullPolicy: IfNotPresent
-      # 계정(POSTGRES_USER=mlflow)과 MLflow DB 이름(POSTGRES_DB=mlflow)은 이미지 기본값 (Containerfile.db)
       env:
+        - name: POSTGRES_DB
+          value: mlflow
+        - name: POSTGRES_USER
+          valueFrom:
+            configMapKeyRef: {name: ksdd2-demo, key: db-user}
         - name: POSTGRES_PASSWORD
           valueFrom:
             configMapKeyRef: {name: ksdd2-demo, key: db-password}

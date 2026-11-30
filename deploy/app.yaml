@@ -72,11 +72,20 @@ spec:
     - name: mlflow
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
-      # 실행 인자(DB 접속 주소, 모델 파일 위치, 허용 주소, 작업 프로세스 수)와 그 이유는 start-mlflow.sh 에 있다.
-      # DB 계정 · 주소는 이미지 기본값(Containerfile.app ENV)이라 비밀번호만 넘긴다.
-      command: [/app/local/start-mlflow.sh]
+      # 메타데이터는 운영과 같이 DB. DB 드라이버는 운영과 같은 psycopg2. psycopg(v3)로 바꾸면 모델 버전 조회가 실패한다 (Containerfile.app 참고)
+      # 로컬에서 새로 정한 인자(모델 파일 위치 /mlartifacts, --no-serve-artifacts, --workers 1)와 그 이유는 start-mlflow.sh 에 있고,
+      # 여기에는 운영(mlops 스택)에서 온 인자만 넘긴다
+      command:
+        - sh
+        - -c
+        - >-
+          exec /app/local/start-mlflow.sh --host 0.0.0.0 --port 5000
+          --backend-store-uri "postgresql+psycopg2://$DB_USER:$DB_PASSWORD@ksdd2-db:5432/mlflow"
+          --allowed-hosts "localhost:5000,127.0.0.1:5000"
       env:
-        - name: INFERENCE_DB_PASSWORD
+        - name: DB_USER
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+        - name: DB_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
       ports:
         - {containerPort: 5000, hostPort: 5000, hostIP: 127.0.0.1}   # MLflow 화면 (이 컴퓨터에서만)
@@ -87,15 +96,21 @@ spec:
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
       command: [/app/local/start-api.sh]   # 운영 모델 등록 · 데모 관리자 생성 · 기본 모델 선택 후 API 실행
-      # DB 주소 · 이름 · 계정, 검사 이미지 저장(local), 크래시 위치 기록은 이미지 기본값 (Containerfile.app ENV)
       env:
-        - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}   # 같은 Pod 의 MLflow
+        - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
+        - {name: INFERENCE_DB_HOST, value: ksdd2-db}
+        - {name: INFERENCE_DB_PORT, value: "5432"}
+        - {name: INFERENCE_DB_NAME, value: inference}
+        - name: INFERENCE_DB_USER
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
         - name: INFERENCE_DB_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
         - {name: GPU_TRAINING_URL, value: "http://127.0.0.1:8100"}   # 재학습 버튼 → 같은 Pod 의 학습 서버
         - name: GPU_TRAINING_TOKEN
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
-        - name: ADMIN_PASSWORD   # 데모 관리자 admin@example.com (bootstrap.py)
+        # 검사 이미지 저장(INFERENCE_IMAGE_STORE=local)과 크래시 위치 기록(PYTHONFAULTHANDLER)은 이미지 기본값 (Containerfile.app ENV),
+        # 저장 폴더 /data/inference 는 코드 기본값 (serving/api/image_store.py)
+        - name: ADMIN_PASSWORD   # 데모 관리자 admin@example.com (이메일은 bootstrap.py 기본값)
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-password}}
       volumeMounts:
         - {name: inference-images, mountPath: /data/inference}
@@ -106,13 +121,16 @@ spec:
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
       command: [/app/local/start-trainer.sh]   # cpu-env.sh 후 학습 서버를 127.0.0.1:8100 에 띄운다
-      # 학습 폴더(DATASET_ROOT)와 학습 직전 데이터 준비(PREPARE_DATASET_CMD → build_dataset.py), DB 주소 · 이름 · 계정은
-      # 이미지 기본값 (Containerfile.app ENV)
       env:
-        - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}   # 같은 Pod 의 MLflow
+        - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
         - name: GPU_TRAINING_TOKEN
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
-        - name: INFERENCE_DB_PASSWORD   # build_dataset.py 가 작업자가 확정한 검사를 DB 에서 찾는다
+        # 학습 직전에 기본 데이터 + 작업자가 확정한 검사 이미지로 학습 폴더를 만든다 (model/run_training.sh → build_dataset.py).
+        # 학습 폴더 · 준비 명령은 이미지 기본값(Containerfile.app ENV), 데이터 폴더 · DB 주소 · 이름 · 포트는 build_dataset.py 기본값.
+        # DB 계정 · 비밀번호는 db 계층과 같은 ConfigMap 값을 받는다
+        - name: INFERENCE_DB_USER
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+        - name: INFERENCE_DB_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
       volumeMounts:
         - {name: inference-images, mountPath: /data/inference, readOnly: true}

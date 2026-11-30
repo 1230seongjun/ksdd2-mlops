@@ -14,10 +14,3 @@ COPY infra/mlops/db/001_inference_schema.sql \
 
 # 빈 데이터 폴더로 처음 뜰 때 공식 이미지가 /docker-entrypoint-initdb.d 의 스크립트를 한 번 실행한다
 COPY deploy/db/10-inference.sh /docker-entrypoint-initdb.d/10-inference.sh
-
-# 계정과 MLflow DB 이름은 고정한다. 둘 다 다른 곳이 이 값을 전제로 하기 때문이다:
-#   app 이미지(INFERENCE_DB_USER=mlflow, start-mlflow.sh 의 /mlflow) → 바꾸면 app 계층이 접속하지 못함
-#   스키마 003(ALTER DEFAULT PRIVILEGES FOR ROLE mlflow)        → 계정 이름을 바꾸면 처음 초기화가 실패함
-# 비밀번호(POSTGRES_PASSWORD, GRAFANA_READER_PASSWORD)는 이미지에 넣지 않고 실행할 때 받는다.
-ENV POSTGRES_USER=mlflow \
-    POSTGRES_DB=mlflow
