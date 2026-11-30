@@ -11,6 +11,7 @@
 
 마지막 줄에 셸에서 eval 할 export 문을 출력한다. 진행 상황은 표준 오류로 출력한다.
 """
+import contextlib
 import json
 import os
 import sys
@@ -109,18 +110,23 @@ def default_models(client: MlflowClient) -> tuple[str, str]:
 
 
 def main() -> None:
-    import db
-    client = MlflowClient(os.environ["MLFLOW_TRACKING_URI"])
-    wait("DB", lambda: db.connect_db().close())
-    wait("MLflow", lambda: client.search_experiments(max_results=1))
-    try:
-        import_models(client)
-    except Exception as error:   # 모델이 없어도 화면 · 로그인 · 재학습은 동작하므로 API 는 띄운다
-        log(f"운영 모델 등록 실패: {error}")
-    seed_admin()
-    detector, classifier = default_models(client)
-    log(f"기본 모델: {detector} + {classifier}")
-    print(f"export MODEL_URI={detector} CLASSIFIER_MODEL_URI={classifier}")
+    # 표준 출력은 start-api.sh 가 eval 하는 export 한 줄만 내보내야 한다.
+    # MLflow 가 run 을 끝낼 때 표준 출력에 "🏃 View run … at: …" 를 찍어서, 처음 실행(운영 모델 등록)에서
+    # eval 이 실패해 API 컨테이너가 한 번 죽었다가 다시 떴다(CI 에서 확인). 그래서 작업하는 동안의
+    # 표준 출력은 모두 표준 오류(로그)로 돌리고, 마지막 export 만 원래 표준 출력으로 내보낸다.
+    with contextlib.redirect_stdout(sys.stderr):
+        import db
+        client = MlflowClient(os.environ["MLFLOW_TRACKING_URI"])
+        wait("DB", lambda: db.connect_db().close())
+        wait("MLflow", lambda: client.search_experiments(max_results=1))
+        try:
+            import_models(client)
+        except Exception as error:   # 모델이 없어도 화면 · 로그인 · 재학습은 동작하므로 API 는 띄운다
+            log(f"운영 모델 등록 실패: {error}")
+        seed_admin()
+        detector, classifier = default_models(client)
+        log(f"기본 모델: {detector} + {classifier}")
+    print(f"export MODEL_URI={detector} CLASSIFIER_MODEL_URI={classifier}", flush=True)
 
 
 if __name__ == "__main__":
