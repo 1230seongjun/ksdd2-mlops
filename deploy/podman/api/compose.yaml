@@ -2,9 +2,10 @@ name: zerodefect-dev-api
 
 services:
   api:
-    image: localhost/ksdd2/api:v2
+    image: localhost/ksdd2/api:v4
     restart: unless-stopped
     environment:
+      MODEL_CACHE_DIR: /var/cache/zerodefect/models
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MODEL_URI: "models:/Zero-Defects/1"
       CLASSIFIER_MODEL_URI: "models:/Zero-Defects-Classifier/1"
@@ -17,6 +18,8 @@ services:
       INFERENCE_DB_PASSWORD: ${APP_DB_PASSWORD:?}
       GPU_TRAINING_URL: ""
       GPU_TRAINING_TOKEN: ""
+    volumes:
+      - model-cache:/var/cache/zerodefect/models
     networks:
       dev:
         aliases:
@@ -26,3 +29,6 @@ networks:
   dev:
     external: true
     name: zerodefect-dev-net
+
+volumes:
+  model-cache:

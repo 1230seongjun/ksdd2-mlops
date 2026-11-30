@@ -30,41 +30,155 @@ def clear_shared_modules():
         sys.modules.pop(name, None)
 
 
-# 학습 PC의 절대경로가 기록된 model_code_path는 파일명만 남기고,
-# artifacts 경로의 역슬래시는 슬래시로 바꿔 로드한다.
+import fcntl
+import hashlib
+import logging
+import os
+import shutil
+import tempfile
+
+cache_logger = logging.getLogger(__name__)
+
+
+def normalize_model_paths(local):
+    mlmodel = local / "MLmodel"
+    info = yaml.safe_load(mlmodel.read_text(encoding="utf-8"))
+    flavor = info.get("flavors", {}).get("python_function", {})
+
+    code_path = flavor.get("model_code_path")
+    if code_path:
+        flavor["model_code_path"] = re.split(r"[\\/]", code_path)[-1]
+        if not (local / flavor["model_code_path"]).is_file():
+            raise ValueError("모델 실행 코드 파일이 없습니다.")
+
+    for artifact in (flavor.get("artifacts") or {}).values():
+        if "path" not in artifact:
+            continue
+        artifact["path"] = artifact["path"].replace("\\", "/")
+        target = (local / artifact["path"]).resolve()
+        if not target.is_relative_to(local.resolve()) or not target.exists():
+            raise ValueError("모델 아티팩트 경로가 잘못됐거나 파일이 없습니다.")
+
+    mlmodel.write_text(
+        yaml.safe_dump(info, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+
+def model_file_hashes(local):
+    result = {}
+    for path in sorted(local.rglob("*")):
+        if "__pycache__" in path.relative_to(local).parts:
+            continue
+        if path.suffix in {".pyc", ".pyo"}:
+            continue
+        if not path.is_file() or path.name == ".cache-complete.json":
+            continue
+        if path.is_symlink():
+            raise ValueError("모델 캐시에 심볼릭 링크를 사용할 수 없습니다.")
+        digest = hashlib.sha256()
+        with path.open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        result[path.relative_to(local).as_posix()] = digest.hexdigest()
+    return result
+
+
+def local_model_directory(tracking_uri, model_uri):
+    cache_setting = os.getenv("MODEL_CACHE_DIR", "").strip()
+
+    # 별칭·stage는 가리키는 모델이 바뀔 수 있어 영속 캐시에서 제외한다.
+    if not cache_setting or not re.fullmatch(r"models:/[^/]+/[1-9][0-9]*", model_uri):
+        local = Path(download_artifacts(
+            artifact_uri=model_uri,
+            tracking_uri=tracking_uri,
+            registry_uri=tracking_uri,
+        ))
+        normalize_model_paths(local)
+        return local
+
+    root = Path(cache_setting).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    identity = {
+        "tracking_uri": tracking_uri.rstrip("/"),
+        "model_uri": model_uri,
+    }
+    key = hashlib.sha256(
+        json.dumps(identity, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    target = root / key
+
+    # 프로セス間でも同じモデルの取得が重ならないようにする。
+    with (root / (key + ".lock")).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        marker = target / ".cache-complete.json"
+
+        if marker.is_file():
+            try:
+                saved = json.loads(marker.read_text(encoding="utf-8"))
+                if (
+                    saved["identity"] == identity
+                    and (target / "MLmodel").is_file()
+                    and saved["files"] == model_file_hashes(target)
+                ):
+                    cache_logger.info("모델 캐시 재사용: %s", model_uri)
+                    return target
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            cache_logger.warning("모델 캐시 검증 실패, 다시 다운로드: %s", model_uri)
+
+        cache_logger.info("모델 캐시 다운로드 시작: %s", model_uri)
+        with tempfile.TemporaryDirectory(prefix=".download-", dir=root) as directory:
+            staging = Path(directory).resolve()
+            download_root = staging / "payload"
+            download_root.mkdir()
+            local = Path(download_artifacts(
+                artifact_uri=model_uri,
+                dst_path=str(download_root),
+                tracking_uri=tracking_uri,
+                registry_uri=tracking_uri,
+            )).resolve()
+
+            if local == staging or not local.is_relative_to(staging):
+                raise ValueError("다운로드 결과가 예상한 임시 경로와 다릅니다.")
+
+            normalize_model_paths(local)
+            files = model_file_hashes(local)
+            if "MLmodel" not in files:
+                raise ValueError("MLmodel 파일이 없습니다.")
+
+            (local / ".cache-complete.json").write_text(
+                json.dumps(
+                    {"identity": identity, "files": files},
+                    ensure_ascii=False,
+                    sort_keys=True,
+                ),
+                encoding="utf-8",
+            )
+
+            if target.exists():
+                shutil.rmtree(target)
+            local.rename(target)
+
+        cache_logger.info("모델 캐시 저장 완료: %s", model_uri)
+        return target
+
+
 @lru_cache(maxsize=8)
 def load_model(tracking_uri, model_uri):
     if not isinstance(model_uri, str) or not model_uri.strip():
         raise ValueError("MODEL_URI가 설정되지 않았습니다.")
 
     mlflow.set_tracking_uri(tracking_uri)
-    local = Path(download_artifacts(artifact_uri=model_uri))
-    mlmodel = local / "MLmodel"
-    info = yaml.safe_load(mlmodel.read_text(encoding="utf-8"))
-    flavor = info.get("flavors", {}).get("python_function", {})
-    changed = False
+    local = local_model_directory(tracking_uri, model_uri)
 
-    code_path = flavor.get("model_code_path")
-    if code_path:
-        flavor["model_code_path"] = re.split(r"[\\/]", code_path)[-1]
-        changed = True
-
-    for artifact in (flavor.get("artifacts") or {}).values():
-        if "path" in artifact:
-            artifact["path"] = artifact["path"].replace("\\", "/")
-            changed = True
-
-    if changed:
-        mlmodel.write_text(
-            yaml.safe_dump(info, allow_unicode=True, sort_keys=False),
-            encoding="utf-8",
-        )
     with load_lock:
         clear_shared_modules()
         try:
             return mlflow.pyfunc.load_model(str(local))
         finally:
             clear_shared_modules()
+
 
 def validate_number(value, name):
     if is_bool(value) or not isinstance(value, Real):
