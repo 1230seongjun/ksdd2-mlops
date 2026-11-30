@@ -159,26 +159,8 @@ async def lifespan(app: FastAPI):
     app.state.registry_models = {}
     app.state.registry_load_task = None
     app.state.registry_prepare_lock = asyncio.Lock()
-    started = time.perf_counter()
 
-    try:
-        app.state.sets["champion"]["detector"] = load_model(
-            MLFLOW_TRACKING_URI,
-            MODEL_URI
-        )
-
-        logger.info(
-            "Model loaded: champion detector %s (%.0fs)",
-            MODEL_URI,
-            time.perf_counter() - started
-        )
-
-    except Exception:
-        # API 서버 자체는 실행 유지
-        app.state.sets["champion"]["failed"] = True
-        logger.exception("Model loading failed")
-
-    # 나머지 모델은 서버 시작(/ready)을 늦추지 않도록 백그라운드에서 올린다.
+    # API를 먼저 시작하고 탐지·분류 모델은 순서대로 준비한다.
     loading_task = asyncio.create_task(load_in_background(app))
 
     yield

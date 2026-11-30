@@ -2,7 +2,7 @@ name: zerodefect-dev-api
 
 services:
   api:
-    image: localhost/ksdd2/api:v1
+    image: localhost/ksdd2/api:v2
     restart: unless-stopped
     environment:
       MLFLOW_TRACKING_URI: http://mlflow:5000
