@@ -108,7 +108,7 @@ def local_model_directory(tracking_uri, model_uri):
     ).hexdigest()
     target = root / key
 
-    # 프로セス間でも同じモデルの取得が重ならないようにする。
+    # 여러 프로세스가 같은 모델을 동시에 내려받지 않도록 잠근다.
     with (root / (key + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         marker = target / ".cache-complete.json"
