@@ -2,22 +2,10 @@ name: zerodefect-dev-mlflow
 
 services:
   mlflow:
-    image: localhost/ksdd2/mlflow:v1
+    image: localhost/ksdd2/mlflow:v2
     restart: unless-stopped
     environment:
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
-    entrypoint:
-      - /bin/sh
-      - -ec
-    command:
-      - |
-        exec mlflow server \
-          --host 0.0.0.0 \
-          --port 5000 \
-          --backend-store-uri "postgresql+psycopg2://mlflow:$${APP_DB_PASSWORD}@postgres:5432/mlflow" \
-          --artifacts-destination /mlartifacts \
-          --serve-artifacts \
-          --allowed-hosts "localhost:5000,127.0.0.1:5000,mlflow:5000"
     ports:
       - "127.0.0.1:5000:5000"
     volumes:
