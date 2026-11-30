@@ -12,4 +12,4 @@
 | `worker-dashboard.json` | `worker-dashboard` | 검사 화면 모니터링 탭(작업자). 운영 Grafana에서 내보낸 것을 팀원 `local-3tier` 브랜치에서 가져옴 |
 | `backend-flow.json` | `zerodefect-flow` | 백엔드 처리 흐름. 로컬 실행에서는 uid만 `admin-dashboard`로 바꿔 모니터링 탭(관리자)에 씀 |
 
-로컬 실행(app 이미지)은 이 폴더를 그대로 넣고 데이터 소스 자리표시자(`${DS_PROMETHEUS}`, `${DS_INFERENCE}`)를 바꿔 자동 등록합니다(`Containerfile.app`).
+로컬 실행(app 이미지)은 이 폴더를 그대로 넣고 데이터 소스 자리표시자(`${DS_PROMETHEUS}`, `${DS_INFERENCE}`)를 바꿔 자동 등록합니다(`infra/local/app/Containerfile`).

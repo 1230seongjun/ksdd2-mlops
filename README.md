@@ -87,12 +87,12 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 ```bash
 git clone -b local-run/3tier-jsj https://github.com/1230seongjun/ksdd2-mlops.git
 cd ksdd2-mlops
-deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
+infra/local/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`Containerfile.db` · `.app` · `.web`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. app 이미지를 빌드할 때 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
-- 이미 빌드했으면 `deploy/up.sh`(빌드 없이 실행), 점검만 하려면 `deploy/up.sh --check`. 빌드를 따로 하는 방법은 [build.md](build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
+- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`infra/local/db/Containerfile` · `.app` · `.web`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. app 이미지를 빌드할 때 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
+- 이미 빌드했으면 `infra/local/up.sh`(빌드 없이 실행), 점검만 하려면 `infra/local/up.sh --check`. 빌드를 따로 하는 방법은 [build.md](build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
 
 | 주소 | 내용 |
 |---|---|
@@ -122,10 +122,10 @@ deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · we
 
 - **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 app 이미지를 빌드할 때 GitHub Release에서 받아 sha256을 확인합니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
 - **CPU 학습:** GPU 없이 돌도록 이상 탐지는 파인튜닝을 끄고 coreset 후보 수를 줄였습니다. 결함 분류는 운영과 같은 설정(최대 60에폭 · 조기 종료 15 · 배치 8)이라 CPU에서는 오래 걸립니다(2코어 기준 에폭당 약 12분).
-- **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`deploy/app/cpu-env.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
-- **종료:** `deploy/down.sh` (데이터 유지) · `deploy/down.sh --volumes` (처음 상태로)
+- **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`infra/local/app/start.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
+- **종료:** `infra/local/down.sh` (데이터 유지) · `infra/local/down.sh --volumes` (처음 상태로)
 - 포트는 모두 `127.0.0.1`에만 열립니다. 가상머신에서 실행했다면 SSH 터널(`ssh -L 8080:127.0.0.1:8080 …`)로 접속합니다.
-- 데모 관리자는 `admin@example.com`이고, 비밀번호 등 로컬 전용 데모 값은 [`deploy/demo-config.yaml`](deploy/demo-config.yaml)에 있습니다.
+- 데모 관리자는 `admin@example.com`이고, 비밀번호 등 로컬 전용 데모 값은 [`infra/local/demo-config.yaml`](infra/local/demo-config.yaml)에 있습니다.
 
 <br>
 
@@ -404,7 +404,7 @@ flowchart LR
 
 > 셀프 호스티드 러너는 PR에서 실행하지 않습니다 (main push와 수동 실행만).
 
-> 한 코드로 로컬 실행과 NHN 운영 배포를 함께 운용합니다. 위 운영 배포 워크플로(`deploy.yaml`, `deploy_stack.sh`)는 그대로 두었고, NHN 시크릿과 서버별 러너가 있으면 main 병합 시 동작합니다. 여기에 더해 스모크 테스트(`ci.yaml`)와, 받은 사람과 같은 방법(`deploy/up.sh --build`)으로 로컬 3계층을 빌드해 실행까지 확인하는 `local-build.yaml`이 돕니다([설명](.github/workflows/README.md)).
+> 한 코드로 로컬 실행과 NHN 운영 배포를 함께 운용합니다. 위 운영 배포 워크플로(`deploy.yaml`, `deploy_stack.sh`)는 그대로 두었고, NHN 시크릿과 서버별 러너가 있으면 main 병합 시 동작합니다. 여기에 더해 스모크 테스트(`ci.yaml`)와, 받은 사람과 같은 방법(`infra/local/up.sh --build`)으로 로컬 3계층을 빌드해 실행까지 확인하는 `local-build.yaml`이 돕니다([설명](.github/workflows/README.md)).
 
 <br>
 
@@ -413,8 +413,6 @@ flowchart LR
 ## 📁 저장소 구조
 
 ```
-Containerfile.db · .app · .web   로컬 실행 이미지 3개 (db · app · web 계층)
-deploy/               로컬 실행: Pod 매니페스트(kube play) · 실행/종료 스크립트 · 계층별 설정
 serving/
 ├── api/              추론 API (FastAPI)
 ├── web/              검사 화면
@@ -424,15 +422,18 @@ model/
 ├── 분류 모델/         결함 유형 분류 학습 (U-Net)
 ├── 주간 자동 학습/    운영 정기 재학습 (cron)
 └── gpu_training_api.py · run_training.sh   재학습 API · 학습 실행기
-infra/                운영 서버 스택 (로컬 이미지가 일부 코드 · 설정을 가져다 씀)
-├── mlops/            MLflow · PostgreSQL(스키마 SQL) · 실험 대시보드 · 백업
-└── service/          Nginx · Prometheus · Grafana · 카카오 알림 중계
+infra/                환경별 실행 구성
+├── mlops/            운영 mlops 스택: MLflow · PostgreSQL(스키마 SQL) · 실험 대시보드 · 백업
+├── service/          운영 서비스 스택: Nginx · Prometheus · Grafana · 카카오 알림 중계
+└── local/            로컬 3계층: 실행 · 종료 스크립트, 계층별(db · app · web) 이미지 · Pod 매니페스트 · 설정,
+                      Release 자산(데이터셋 · 모델) 받기 · 만들기
 docs/                 로컬 실행 설계 · README 그림
 .github/              CI (스모크 테스트 · 로컬 실행 빌드 검증) · 운영 배포(NCR · 서버별 러너, deploy_stack.sh)
 ```
 
 - 폴더마다 무엇을 하는 곳인지, 로컬 실행에서 쓰는지를 README.md로 적어 두었습니다.
-- `Containerfile.*`이 최상위에 있는 이유: 이미지 3개가 `serving/` · `model/` · `infra/` · `deploy/`의 파일을 함께 가져가므로 빌드 기준 폴더(context)가 저장소 최상위여야 하고, 최상위에 두면 빌드 명령이 `podman build -f Containerfile.app .`처럼 짧아집니다(`deploy/up.sh --build`가 이 명령을 실행).
+- 로컬 3계층은 운영 스택(`infra/mlops` · `infra/service`) 옆에 같은 시스템을 띄우는 또 하나의 환경으로 둡니다. 계층마다 이미지(`Containerfile`) · Pod 매니페스트 · 설정이 그 계층 폴더에 함께 있습니다.
+- 이미지는 `serving/` · `model/` · `infra/`의 파일을 함께 가져가므로 빌드 기준 폴더(context)는 저장소 최상위입니다: `podman build -f infra/local/app/Containerfile .` (`infra/local/up.sh --build`가 이 명령을 실행).
 
 <br>
 

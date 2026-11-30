@@ -1,6 +1,6 @@
 # 불량제로 로컬 실행 가이드
 
-이 저장소를 받아 **노트북 한 대에서 불량제로를 빌드하고 실행하는 방법**입니다. 명령을 위에서부터 순서대로 따라 하면 됩니다. 받은 뒤에는 `deploy/up.sh --build` 한 번으로 빌드부터 실행까지 합니다.
+이 저장소를 받아 **노트북 한 대에서 불량제로를 빌드하고 실행하는 방법**입니다. 명령을 위에서부터 순서대로 따라 하면 됩니다. 받은 뒤에는 `infra/local/up.sh --build` 한 번으로 빌드부터 실행까지 합니다.
 
 - 구성: db · app · web 3계층(Podman Pod 3개). 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 이미지에 들어가 실행 직후 바로 검사할 수 있습니다.
 - 왜 이렇게 구성했는지는 [로컬 실행 설계](docs/local-run-design.md), 프로젝트 전체 소개는 [README](README.md)에 있습니다.
@@ -55,7 +55,7 @@ cd ksdd2-mlops
 저장소 최상위에서 실행합니다.
 
 ```bash
-deploy/up.sh --build
+infra/local/up.sh --build
 ```
 
 점검 → 이미지 3개 빌드 → db · app · web 실행까지 한 번에 합니다. 기다리는 동안 점(`.`)이 찍히고, 단계가 끝나면 걸린 시간이 나옵니다. 빌드가 실패하거나 실행 중 컨테이너가 죽으면, 그 로그의 끝부분을 보여 주고 멈춥니다. 단계별 자세한 출력은 저장소의 `logs/`에 남습니다.
@@ -83,14 +83,14 @@ deploy/up.sh --build
 <details>
 <summary>빌드와 실행을 따로 하고 싶을 때</summary>
 
-`--build`는 아래 명령을 차례로 실행하는 것과 같습니다. `--label`은 이미지를 어느 커밋으로 빌드했는지 남기는 것으로, `deploy/up.sh`가 실행 전에 지금 코드와 비교합니다. 빼고 빌드하면 점검에서 "커밋 기록 없음"으로 멈춥니다.
+`--build`는 아래 명령을 차례로 실행하는 것과 같습니다. `--label`은 이미지를 어느 커밋으로 빌드했는지 남기는 것으로, `infra/local/up.sh`가 실행 전에 지금 코드와 비교합니다. 빼고 빌드하면 점검에서 "커밋 기록 없음"으로 멈춥니다.
 
 ```bash
 REV=$(git rev-parse HEAD)
-podman build --label org.opencontainers.image.revision=$REV -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-podman build --label org.opencontainers.image.revision=$REV -f Containerfile.app -t localhost/ksdd2/app:v1 .
-podman build --label org.opencontainers.image.revision=$REV -f Containerfile.web -t localhost/ksdd2/web:v1 .
-deploy/up.sh
+podman build --label org.opencontainers.image.revision=$REV -f infra/local/db/Containerfile  -t localhost/ksdd2/db:v1  .
+podman build --label org.opencontainers.image.revision=$REV -f infra/local/app/Containerfile -t localhost/ksdd2/app:v1 .
+podman build --label org.opencontainers.image.revision=$REV -f infra/local/web/Containerfile -t localhost/ksdd2/web:v1 .
+infra/local/up.sh
 ```
 
 </details>
@@ -99,11 +99,11 @@ deploy/up.sh
 
 ## 4. 다시 실행하기 · 준비 확인
 
-이미 빌드한 이미지로 다시 띄울 때(종료 후 다시 켤 때, `deploy/*.yaml`만 바뀌었을 때)는 빌드 없이 실행합니다.
+이미 빌드한 이미지로 다시 띄울 때(종료 후 다시 켤 때, `infra/local/` 아래 Pod 매니페스트(`*.yaml`)만 바뀌었을 때)는 빌드 없이 실행합니다.
 
 ```bash
-deploy/up.sh            # 점검 → 실행 (빌드 안 함)
-deploy/up.sh --check    # 점검만
+infra/local/up.sh            # 점검 → 실행 (빌드 안 함)
+infra/local/up.sh --check    # 점검만
 podman images | grep ksdd2   # 빌드된 이미지 확인
 ```
 
@@ -183,7 +183,7 @@ podman restart ksdd2-app-api
 ```bash
 podman pod ps                                           # Pod 3개 (ksdd2-db · ksdd2-app · ksdd2-web)
 podman ps --format "{{.Names}}  {{.Status}}"            # 컨테이너별 상태
-podman logs ksdd2-app-api 2>&1 | grep -E "bootstrap|cpu-env|Model loaded"
+podman logs ksdd2-app-api 2>&1 | grep -E "bootstrap|MKL_CBWR|Model loaded"
 podman logs --tail 50 ksdd2-app-trainer                 # 학습 서버
 podman stats --no-stream                                # CPU · 메모리
 ```
@@ -195,14 +195,14 @@ podman stats --no-stream                                # CPU · 메모리
 ## 8. 종료 · 초기화
 
 ```bash
-deploy/down.sh              # 종료. 검사 이력 · 학습한 모델 · 검사 이미지는 볼륨에 남아 다음 up.sh 때 그대로 씀
-deploy/down.sh --volumes    # 볼륨까지 지워 처음 상태로
+infra/local/down.sh              # 종료. 검사 이력 · 학습한 모델 · 검사 이미지는 볼륨에 남아 다음 up.sh 때 그대로 씀
+infra/local/down.sh --volumes    # 볼륨까지 지워 처음 상태로
 ```
 
 완전히 지우려면(이미지 · 네트워크까지):
 
 ```bash
-deploy/down.sh --volumes
+infra/local/down.sh --volumes
 podman network rm ksdd2-app-db ksdd2-web-app
 podman rmi localhost/ksdd2/db:v1 localhost/ksdd2/app:v1 localhost/ksdd2/web:v1
 ```
@@ -213,11 +213,11 @@ podman rmi localhost/ksdd2/db:v1 localhost/ksdd2/app:v1 localhost/ksdd2/web:v1
 
 ```bash
 git pull
-deploy/up.sh --build        # 바뀐 이미지만 실제로 다시 빌드되고(나머지는 캐시), Pod를 다시 띄움 (데이터는 유지)
+infra/local/up.sh --build        # 바뀐 이미지만 실제로 다시 빌드되고(나머지는 캐시), Pod를 다시 띄움 (데이터는 유지)
 ```
 
-- `deploy/*.yaml`만 바뀌었으면 빌드 없이 `deploy/up.sh`만 실행하면 됩니다.
-- DB 스키마: `up.sh`가 실행할 때마다 검사 이력 DB를 지금 코드에 맞춥니다(005 임계값 컬럼). 그 밖에 초기화 SQL이 바뀌면 `deploy/down.sh --volumes`로 DB를 새로 만들어야 반영됩니다.
+- Pod 매니페스트(`infra/local/*/*.yaml`)만 바뀌었으면 빌드 없이 `infra/local/up.sh`만 실행하면 됩니다.
+- DB 스키마: `up.sh`가 실행할 때마다 검사 이력 DB를 지금 코드에 맞춥니다(005 임계값 컬럼). 그 밖에 초기화 SQL이 바뀌면 `infra/local/down.sh --volumes`로 DB를 새로 만들어야 반영됩니다.
 
 ---
 
@@ -225,16 +225,16 @@ deploy/up.sh --build        # 바뀐 이미지만 실제로 다시 빌드되고(
 
 | 증상 | 원인 · 해결 |
 |---|---|
-| `[0/3] 점검`에서 멈춤 | 화면의 ✗ 줄에 원인과 해결 명령이 나옵니다(이미지 없음 → `deploy/up.sh --build`, 포트 사용 중, 디스크 부족, Podman 4.9 미만). `deploy/up.sh --check`로 점검만 다시 해 볼 수 있습니다 |
-| `[0/3] 점검`에서 `이미지가 지금 코드(…)보다 예전 것입니다` | `git pull`로 코드는 새로 받았지만 이미지는 예전 코드로 빌드한 것입니다. 이미지 안의 코드는 빌드할 때 들어가므로 `deploy/up.sh --build`로 다시 빌드합니다(바뀐 부분만 다시 빌드). 그 사이 문서만 바뀌었으면 멈추지 않습니다 |
+| `[0/3] 점검`에서 멈춤 | 화면의 ✗ 줄에 원인과 해결 명령이 나옵니다(이미지 없음 → `infra/local/up.sh --build`, 포트 사용 중, 디스크 부족, Podman 4.9 미만). `infra/local/up.sh --check`로 점검만 다시 해 볼 수 있습니다 |
+| `[0/3] 점검`에서 `이미지가 지금 코드(…)보다 예전 것입니다` | `git pull`로 코드는 새로 받았지만 이미지는 예전 코드로 빌드한 것입니다. 이미지 안의 코드는 빌드할 때 들어가므로 `infra/local/up.sh --build`로 다시 빌드합니다(바뀐 부분만 다시 빌드). 그 사이 문서만 바뀌었으면 멈추지 않습니다 |
 | `[빌드]`에서 `✗ … 이미지 실패` | 그 아래에 나온 빌드 로그 끝부분이 원인입니다. 인터넷 연결(PyTorch · Release 다운로드)과 디스크 여유를 확인하고, 전체 로그는 `logs/build-<이미지>.log` |
 | 실행 중 `✗ … 종료되거나 다시 시작됐습니다` | 그 아래에 나온 컨테이너 로그가 원인입니다. 단계별 전체 출력은 `logs/` |
 | 로그인할 때 "로그인 요청에 실패했습니다" | API가 아직 시작 중입니다(502). 1분쯤 기다렸다 다시 시도합니다. 계속되면 `podman logs ksdd2-app-api` |
 | 검사할 때 "선택 모델을 불러오는 중"이 계속됨 | 모델을 불러오는 중입니다. `curl -s http://localhost:8080/api/health`에서 두 값이 `true`가 될 때까지 기다립니다 |
-| 검사 결과 대신 "추론 실패", API가 다시 시작됨 | `sudo dmesg -T \| tail`에 `invalid opcode`가 보이면 오래된 CPU(AVX2 없음) 문제입니다. `podman logs ksdd2-app-api \| grep cpu-env`가 `MKL_CBWR=COMPATIBLE`인지 확인합니다(자동으로 켜짐). 원인은 [설계 문서 8절](docs/local-run-design.md#8-직접-실행해-보며-고친-것) |
+| 검사 결과 대신 "추론 실패", API가 다시 시작됨 | `sudo dmesg -T \| tail`에 `invalid opcode`가 보이면 오래된 CPU(AVX2 없음) 문제입니다. `podman logs ksdd2-app-api \| grep MKL_CBWR`가 `MKL_CBWR=COMPATIBLE`인지 확인합니다(자동으로 켜짐). 원인은 [설계 문서 8절](docs/local-run-design.md#8-직접-실행해-보며-고친-것) |
 | 결함 분류 재학습이 `code=137`로 끝남 | 메모리 부족입니다(배치 8은 학습 프로세스만 2GB 이상). 메모리 8GB 이상에서 실행하거나, 다른 프로그램을 끄고 다시 시도합니다 |
-| `포트 … 를 다른 프로그램이 쓰고 있습니다` | 8080 · 5000 · 8502 포트를 쓰는 프로그램을 끄고 다시 `deploy/up.sh` |
+| `포트 … 를 다른 프로그램이 쓰고 있습니다` | 8080 · 5000 · 8502 포트를 쓰는 프로그램을 끄고 다시 `infra/local/up.sh` |
 | `linger 가 꺼져 있어…` 경고 | 일반 사용자로 실행할 때 SSH를 끊으면 컨테이너가 멈출 수 있습니다. `sudo loginctl enable-linger <사용자>` |
 | 빌드 중 디스크 부족 | `podman system df`로 확인하고 `podman image prune`으로 안 쓰는 이미지를 지웁니다 |
-| 모니터링 탭에 "Dashboard not found" | 대시보드를 넣기 전에 만든 app 이미지입니다. `git pull` 후 `deploy/up.sh --build` |
+| 모니터링 탭에 "Dashboard not found" | 대시보드를 넣기 전에 만든 app 이미지입니다. `git pull` 후 `infra/local/up.sh --build` |
 | 브라우저에서 접속이 안 됨(가상머신) | 포트가 `127.0.0.1`에만 열려 있습니다. 5단계의 SSH 터널로 접속합니다 |

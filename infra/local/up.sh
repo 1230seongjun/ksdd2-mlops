@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 # 불량제로 로컬 실행: 점검 → (빌드) → db → app → web 순서로 Pod 3개를 띄우고, 계층마다 준비될 때까지 확인한다.
-#   deploy/up.sh --build   점검 → 이미지 3개 빌드 → 실행 (처음 받았을 때, 코드를 바꿨을 때)
-#   deploy/up.sh           점검 → 실행 (이미 빌드한 이미지로. 다시 빌드하는 시간을 아낌)
-#   deploy/up.sh --check   점검만
+#   infra/local/up.sh --build   점검 → 이미지 3개 빌드 → 실행 (처음 받았을 때, 코드를 바꿨을 때)
+#   infra/local/up.sh           점검 → 실행 (이미 빌드한 이미지로. 다시 빌드하는 시간을 아낌)
+#   infra/local/up.sh --check   점검만
 #
 # --build 는 아래 세 명령을 하나씩 차례로 실행하는 것과 같다 (동시에 빌드하면 디스크 · 메모리를 한꺼번에 써서
 # 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
-#   podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-#   podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
-#   podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
+#   podman build -f infra/local/db/Containerfile  -t localhost/ksdd2/db:v1  .
+#   podman build -f infra/local/app/Containerfile -t localhost/ksdd2/app:v1 .
+#   podman build -f infra/local/web/Containerfile -t localhost/ksdd2/web:v1 .
 # (여기에 더해 이미지에 지금 git 커밋을 라벨로 붙인다. 아래 "이미지와 코드 맞추기" 참고)
 #
 # 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그)는
 # 팀원 local-3tier 브랜치의 scripts/local.sh 방식을 가져와 이 구성(kube play, Pod 3개)에 맞춘 것이다.
 # 실제로 하는 일은 아래 podman 명령들이고, 단계별 자세한 출력은 logs/ 에 남는다.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")"   # infra/local — 아래 계층 폴더(db/ · app/ · web/)와 demo-config.yaml 은 이 폴더 기준
 
-ROOT="$(cd .. && pwd)"
+ROOT="$(cd ../.. && pwd)"   # 저장소 최상위: 빌드 기준 폴더(context)이자 logs/ 위치
 LOG_DIR="$ROOT/logs"
 TIERS=(db app web)
 MIN_PODMAN="4.9"
@@ -31,7 +31,7 @@ for arg in "$@"; do
         --check) CHECK_ONLY=1 ;;
         --build) BUILD=1 ;;
         -h|--help) sed -n '2,5p' "$(basename "$0")" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "알 수 없는 옵션: $arg (deploy/up.sh --help)" >&2; exit 2 ;;
+        *) echo "알 수 없는 옵션: $arg (infra/local/up.sh --help)" >&2; exit 2 ;;
     esac
 done
 PORTS=(8080 5000 8502) # 검사 화면 · MLflow · 실험 대시보드 (모두 127.0.0.1 에만 열림)
@@ -113,7 +113,7 @@ wait_until() {
 # ---------- 0. 점검 ----------
 # 이미 있는 이미지 3개가 지금 코드(커밋)로 빌드됐는지 확인한다. 다르면 실행하지 않고 다시 빌드하라고 알린다.
 # 커밋이 달라도 그 사이 바뀐 것이 문서(*.md, docs/) · CI 설정(.github/)뿐이면 이미지 내용은 같으므로 통과.
-# 한계: 커밋하지 않은 수정은 알 수 없다(직접 코드를 고쳤다면 deploy/up.sh --build).
+# 한계: 커밋하지 않은 수정은 알 수 없다(직접 코드를 고쳤다면 infra/local/up.sh --build).
 check_image_revisions() {
     if [ -z "$REVISION" ]; then
         ok "이미지 3개: localhost/ksdd2/{db,app,web}:v1 (git 저장소가 아니라 코드와 같은지는 확인하지 않음)"
@@ -132,7 +132,7 @@ check_image_revisions() {
     done
     if [ "${#stale[@]}" -gt 0 ]; then
         die "이미지가 지금 코드(커밋 ${REVISION:0:7})보다 예전 것입니다: ${stale[*]}
-    git pull 로 받은 코드는 다시 빌드해야 이미지에 들어갑니다 → deploy/up.sh --build (바뀐 부분만 다시 빌드)"
+    git pull 로 받은 코드는 다시 빌드해야 이미지에 들어갑니다 → infra/local/up.sh --build (바뀐 부분만 다시 빌드)"
     fi
     ok "이미지 3개: localhost/ksdd2/{db,app,web}:v1 (지금 코드 ${REVISION:0:7} 로 빌드됨)"
 }
@@ -168,7 +168,7 @@ preflight() {
         for tier in "${TIERS[@]}"; do
             podman image exists "localhost/ksdd2/$tier:v1" || warn "이미지 없음: localhost/ksdd2/$tier:v1"
         done
-        die "이미지를 먼저 빌드하세요 → deploy/up.sh --build (빌드부터 실행까지 한 번에)"
+        die "이미지를 먼저 빌드하세요 → infra/local/up.sh --build (빌드부터 실행까지 한 번에)"
     else
         check_image_revisions
     fi
@@ -192,7 +192,7 @@ preflight() {
     if grep -qw avx2 /proc/cpuinfo; then
         ok "CPU: AVX2 있음"
     else
-        ok "CPU: AVX2 없음 → PyTorch 수학 라이브러리를 호환 모드로 실행 (deploy/app/cpu-env.sh, 자동)"
+        ok "CPU: AVX2 없음 → PyTorch 수학 라이브러리를 호환 모드로 실행 (infra/local/app/start.sh, 자동)"
     fi
 
     # 포트: 이미 이 구성이 떠 있으면 다시 띄우는 것이므로 건너뛴다
@@ -229,7 +229,7 @@ mkdir -p "$LOG_DIR"
 START=$SECONDS
 preflight
 if [ "$CHECK_ONLY" -eq 1 ]; then
-    printf '\n점검만 했습니다. 실행: deploy/up.sh%s\n' "$([ "$BUILD" -eq 1 ] && echo ' --build')"
+    printf '\n점검만 했습니다. 실행: infra/local/up.sh%s\n' "$([ "$BUILD" -eq 1 ] && echo ' --build')"
     exit 0
 fi
 
@@ -245,7 +245,7 @@ if [ "$BUILD" -eq 1 ]; then
         hint=""
         [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch · 데이터셋 · 모델을 받느라 오래 걸립니다"
         run_long "$tier 이미지$hint" "build-$tier.log" \
-            podman build ${LABEL_ARGS[@]+"${LABEL_ARGS[@]}"} -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:v1" "$ROOT"
+            podman build ${LABEL_ARGS[@]+"${LABEL_ARGS[@]}"} -f "$tier/Containerfile" -t "localhost/ksdd2/$tier:v1" "$ROOT"
         new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1")"
         [ -n "$old" ] && [ "$old" != "$new" ] && OLD_IMAGES+=("$old")
     done
@@ -256,7 +256,7 @@ section "1/3" "DB 계층 (ksdd2-db)"
 # 대역을 직접 정하는 이유: Grafana 가 web 계층 nginx 의 고정 주소(192.168.220.10)에서 온 로그인 헤더만 믿기 때문
 podman network exists ksdd2-app-db  || run_step "네트워크 ksdd2-app-db (192.168.210.0/24)"  net-app-db.log  podman network create --subnet 192.168.210.0/24 ksdd2-app-db
 podman network exists ksdd2-web-app || run_step "네트워크 ksdd2-web-app (192.168.220.0/24)" net-web-app.log podman network create --subnet 192.168.220.0/24 ksdd2-web-app
-run_step "Pod 실행" db.log podman kube play --replace --configmap demo-config.yaml --network ksdd2-app-db db.yaml
+run_step "Pod 실행" db.log podman kube play --replace --configmap demo-config.yaml --network ksdd2-app-db db/db.yaml
 wait_until "PostgreSQL 준비 (처음에는 DB 초기화 포함)" 90 ksdd2-db-postgres db_ready
 # 검사 이력 DB 를 지금 코드에 맞춘다 (팀원 upgrade.sh 방식). 초기화 SQL 은 빈 DB 에서 한 번만 돌기 때문에,
 # 이미 쓰던 DB 에는 나중에 추가된 SQL 이 적용되지 않는다. 여러 번 실행해도 안전한 것만 매번 적용한다.
@@ -266,13 +266,13 @@ fi
 run_step "검사 이력 DB 스키마 맞추기 (005 임계값 컬럼)" db-upgrade.log upgrade_inference_db
 
 section "2/3" "app 계층 (ksdd2-app)"
-run_step "Pod 실행" app.log podman kube play --replace --configmap demo-config.yaml --network ksdd2-app-db --network ksdd2-web-app app.yaml
+run_step "Pod 실행" app.log podman kube play --replace --configmap demo-config.yaml --network ksdd2-app-db --network ksdd2-web-app app/app.yaml
 wait_until "MLflow" 90 ksdd2-app-mlflow curl -fsS http://127.0.0.1:5000/health
 wait_until "추론 API (처음에는 운영 모델 등록 포함)" 150 ksdd2-app-api in_api http://127.0.0.1:8000/health
 wait_until "학습 서버" 60 ksdd2-app-trainer in_trainer http://127.0.0.1:8100/health
 
 section "3/3" "web 계층 (ksdd2-web)"
-run_step "Pod 실행" web.log podman kube play --replace --network ksdd2-web-app:ip=192.168.220.10 web.yaml
+run_step "Pod 실행" web.log podman kube play --replace --network ksdd2-web-app:ip=192.168.220.10 web/web.yaml
 wait_until "검사 화면 (nginx)" 60 ksdd2-web-nginx curl -fsS -o /dev/null http://127.0.0.1:8080/
 wait_until "nginx → 추론 API" 30 ksdd2-web-nginx curl -fsS -o /dev/null http://127.0.0.1:8080/api/health
 
@@ -302,5 +302,5 @@ cat <<'MSG'
   실험 대시보드  http://localhost:8502
 
   가상머신이면 내 PC에서: ssh -L 8080:127.0.0.1:8080 -L 5000:127.0.0.1:5000 -L 8502:127.0.0.1:8502 <계정>@<서버>
-  로그: podman logs ksdd2-app-api · 단계별 출력: logs/ · 종료: deploy/down.sh
+  로그: podman logs ksdd2-app-api · 단계별 출력: logs/ · 종료: infra/local/down.sh
 MSG

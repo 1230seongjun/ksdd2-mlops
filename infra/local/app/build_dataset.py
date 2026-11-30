@@ -18,7 +18,7 @@ model/run_training.sh 가 PREPARE_DATASET_CMD 로 호출한다 (로컬 실행에
 
 사용: python build_dataset.py <anomaly|classifier>
 환경변수
-  DATASET_ROOT         학습 폴더 (학습 코드 config.py 도 같은 값을 읽어서 이미지 ENV 하나로 둔다, Containerfile.app)
+  DATASET_ROOT         학습 폴더 (학습 코드 config.py 도 같은 값을 읽어서 이미지 ENV 하나로 둔다, infra/local/app/Containerfile)
   BASE_DATASET_DIR     기본 데이터셋 (기본값 /opt/ksdd2/dataset: 빌드할 때 fetch_assets.py 가 푼 곳)
   INFERENCE_IMAGE_DIR  추론 API 가 저장한 검사 이미지 (기본값 /data/inference: 추론 API image_store.py 와 같음)
   INFERENCE_DB_*       검사 이력 DB. 주소 · 이름 · 포트는 기본값(ksdd2-db · inference · 5432: 3계층의 db Pod 이름과 DB),
@@ -89,7 +89,7 @@ def build_anomaly(base: Path, target: Path, reviewed: list[dict]) -> None:
     print(f"[학습 데이터] normal: 기본 {len(normal)}장 + 작업자 확정 {added['normal']}장")
     print(f"[학습 데이터] anomaly: 기본 {len(defects)}장 + 작업자 확정 {added['anomaly']}장")
     if not normal and not added["normal"]:
-        sys.exit("정상 이미지가 없어 학습할 수 없습니다 (데이터셋이 이미지에 들어 있는지 확인: deploy/app/assets.json)")
+        sys.exit("정상 이미지가 없어 학습할 수 없습니다 (데이터셋이 이미지에 들어 있는지 확인: infra/local/assets/assets.json)")
 
 
 def build_classifier(base: Path, target: Path, reviewed: list[dict]) -> None:
@@ -99,7 +99,7 @@ def build_classifier(base: Path, target: Path, reviewed: list[dict]) -> None:
             shutil.copy2(path, target / name / path.name)
     coco_path = base / "coco.json"
     if not coco_path.exists():
-        sys.exit("데이터셋에 coco.json 이 없어 결함 분류 모델을 학습할 수 없습니다 (deploy/app/assets.json 확인)")
+        sys.exit("데이터셋에 coco.json 이 없어 결함 분류 모델을 학습할 수 없습니다 (infra/local/assets/assets.json 확인)")
     coco = json.loads(coco_path.read_text(encoding="utf-8"))
     category_ids = {category["name"]: category["id"] for category in coco["categories"]}
     next_image = max((image["id"] for image in coco["images"]), default=-1) + 1

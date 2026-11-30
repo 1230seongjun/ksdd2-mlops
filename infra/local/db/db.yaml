@@ -1,5 +1,5 @@
 # db 계층: PostgreSQL (mlflow DB + 검사 이력 inference DB)
-# 실행: deploy/up.sh  (ksdd2-app-db 네트워크에만 붙고, 호스트 포트는 열지 않는다)
+# 실행: infra/local/up.sh  (ksdd2-app-db 네트워크에만 붙고, 호스트 포트는 열지 않는다)
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

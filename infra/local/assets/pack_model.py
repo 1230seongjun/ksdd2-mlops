@@ -1,6 +1,6 @@
 """운영에서 쓰던 MLflow 모델을 GitHub Release 에 올릴 압축 파일로 만든다. (팀이 한 번만 실행)
 
-모델 폴더(MLmodel 파일이 있는 폴더)를 그대로 묶는다. 처음 실행할 때 deploy/app/bootstrap.py 가
+모델 폴더(MLmodel 파일이 있는 폴더)를 그대로 묶는다. 처음 실행할 때 infra/local/app/bootstrap.py 가
 이 묶음을 로컬 MLflow 에 v1 로 등록한다 (로컬에는 모델마다 하나만 넣으므로). 운영 버전 번호는 태그 prod_version 으로 남긴다.
 
 모델 폴더를 얻는 방법은 둘 중 하나:
@@ -8,10 +8,10 @@
   --from-dir <폴더>                      Object Storage 에서 모델 폴더를 직접 내려받았을 때
 
 사용 예:
-  python deploy/app/pack_model.py --name Zero-Defects --prod-version 5 --from-dir ./zero-defects-v5 \
+  python infra/local/assets/pack_model.py --name Zero-Defects --prod-version 5 --from-dir ./zero-defects-v5 \
       --tag ui_selectable=true --tag classifier_version=1
   (classifier_version 은 로컬 번호. 짝이 되는 분류 모델도 로컬에서는 v1)
-출력: <이름>-prod-v<운영 버전>.tar.gz 와 deploy/app/assets.json 의 models 목록에 넣을 항목
+출력: <이름>-prod-v<운영 버전>.tar.gz 와 infra/local/assets/assets.json 의 models 목록에 넣을 항목
 """
 import argparse
 import hashlib
@@ -48,5 +48,5 @@ entry = {
     "tags": {"prod_version": str(args.prod_version), **dict(tag.split("=", 1) for tag in args.tag)},
 }
 print(f"만듦: {out} ({out.stat().st_size / 1e6:.1f}MB)")
-print("deploy/app/assets.json 의 models 목록에 넣을 항목:")
+print("infra/local/assets/assets.json 의 models 목록에 넣을 항목:")
 print(json.dumps(entry, ensure_ascii=False, indent=2))

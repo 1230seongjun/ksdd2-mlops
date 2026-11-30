@@ -1,4 +1,4 @@
-"""추론 API 를 띄우기 전에 한 번 실행하는 준비 단계 (deploy/app/start-api.sh 가 호출).
+"""추론 API 를 띄우기 전에 한 번 실행하는 준비 단계 (infra/local/app/start.sh api 가 호출).
 
 1. DB 와 MLflow 가 응답할 때까지 기다린다 (계층마다 Pod 가 따로 떠서 순서가 보장되지 않기 때문).
 2. 이미지에 들어 있는 운영 모델(GitHub Release)을 로컬 MLflow 에 v1 로 등록한다.
@@ -54,7 +54,7 @@ def register(client: MlflowClient, name: str, folder: Path, experiment_id: str, 
     if int(version.version) != expected:
         raise RuntimeError(
             f"{name}: v{expected} 로 등록하려 했지만 v{version.version} 이 됐습니다. "
-            "지워진 버전이 남아 있으면 deploy/down.sh --volumes 로 비운 뒤 다시 실행하세요."
+            "지워진 버전이 남아 있으면 infra/local/down.sh --volumes 로 비운 뒤 다시 실행하세요."
         )
 
 
@@ -112,7 +112,7 @@ def default_models(client: MlflowClient) -> tuple[str, str]:
 
 
 def main() -> None:
-    # 표준 출력은 start-api.sh 가 eval 하는 export 한 줄만 내보내야 한다.
+    # 표준 출력은 start.sh(api 모드)가 eval 하는 export 한 줄만 내보내야 한다.
     # MLflow 가 run 을 끝낼 때 표준 출력에 "🏃 View run … at: …" 를 찍어서, 처음 실행(운영 모델 등록)에서
     # eval 이 실패해 API 컨테이너가 한 번 죽었다가 다시 떴다(CI 에서 확인). 그래서 작업하는 동안의
     # 표준 출력은 모두 표준 오류(로그)로 돌리고, 마지막 export 만 원래 표준 출력으로 내보낸다.
