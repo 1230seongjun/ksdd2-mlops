@@ -55,11 +55,11 @@ ENV GPU_TRAINING_PYTHON=/usr/local/bin/python \
     PREPARE_DATASET_CMD="python /app/local/build_dataset.py" \
     PYTHONFAULTHANDLER=1
 
-# 로컬 서비스 연결 기본값
+# 로컬 서비스 연결 기본값 (DB 포트는 코드 기본값 5432, 비밀번호는 실행할 때)
 ENV MLFLOW_TRACKING_URI=http://127.0.0.1:5000 \
     INFERENCE_DB_HOST=ksdd2-db \
-    INFERENCE_DB_PORT=5432 \
-    INFERENCE_DB_NAME=inference
+    INFERENCE_DB_NAME=inference \
+    INFERENCE_DB_USER=mlflow
 
 # 실험 UI 서버 기본값
 ENV STREAMLIT_SERVER_ADDRESS=0.0.0.0 \

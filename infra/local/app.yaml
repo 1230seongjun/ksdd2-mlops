@@ -68,9 +68,7 @@ spec:
       imagePullPolicy: IfNotPresent
       command: [/app/local/start.sh, mlflow]
       env:
-        - name: DB_USER
-          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
-        - name: DB_PASSWORD
+        - name: INFERENCE_DB_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
       ports:
         - {containerPort: 5000, hostPort: 5000, hostIP: 127.0.0.1}
@@ -82,8 +80,6 @@ spec:
       imagePullPolicy: IfNotPresent
       command: [/app/local/start.sh, api]
       env:
-        - name: INFERENCE_DB_USER
-          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
         - name: INFERENCE_DB_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
         - {name: GPU_TRAINING_URL, value: "http://127.0.0.1:8100"}
@@ -102,8 +98,6 @@ spec:
       env:
         - name: GPU_TRAINING_TOKEN
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
-        - name: INFERENCE_DB_USER
-          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
         - name: INFERENCE_DB_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
       volumeMounts:

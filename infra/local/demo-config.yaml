@@ -4,7 +4,6 @@ kind: ConfigMap
 metadata:
   name: ksdd2-demo
 data:
-  db-user: mlflow                     # 스키마(003)가 mlflow 역할을 전제
   db-password: localdemo-db
   grafana-reader-password: localdemo-grafana
   admin-password: localdemo-admin     # admin@example.com

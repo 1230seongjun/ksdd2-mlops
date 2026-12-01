@@ -8,7 +8,7 @@
 
 ```bash
 # 저장소 최상위에서
-infra/local/up.sh --build      # 점검 → 이미지 3개 빌드 → Pod 3개를 띄우고 계층마다 준비될 때까지 확인
+infra/local/up.sh --build      # 점검 → 이미지 5개 빌드 → Pod 3개를 띄우고 계층마다 준비될 때까지 확인
 infra/local/up.sh              # 빌드 없이 실행 (이미 빌드한 이미지로)
 infra/local/down.sh            # 종료 (데이터 유지) · --volumes 를 붙이면 처음 상태로
 ```
@@ -17,16 +17,16 @@ infra/local/down.sh            # 종료 (데이터 유지) · --volumes 를 붙�
 
 | 파일 | 내용 |
 |---|---|
-| `up.sh` | 실행 스크립트. 이미지 빌드(`--build`, `containers/<계층>/Containerfile`을 저장소 최상위 기준으로 하나씩, 옛 이미지 정리), 실행 전 점검(Podman 버전, 이미지와 지금 코드의 커밋 비교, 디스크, 메모리, CPU, 포트), 계층별 진행 표시, 검사 이력 DB 스키마 맞추기(이미 쓰던 DB에도 005 적용)까지 합니다. 단계별 출력은 저장소 최상위의 `logs/`에 남습니다 |
+| `up.sh` | 실행 스크립트. 이미지 빌드(`--build`, `containers/<이름>/Containerfile`을 저장소 최상위 기준으로 하나씩, 옛 이미지 정리), 실행 전 점검(Podman 버전, 이미지와 지금 코드의 커밋 비교, 디스크, 메모리, CPU, 포트), 계층별 진행 표시, 검사 이력 DB 스키마 맞추기(이미 쓰던 DB에도 005 적용)까지 합니다. 단계별 출력은 저장소 최상위의 `logs/`에 남습니다 |
 | `down.sh` | 종료 스크립트. web → app → db 순서로 내립니다 |
-| `demo-config.yaml` | 로컬 전용 데모 값(DB 계정 · 비밀번호, Grafana 읽기 계정 비밀번호, 데모 관리자 비밀번호, 학습 서버 토큰). 운영 비밀값이 아닙니다 |
+| `demo-config.yaml` | 로컬 전용 비밀값(DB 비밀번호, Grafana 읽기 계정 비밀번호, 데모 관리자 비밀번호, 학습 서버 토큰). 운영 비밀값이 아닙니다 |
 | `db.yaml` | Pod `ksdd2-db` — PostgreSQL. 바깥 포트는 열지 않습니다 |
-| `app.yaml` | Pod `ksdd2-app` — 컨테이너 6개(mlflow · api · trainer · experiments-ui + Prometheus · Grafana 공식 이미지)와 볼륨 |
+| `app.yaml` | Pod `ksdd2-app` — 컨테이너 6개(mlflow · api · trainer · experiments-ui · prometheus · grafana)와 볼륨 |
 | `web.yaml` | Pod `ksdd2-web` — nginx + 검사 화면. 바깥에서 들어오는 입구입니다 |
 
 ## 실행 시 값
 
-로컬에서 새로 만든 값은 실행할 때 넘기지 않아도 되도록 이미지나 코드의 기본값으로 두었습니다([`containers/README.md`](../../containers/README.md#기본값)). 운영(mlops · 서비스 스택)에서 온 값은 `app.yaml`에 그대로 둡니다. 다른 값이 필요하면 `-e`로 덮어씁니다.
+바뀌지 않는 값은 이미지 ENV나 시작 스크립트의 기본값으로 두었고([`containers/README.md`](../../containers/README.md#기본값)), 매니페스트에서는 비밀값만 `demo-config.yaml`에서 넘깁니다. 다른 값이 필요하면 `-e`로 덮어씁니다.
 
 ## 네트워크
 
