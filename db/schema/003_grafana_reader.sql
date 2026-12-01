@@ -37,5 +37,5 @@ GRANT SELECT ON TABLE
 TO grafana_reader;
 
 -- 향후 생성되는 테이블에 대한 자동 조회 권한 제거
-ALTER DEFAULT PRIVILEGES FOR ROLE mlflow IN SCHEMA public
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
     REVOKE SELECT ON TABLES FROM grafana_reader;
