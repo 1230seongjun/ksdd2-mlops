@@ -1,0 +1,142 @@
+# app 계층: 추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana (학습 서버 · Prometheus 는 127.0.0.1 에만 엶)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-mlartifacts
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-inference-images
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-prometheus
+  annotations:   # Prometheus 는 65534 로 실행 → 볼륨 소유자 맞춤
+    volume.podman.io/uid: "65534"
+    volume.podman.io/gid: "65534"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-grafana
+  annotations:   # Grafana 는 472 로 실행
+    volume.podman.io/uid: "472"
+    volume.podman.io/gid: "0"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ksdd2-app
+  labels:
+    app: ksdd2
+    tier: app
+spec:
+  initContainers:
+    - name: monitoring-config
+      image: localhost/ksdd2/app:v1
+      imagePullPolicy: IfNotPresent
+      command: [sh, -c, "cp /app/local/monitoring/prometheus.yml /prometheus-config/ && cp -r /app/local/monitoring/grafana/. /grafana-provisioning/"]
+      volumeMounts:
+        - {name: prometheus-config, mountPath: /prometheus-config}
+        - {name: grafana-provisioning, mountPath: /grafana-provisioning}
+
+  containers:
+    - name: mlflow
+      image: localhost/ksdd2/app:v1
+      imagePullPolicy: IfNotPresent
+      command: [/app/local/start.sh, mlflow]
+      env:
+        - name: INFERENCE_DB_PASSWORD
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+      ports:
+        - {containerPort: 5000, hostPort: 5000, hostIP: 127.0.0.1}
+      volumeMounts:
+        - {name: mlartifacts, mountPath: /mlartifacts}
+
+    - name: api
+      image: localhost/ksdd2/app:v1
+      imagePullPolicy: IfNotPresent
+      command: [/app/local/start.sh, api]
+      env:
+        - name: INFERENCE_DB_PASSWORD
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+        - {name: GPU_TRAINING_URL, value: "http://127.0.0.1:8100"}
+        - name: GPU_TRAINING_TOKEN
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
+        - name: ADMIN_PASSWORD
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-password}}
+      volumeMounts:
+        - {name: inference-images, mountPath: /data/inference}
+        - {name: mlartifacts, mountPath: /mlartifacts}
+
+    - name: trainer
+      image: localhost/ksdd2/app:v1
+      imagePullPolicy: IfNotPresent
+      command: [/app/local/start.sh, trainer]
+      env:
+        - name: GPU_TRAINING_TOKEN
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
+        - name: INFERENCE_DB_PASSWORD
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+      volumeMounts:
+        - {name: inference-images, mountPath: /data/inference, readOnly: true}
+        - {name: train-work, mountPath: /work}
+        - {name: mlartifacts, mountPath: /mlartifacts}
+
+    - name: experiments-ui
+      image: localhost/ksdd2/app:v1
+      imagePullPolicy: IfNotPresent
+      workingDir: /app/experiments-ui
+      command: [streamlit, run, app.py]
+      ports:
+        - {containerPort: 8501, hostPort: 8502, hostIP: 127.0.0.1}
+      volumeMounts:
+        - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
+
+    - name: prometheus
+      image: localhost/ksdd2/prometheus:v1
+      imagePullPolicy: IfNotPresent
+      volumeMounts:
+        - {name: prometheus-config, mountPath: /etc/prometheus/config}
+        - {name: prometheus-data, mountPath: /prometheus}
+
+    - name: grafana
+      image: localhost/ksdd2/grafana:v1
+      imagePullPolicy: IfNotPresent
+      env:
+        - name: GRAFANA_READER_PASSWORD
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: grafana-reader-password}}
+      volumeMounts:
+        - {name: grafana-provisioning, mountPath: /etc/grafana/provisioning}
+        - {name: grafana-data, mountPath: /var/lib/grafana}
+
+  volumes:
+    - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}
+    - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
+    - {name: prometheus-data, persistentVolumeClaim: {claimName: ksdd2-prometheus}}
+    - {name: grafana-data, persistentVolumeClaim: {claimName: ksdd2-grafana}}
+    - {name: prometheus-config, emptyDir: {}}
+    - {name: grafana-provisioning, emptyDir: {}}
+    - {name: train-work, emptyDir: {}}

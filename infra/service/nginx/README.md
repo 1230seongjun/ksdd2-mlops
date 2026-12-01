@@ -6,4 +6,4 @@
 |---|---|
 | `default.conf` | 80 · 443(HTTPS) · 업로드 크기 제한 · Docker DNS · 경로별 전달 · Grafana 인증 헤더 |
 
-로컬 실행은 같은 경로 · 인증 흐름을 HTTP와 Pod 이름으로 바꾼 [`deploy/web/default.conf.template`](../../../deploy/web/default.conf.template)을 씁니다.
+로컬 실행은 같은 경로 · 인증 흐름을 HTTP와 Pod 이름으로 바꾼 [`containers/web/default.conf.template`](../../../containers/web/default.conf.template)을 씁니다.

@@ -1,0 +1,10 @@
+# 로컬 데모 값 (운영 값 아님). db · app 계층이 같은 값을 쓰도록 한 곳에 둔다
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ksdd2-demo
+data:
+  db-password: localdemo-db
+  grafana-reader-password: localdemo-grafana
+  admin-password: localdemo-admin     # admin@example.com
+  training-token: localdemo-training-token

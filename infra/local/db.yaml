@@ -1,0 +1,36 @@
+# db 계층: PostgreSQL (mlflow · inference DB)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-pgdata
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ksdd2-db          # app 계층이 이 이름으로 접속
+  labels:
+    app: ksdd2
+    tier: db
+spec:
+  containers:
+    - name: postgres
+      image: localhost/ksdd2/db:v1
+      imagePullPolicy: IfNotPresent
+      env:
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            configMapKeyRef: {name: ksdd2-demo, key: db-password}
+        - name: GRAFANA_READER_PASSWORD
+          valueFrom:
+            configMapKeyRef: {name: ksdd2-demo, key: grafana-reader-password}
+      volumeMounts:
+        - name: pgdata
+          mountPath: /var/lib/postgresql/data
+  volumes:
+    - name: pgdata
+      persistentVolumeClaim: {claimName: ksdd2-pgdata}

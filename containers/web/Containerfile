@@ -1,0 +1,8 @@
+# web 계층: nginx + 검사 화면
+FROM docker.io/library/nginx:stable-alpine
+
+COPY serving/web/ /usr/share/nginx/html/
+COPY containers/web/default.conf.template /etc/nginx/templates/default.conf.template
+
+# 시작할 때 ${NGINX_LOCAL_RESOLVERS} 를 컨테이너 DNS 주소로 채운다
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1

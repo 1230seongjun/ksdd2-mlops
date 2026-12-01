@@ -1,0 +1,42 @@
+# 빌드 context(저장소 최상위)에서 git 밖 파일(데이터셋 · 산출물 · 비밀값)이 COPY 로 이미지에 들어가지 않게 뺀다
+
+# 버전 관리 · 편집기 · OS
+.git
+.github
+.vscode
+.idea
+**/.DS_Store
+**/*.swp
+**/*.swo
+
+# 데이터셋 (CC BY-NC-SA, 이미지에도 Release 로만 넣음)
+**/data
+**/datasets
+**/*.zip
+**/*.tar.gz
+samples
+
+# 비밀정보
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+
+# 모델 · 실험 산출물
+**/mlruns
+**/mlartifacts
+**/*.pt
+**/*.pth
+**/*.onnx
+
+# Python
+**/__pycache__
+**/*.pyc
+**/.venv
+**/venv
+**/.pytest_cache
+**/.ipynb_checkpoints
+
+# infra/local/up.sh 단계별 출력
+logs

@@ -1,0 +1,69 @@
+# app 계층: 추론 API · MLflow · 학습 서버 · 실험 대시보드 (학습 · 서빙의 torch · mlflow 버전을 맞추려고 한 이미지)
+FROM docker.io/library/python:3.11-slim
+
+RUN pip install --no-cache-dir torch==2.11.0 torchvision==0.26.0 \
+    --index-url https://download.pytorch.org/whl/cpu
+
+COPY serving/api/requirements.txt /tmp/requirements/api.txt
+COPY model/requirements.txt /tmp/requirements/model.txt
+COPY infra/mlops/mlflow/requirements.txt /tmp/requirements/mlflow.txt
+COPY infra/mlops/experiments-ui/requirements.txt /tmp/requirements/experiments-ui.txt
+# boto3 계열은 운영 Object Storage 전용이라 같은 레이어에서 지운다
+RUN pip install --no-cache-dir \
+      -r /tmp/requirements/api.txt -r /tmp/requirements/model.txt \
+      -r /tmp/requirements/mlflow.txt -r /tmp/requirements/experiments-ui.txt \
+ && pip uninstall -y boto3 botocore s3transfer \
+ && rm -rf /tmp/requirements
+
+# 사전학습 가중치를 미리 받아 둔다 (재학습할 때 인터넷 불필요)
+RUN python -c "from torchvision.models import wide_resnet50_2, Wide_ResNet50_2_Weights as W; wide_resnet50_2(weights=W.IMAGENET1K_V1)" \
+ && python -c "import segmentation_models_pytorch as smp; smp.Unet('resnet34', encoder_weights='imagenet', classes=5)"
+
+# 데이터셋 · 운영 모델 (코드보다 먼저 받아 캐시를 살린다)
+COPY containers/app/assets/assets.json containers/app/assets/fetch_assets.py /tmp/assets/
+RUN python /tmp/assets/fetch_assets.py /tmp/assets/assets.json /opt/ksdd2 && rm -rf /tmp/assets
+
+COPY serving/api/ /app/api/
+COPY model/ /app/model/
+COPY infra/mlops/experiments-ui/ /app/experiments-ui/
+COPY containers/app/start.sh containers/app/bootstrap.py containers/app/build_dataset.py /app/local/
+COPY containers/app/monitoring/ /app/local/monitoring/
+
+# CPU용 학습 설정 (원본 config.yaml 은 그대로 두고 이미지 안에서만 바꾼다)
+#   FINE_TUNE_STAGE 0, CORESET_POOL_SIZE 100000: CPU 시간 · 메모리에 맞춤
+#   BOX_COLOR_SOURCE category: Release 데이터셋에 결함 마스크가 없음
+RUN sed -i \
+      -e 's#^FINE_TUNE_STAGE:.*#FINE_TUNE_STAGE: 0#' \
+      -e 's#^CORESET_POOL_SIZE:.*#CORESET_POOL_SIZE: 100000#' \
+      "/app/model/이상치 모델/config.yaml" \
+ && sed -i -e 's#^BOX_COLOR_SOURCE:.*#BOX_COLOR_SOURCE: category#' "/app/model/분류 모델/config.yaml" \
+ && grep -E '^(FINE_TUNE_STAGE|CORESET_POOL_SIZE|EPOCHS|BATCH_SIZE|BOX_COLOR_SOURCE):' "/app/model/이상치 모델/config.yaml" "/app/model/분류 모델/config.yaml"
+
+# Grafana 대시보드: 데이터 소스 자리표시자를 로컬 uid 로 바꾸고, 관리자 탭(admin-dashboard)은 backend-flow.json 에서 만든다
+COPY infra/service/monitoring/grafana/dashboards/ /app/local/monitoring/grafana/dashboards/files/
+RUN cd /app/local/monitoring/grafana/dashboards/files \
+ && sed -i -e 's/\${DS_PROMETHEUS}/prometheus/g' -e 's/\${DS_INFERENCE}/inference/g' *.json \
+ && sed -e 's/"uid": "zerodefect-flow"/"uid": "admin-dashboard"/' backend-flow.json > admin-dashboard.json \
+ && grep -q '"uid": "admin-dashboard"' admin-dashboard.json \
+ && grep -q '"uid": "worker-dashboard"' worker-dashboard.json \
+ && rm backend-flow.json
+
+ENV GPU_TRAINING_PYTHON=/usr/local/bin/python \
+    PYTHONIOENCODING=utf-8 \
+    INFERENCE_IMAGE_STORE=local \
+    DATASET_ROOT=/work/dataset \
+    PREPARE_DATASET_CMD="python /app/local/build_dataset.py" \
+    PYTHONFAULTHANDLER=1
+
+# 로컬 서비스 연결 기본값 (DB 포트는 코드 기본값 5432, 비밀번호는 실행할 때)
+ENV MLFLOW_TRACKING_URI=http://127.0.0.1:5000 \
+    INFERENCE_DB_HOST=ksdd2-db \
+    INFERENCE_DB_NAME=inference \
+    INFERENCE_DB_USER=mlflow
+
+# 실험 UI 서버 기본값
+ENV STREAMLIT_SERVER_ADDRESS=0.0.0.0 \
+    STREAMLIT_SERVER_PORT=8501
+
+WORKDIR /app
+CMD ["/app/local/start.sh", "api"]

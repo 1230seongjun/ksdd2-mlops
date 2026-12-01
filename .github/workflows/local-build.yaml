@@ -1,12 +1,12 @@
 name: local-build
 
 # README 의 로컬 실행 방법이 실제로 동작하는지 PR 마다 확인한다:
-# 받은 사람과 같은 명령으로 이미지 3개(db · app · web)를 빌드하고 deploy/up.sh 로 띄운 뒤, 주요 경로가 응답하는지 본다.
+# 받은 사람과 같은 명령으로 이미지 3개(db · app · web)를 빌드하고 infra/local/up.sh 로 띄운 뒤, 주요 경로가 응답하는지 본다.
 on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, local-run/3tier-jsj]   # 로컬 실행 브랜치는 main 에 병합하지 않고 이 브랜치로 공개
+    branches: [main, 3tier/main, 3tier/dev]   # 로컬 실행 브랜치는 main 에 병합하지 않고 따로 공개
   workflow_dispatch:
 
 concurrency:
@@ -26,7 +26,7 @@ jobs:
       - name: 빌드하고 실행 (README 와 같은 명령)
         run: |
           podman --version
-          deploy/up.sh --build
+          infra/local/up.sh --build
 
       - name: 응답 확인
         run: |
@@ -57,4 +57,4 @@ jobs:
 
       - name: 정리
         if: always()
-        run: deploy/down.sh --volumes
+        run: infra/local/down.sh --volumes

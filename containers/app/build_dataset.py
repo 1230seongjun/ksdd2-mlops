@@ -1,0 +1,133 @@
+"""재학습 직전 학습 폴더 생성: 기본 데이터셋 + 작업자가 확정(finalized)한 검사 이미지.
+
+model/run_training.sh 가 PREPARE_DATASET_CMD 로 호출한다.  사용: python build_dataset.py <anomaly|classifier>
+모델이 혼자 판정한 이미지는 넣지 않는다 (자기 오판을 정답으로 다시 배우지 않게).
+"""
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import psycopg
+from PIL import Image
+
+NORMAL = "정상"
+CLASSES = ["갈적색결함", "청색 결함", "표면 결함", "흑색 결함"]   # model/분류 모델/config.yaml 의 LABEL_DIR_NAMES
+# 검사 이력 DB 의 결함 유형 코드 → 유형 폴더
+TYPE_FOLDERS = {"brown": "갈적색결함", "blue": "청색 결함", "surface": "표면 결함", "black": "흑색 결함"}
+
+
+def png_files(folder: Path) -> list[Path]:
+    return sorted(folder.glob("*.png")) if folder.is_dir() else []
+
+
+def reviewed_requests() -> list[dict]:
+    """작업자가 확정한 검사: 요청 ID, 판정, 유형, 박스, 저장된 이미지 경로"""
+    image_dir = Path(os.environ.get("INFERENCE_IMAGE_DIR", "/data/inference")) / "requests"
+    with psycopg.connect(
+        host=os.environ.get("INFERENCE_DB_HOST", "ksdd2-db"), port=os.environ.get("INFERENCE_DB_PORT", "5432"),
+        dbname=os.environ.get("INFERENCE_DB_NAME", "inference"), user=os.environ["INFERENCE_DB_USER"],
+        password=os.environ["INFERENCE_DB_PASSWORD"],
+    ) as conn:
+        rows = conn.execute(
+            "SELECT id::text, reviewed_label, reviewed_defect_type, reviewed_boxes FROM inference_requests "
+            "WHERE review_status = 'finalized' AND reviewed_label IN ('normal', 'defect')"
+        ).fetchall()
+    found = []
+    for request_id, label, defect_type, boxes in rows:
+        image = next((p for p in (image_dir / f"{request_id}.png", image_dir / f"{request_id}.jpg") if p.exists()), None)
+        if image is not None:   # 이미지 저장을 켜기 전에 검사한 요청은 이미지가 없다
+            found.append({"id": request_id, "label": label, "type": defect_type, "boxes": boxes or [], "image": image})
+    return found
+
+
+def copy_png(source: Path, target: Path) -> None:
+    """학습 코드는 png 만 읽으므로, jpg 로 저장된 검사 이미지는 png 로 바꿔 넣는다"""
+    if source.suffix.lower() == ".png":
+        shutil.copy2(source, target)
+    else:
+        with Image.open(source) as image:
+            image.convert("RGB").save(target)
+
+
+def build_anomaly(base: Path, target: Path, reviewed: list[dict]) -> None:
+    for folder in ("normal", "anomaly"):
+        (target / folder).mkdir(parents=True)
+    normal = png_files(base / NORMAL)
+    defects = {path.name: path for name in CLASSES for path in png_files(base / name)}   # 두 유형 폴더에 있는 이미지는 한 장
+    for path in normal:
+        shutil.copy2(path, target / "normal" / path.name)
+    for name, path in defects.items():
+        shutil.copy2(path, target / "anomaly" / name)
+    added = {"normal": 0, "anomaly": 0}
+    for item in reviewed:
+        folder = "normal" if item["label"] == "normal" else "anomaly"
+        copy_png(item["image"], target / folder / f"review_{item['id']}.png")
+        added[folder] += 1
+    print(f"[학습 데이터] normal: 기본 {len(normal)}장 + 작업자 확정 {added['normal']}장")
+    print(f"[학습 데이터] anomaly: 기본 {len(defects)}장 + 작업자 확정 {added['anomaly']}장")
+    if not normal and not added["normal"]:
+        sys.exit("정상 이미지가 없어 학습할 수 없습니다 (데이터셋이 이미지에 들어 있는지 확인: containers/app/assets/assets.json)")
+
+
+def build_classifier(base: Path, target: Path, reviewed: list[dict]) -> None:
+    for name in (NORMAL, *CLASSES):
+        (target / name).mkdir(parents=True)
+        for path in png_files(base / name):
+            shutil.copy2(path, target / name / path.name)
+    coco_path = base / "coco.json"
+    if not coco_path.exists():
+        sys.exit("데이터셋에 coco.json 이 없어 결함 분류 모델을 학습할 수 없습니다 (containers/app/assets/assets.json 확인)")
+    coco = json.loads(coco_path.read_text(encoding="utf-8"))
+    category_ids = {category["name"]: category["id"] for category in coco["categories"]}
+    next_image = max((image["id"] for image in coco["images"]), default=-1) + 1
+    next_box = max((annotation["id"] for annotation in coco["annotations"]), default=-1) + 1
+
+    added = {name: 0 for name in (NORMAL, *CLASSES)}
+    skipped = 0
+    for item in reviewed:
+        file_name = f"review_{item['id']}.png"
+        if item["label"] == "normal":
+            copy_png(item["image"], target / NORMAL / file_name)
+            added[NORMAL] += 1
+            continue
+        folder = TYPE_FOLDERS.get(item["type"] or "")
+        if folder is None or not item["boxes"]:
+            skipped += 1
+            continue
+        copy_png(item["image"], target / folder / file_name)
+        coco["images"].append({"id": next_image, "file_name": file_name, "width": 184, "height": 597})
+        for box in item["boxes"]:   # 재검토 화면의 박스: {x, y, w, h} (184×597 픽셀 기준) → COCO [x, y, 너비, 높이]
+            coco["annotations"].append({
+                "id": next_box, "image_id": next_image, "category_id": category_ids[folder],
+                "bbox": [box["x"], box["y"], box["w"], box["h"]], "area": box["w"] * box["h"], "iscrowd": 0,
+            })
+            next_box += 1
+        next_image += 1
+        added[folder] += 1
+    (target / "coco.json").write_text(json.dumps(coco, ensure_ascii=False), encoding="utf-8")
+
+    for name in (NORMAL, *CLASSES):
+        print(f"[학습 데이터] {name}: 기본 {len(png_files(base / name))}장 + 작업자 확정 {added[name]}장")
+    if skipped:
+        print(f"[학습 데이터] 유형이나 박스가 없어 분류 학습에서 뺀 결함 {skipped}장 (이상 탐지 학습에는 들어감)")
+
+
+def main() -> None:
+    model = sys.argv[1] if len(sys.argv) > 1 else ""
+    if model not in ("anomaly", "classifier"):
+        sys.exit("사용법: python build_dataset.py <anomaly|classifier>")
+    base = Path(os.environ.get("BASE_DATASET_DIR", "/opt/ksdd2/dataset"))
+    target = Path(os.environ["DATASET_ROOT"]) / model
+    if target.exists():
+        shutil.rmtree(target)
+    reviewed = reviewed_requests()
+    if model == "anomaly":
+        build_anomaly(base, target, reviewed)
+    else:
+        build_classifier(base, target, reviewed)
+
+
+if __name__ == "__main__":
+    main()

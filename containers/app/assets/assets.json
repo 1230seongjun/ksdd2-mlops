@@ -1,0 +1,28 @@
+{
+  "_설명": "app 이미지를 빌드할 때 GitHub Release 에서 받는 파일 목록. sha256 이 비어 있는 항목은 받지 않고 건너뛴다. 파일은 containers/app/assets/pack_dataset.py, pack_model.py 로 만들고 출력된 값을 여기에 적는다.",
+  "release_url": "https://github.com/1230seongjun/ksdd2-mlops/releases/download/assets-v1",
+  "dataset": {
+    "file": "ksdd2-dataset.tar.gz",
+    "sha256": "6d28dece28785c4657429906575d76d24f239cbb5e9958484459612bd690fbab"
+  },
+  "models": [
+    {
+      "name": "Zero-Defects",
+      "file": "zero-defects-prod-v5.tar.gz",
+      "sha256": "a66e39e1dab5183ac28335b475e5b5323fab1a6145173e16665ad066e29fdc61",
+      "tags": {
+        "prod_version": "5",
+        "ui_selectable": "true",
+        "classifier_version": "1"
+      }
+    },
+    {
+      "name": "Zero-Defects-Classifier",
+      "file": "zero-defects-classifier-prod-v2.tar.gz",
+      "sha256": "040b77651bff747c0e12a8f223e1f6a18d86d3a8bdcba43ec772313a0fc3d53b",
+      "tags": {
+        "prod_version": "2"
+      }
+    }
+  ]
+}

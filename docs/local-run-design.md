@@ -12,10 +12,10 @@ private Object Storage를 전제로 짜여 있었습니다. 그래서 외부 사
 운영 때와 같은 기능(로그인, 검사, 재검토, 검사 이력, 재학습, 모델 관리, 모니터링)을 직접 써 볼 수 있게 합니다.
 
 ```bash
-podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
-podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
-deploy/up.sh
+podman build -f containers/db/Containerfile  -t localhost/ksdd2/db:v1  .
+podman build -f containers/app/Containerfile -t localhost/ksdd2/app:v1 .
+podman build -f containers/web/Containerfile -t localhost/ksdd2/web:v1 .
+infra/local/up.sh
 ```
 
 ## 2. 외부 의존 항목을 어떻게 바꾸는가
@@ -68,8 +68,8 @@ Prometheus와 Grafana는 공식 이미지를 버전을 고정해 씁니다(`dock
 - **크기:** 결함 이미지는 모두 넣고(유형별 장 수가 적어 줄이면 분류 학습이 안 됨), 정상 이미지는 시드 42로 일부만 골라 약 50MB로 맞춥니다.
 - **공개 범위와 라이선스:** 원본 KolektorSDD2(CC BY-NC-SA 4.0)를 가공한 데이터이므로 같은 라이선스와 출처 · 변경 내용을 압축 파일 안에 넣어 배포합니다. 결함 유형은 원저작자에게 문의해 받은 공식 분류(공개되지 않은 자료)를 바탕으로 팀이 묶은 것이며, 이 사실도 함께 적습니다.
 - **모델:** 운영에서 쓰던 이상 탐지 모델과 결함 분류 모델을 MLflow 모델 폴더째 묶어 Release에 올립니다. 넣는 모델은 README의 최종 모델인 이상 탐지 운영 v5와, 그 짝인 결함 분류 운영 v2입니다. 로컬에는 모델마다 하나씩만 있으므로 운영 번호를 맞추지 않고 둘 다 **v1**로 등록합니다. 운영 번호는 버전 태그 `prod_version`에 남깁니다. 로컬에서 재학습한 모델은 v2부터 로컬에만 저장됩니다.
-- **받는 방법과 검증:** 파일 주소와 sha256은 `deploy/app/assets.json` 한 곳에 적습니다. app 이미지를 빌드할 때 받아서 해시를 확인하므로, 누가 빌드해도 같은 데이터와 모델을 쓰고 빌드 후에는 인터넷 없이 실행됩니다.
-- **Release 파일 만들기:** `deploy/app/pack_dataset.py`(이미지 크기와 결함 이미지마다 박스가 있는지 학습 코드와 같은 검사를 한 뒤 묶음), `deploy/app/pack_model.py`로 만들고 해시를 출력합니다(팀이 한 번만 실행).
+- **받는 방법과 검증:** 파일 주소와 sha256은 `containers/app/assets/assets.json` 한 곳에 적습니다. app 이미지를 빌드할 때 받아서 해시를 확인하므로, 누가 빌드해도 같은 데이터와 모델을 쓰고 빌드 후에는 인터넷 없이 실행됩니다.
+- **Release 파일 만들기:** `containers/app/assets/pack_dataset.py`(이미지 크기와 결함 이미지마다 박스가 있는지 학습 코드와 같은 검사를 한 뒤 묶음), `containers/app/assets/pack_model.py`로 만들고 해시를 출력합니다(팀이 한 번만 실행).
 
 ## 5. 검사 이미지로 재학습하기
 
@@ -78,7 +78,7 @@ Prometheus와 Grafana는 공식 이미지를 버전을 고정해 씁니다(`dock
 1. **저장:** 검사할 때 추론 API가 원본 이미지를 `<요청 ID>.png`로 app 계층 볼륨에 저장합니다(`INFERENCE_IMAGE_STORE=local`, 운영 기본값은 저장 안 함).
 2. **라벨:** 작업자가 재분류한 판정 · 결함 유형 · 박스는 이미 검사 이력 DB(`inference_requests.review_status`, `reviewed_label`, `reviewed_defect_type`, `reviewed_boxes`)에 저장되므로 새 테이블을 만들지 않습니다. 요청 ID로 이미지와 이어집니다.
 3. **어떤 이미지를 쓰는가:** 작업자가 확정한(`review_status = 'finalized'`) 이미지만 씁니다. 모델이 혼자 판정한 이미지까지 넣으면 모델이 자신의 오류를 다시 학습하기 때문입니다.
-4. **학습 폴더 만들기:** 재학습을 시작하면 학습 직전에 `deploy/app/build_dataset.py`가 학습 폴더를 새로 만들고, 모델마다 "기본 몇 장 + 작업자 확정 몇 장"을 학습 로그에 남깁니다.
+4. **학습 폴더 만들기:** 재학습을 시작하면 학습 직전에 `containers/app/build_dataset.py`가 학습 폴더를 새로 만들고, 모델마다 "기본 몇 장 + 작업자 확정 몇 장"을 학습 로그에 남깁니다.
    - 이상 탐지: `정상/` → `normal/`, 유형 폴더 4개를 합친 것(같은 이미지는 한 장) → `anomaly/`. 작업자가 정상으로 확정한 이미지(모델이 불량으로 잘못 본 정상)는 `normal/`, 결함으로 확정한 이미지는 `anomaly/`에 더합니다.
    - 결함 분류: 기본 데이터셋 그대로 + 작업자가 고른 유형 폴더에 이미지를 넣고, 작업자가 그린 박스를 그 유형으로 `coco.json`에 더합니다. 박스가 없는 확정 결함은 분류 학습에서 뺍니다(학습 코드가 결함 이미지마다 박스를 요구).
 5. **CPU 학습 설정:** 이상 탐지는 파인튜닝을 끄고 coreset 후보 수를 줄입니다(이미지 안에서만, 원본 설정은 그대로). 결함 분류는 운영 모델과 같은 조건으로 재학습하도록 원본 설정(최대 60에폭 · 조기 종료 15 · 배치 8)을 그대로 씁니다. 그래서 CPU에서는 오래 걸리고(2코어 기준 에폭당 약 12분) 메모리가 8GB 정도 필요합니다. 테스트 중 한때 5에폭 · 배치 4로 줄였다가 되돌렸습니다.
@@ -90,8 +90,8 @@ Prometheus와 Grafana는 공식 이미지를 버전을 고정해 씁니다(`dock
 **가져온 것**
 - db · app · web 3계층 구분과 계층별 네트워크 분리(web은 DB에 닿지 않음)
 - DB 초기화 방식: 빈 데이터 폴더로 처음 뜰 때 `inference` DB를 만들고 스키마를 순서대로 적용
-- 실행할 때마다 검사 이력 DB를 지금 코드에 맞추기(`upgrade.sh` 방식): 이미 쓰던 DB에도 나중에 추가된 SQL(005)을 적용 → `deploy/up.sh`
-- 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그, 단계별 로그 파일) → `deploy/up.sh`
+- 실행할 때마다 검사 이력 DB를 지금 코드에 맞추기(`upgrade.sh` 방식): 이미 쓰던 DB에도 나중에 추가된 SQL(005)을 적용 → `infra/local/up.sh`
+- 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그, 단계별 로그 파일) → `infra/local/up.sh`
 - Grafana 작업자 대시보드(`worker-dashboard.json`)와, 관리자 탭에 `backend-flow.json`을 uid만 바꿔 쓰는 방식: 검사 화면의 모니터링 탭이 이 uid로 대시보드를 부름
 - nginx resolver를 컨테이너 DNS 주소로 채우는 템플릿(Docker와 Podman 모두 동작)
 - 학습 코드 `config.py`의 `DATASET_ROOT` 덮어쓰기(이상 탐지 · 결함 분류): 팀 학습 코드를 거의 건드리지 않고 학습 폴더만 바꿀 수 있음
@@ -126,6 +126,6 @@ Prometheus와 Grafana는 공식 이미지를 버전을 고정해 씁니다(`dock
 | 결함 분류 재학습이 강제 종료(exit 137) | 배치 8에서 학습 프로세스가 2GB를 넘어 메모리 부족 | MLflow 작업 프로세스 1개로 메모리 절약. 배치는 운영과 같게 8로 두고 결함 분류 재학습 권장 메모리를 8GB로 안내(테스트 중 배치 4로 줄였다가 되돌림) |
 | 실행 직후 로그인까지 502 | API가 기본 모델을 다 불러올 때까지 요청을 받지 않음 | 모델을 모두 백그라운드에서 불러오고, 검사만 "모델 준비 중"(503)으로 답함 |
 | "선택 모델을 불러오는 중"이 5분 넘게 이어지다 시간 초과 | ① 화면이 기본 모델과 같은 조합을 따로 준비해 달라고 해서 같은 모델을 두 번 받음 ② 모델 파일을 MLflow 서버를 거쳐 받아 2코어에서 모델 하나에 3~4분 | ① 모델 주소마다 잠금을 두어 한 번만 받음 ② 모델 파일을 볼륨에서 직접 읽음(`--no-serve-artifacts`). 233초 → 14초 |
-| 실제 이미지로 검사하면 API가 소리 없이 죽음 | 이 CPU에서 MKL이 이상 탐지 점수 계산(`torch.cdist`)의 제곱근을 AVX-512 코드로 실행(invalid opcode). faulthandler와 심볼 조회로 위치를 찾고, 죽는 입력을 저장해 새 프로세스에서 재현 | AVX2가 없는 CPU에서만 `MKL_CBWR=COMPATIBLE` (`deploy/app/cpu-env.sh`). AVX2 이상 CPU는 아무것도 바꾸지 않음 |
-| 처음 실행할 때 API가 `eval: 🏃: not found`로 죽음 | MLflow가 모델을 등록하며 표준 출력에 `🏃 View run …`을 찍어, `start-api.sh`가 `eval`하는 출력에 섞임 | `bootstrap.py`에서 작업 중 표준 출력을 표준 오류로 돌리고 export 한 줄만 내보냄 |
+| 실제 이미지로 검사하면 API가 소리 없이 죽음 | 이 CPU에서 MKL이 이상 탐지 점수 계산(`torch.cdist`)의 제곱근을 AVX-512 코드로 실행(invalid opcode). faulthandler와 심볼 조회로 위치를 찾고, 죽는 입력을 저장해 새 프로세스에서 재현 | AVX2가 없는 CPU에서만 `MKL_CBWR=COMPATIBLE` (`containers/app/start.sh`). AVX2 이상 CPU는 아무것도 바꾸지 않음 |
+| 처음 실행할 때 API가 `eval: 🏃: not found`로 죽음 | MLflow가 모델을 등록하며 표준 출력에 `🏃 View run …`을 찍어, 시작 스크립트(`start.sh api`)가 `eval`하는 출력에 섞임 | `bootstrap.py`에서 작업 중 표준 출력을 표준 오류로 돌리고 export 한 줄만 내보냄 |
 | 고친 뒤에도 팀원 첫 실행에서 같은 오류 | `git pull`만 하고 `--build` 없이 실행해, 고치기 전 코드로 만든 이미지가 그대로 뜸(이미지 안의 코드는 빌드할 때 들어감) | 빌드할 때 이미지에 커밋 라벨(`org.opencontainers.image.revision`)을 붙이고, `up.sh` 점검에서 지금 커밋과 다르면(문서 · CI 설정만 바뀐 경우 제외) 실행하지 않고 `--build`를 안내 |

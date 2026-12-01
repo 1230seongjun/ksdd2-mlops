@@ -7,7 +7,7 @@
 | 파일 | 언제 | 하는 일 |
 |---|---|---|
 | `ci.yaml` | main 으로 PR, 이 브랜치 push | 스모크 테스트([`serving/tests`](../../serving/tests/)): Python 문법, YAML 탭, 셸 스크립트 문법, 비밀값 · 데이터셋 · 큰 파일이 커밋되지 않았는지 |
-| `local-build.yaml` | main 으로 PR · push, 이 브랜치 push | README 의 로컬 실행 방법(`deploy/up.sh --build`)을 그대로 실행 → 헬스 체크 · 데모 관리자 로그인 · Grafana 인증(401) · MLflow · DB 테이블 확인. 실패하면 단계별 로그와 컨테이너 로그를 남깁니다 |
+| `local-build.yaml` | main 으로 PR · push, 이 브랜치 push | README 의 로컬 실행 방법(`infra/local/up.sh --build`)을 그대로 실행 → 헬스 체크 · 데모 관리자 로그인 · Grafana 인증(401) · MLflow · DB 테이블 확인. 실패하면 단계별 로그와 컨테이너 로그를 남깁니다 |
 
 ## NHN Cloud 운영 배포
 
