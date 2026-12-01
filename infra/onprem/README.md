@@ -9,6 +9,7 @@
 | VM | 내부 IP | 서비스 | 포트 |
 |---|---|---|---|
 | server-307-06 (저장소 VM) | 10.250.253.246 | SeaweedFS, PostgreSQL, zot | 8333 (S3), 5432 (DB), 5000 (레지스트리) |
+| server-307-08 (CI VM) | 10.250.253.2 | CI (스크립트 + systemd timer) | 없음 |
 | server-307-09 | 10.250.251.107 | Gitea | 3000 |
 | server-307-10 (개발 서버) | 10.250.251.95 | 작업 폴더, kind 클러스터 | |
 
@@ -23,6 +24,8 @@ VM은 모두 Rocky Linux 9.7, 4코어, 메모리 7.8GB, 루트 디스크 20GB입
 | `storage/zot.container` | 저장소 VM `/etc/containers/systemd/` | zot 레지스트리 |
 | `storage/zot-config.json` | 저장소 VM `/etc/zot/config.json` | zot 설정. 받기는 누구나, 올리기 · 지우기는 admin만 |
 | `gitea/gitea.container` | Gitea VM `/etc/containers/systemd/` | Gitea |
+| `ci/poll.sh` | CI VM `~ci/ci/poll.sh` | 2분마다 main 커밋을 보고 새 커밋이면 저장소의 `ci/build.sh` 실행 |
+| `ci/ci-poll.service` · `ci/ci-poll.timer` | CI VM `~ci/.config/systemd/user/` | 위 스크립트를 2분마다 부르는 사용자 systemd timer |
 | `client/50-zot.conf` | 이미지를 올리거나 받는 VM `/etc/containers/registries.conf.d/` | zot가 HTTP 레지스트리라는 것을 podman에 알림 |
 
 비밀값은 저장소에 두지 않습니다. 저장소 VM의 `/root/seaweedfs.env`(S3 키, 형식은 build.md 2절)와 `/etc/zot/htpasswd`(zot 계정)는 VM에서 직접 만듭니다.
@@ -104,6 +107,38 @@ systemctl daemon-reload && systemctl start gitea
 
 `app.ini`에서 회원가입은 막혀 있고(`DISABLE_REGISTRATION = true`), 로그인해야 저장소를 볼 수 있습니다(`REQUIRE_SIGNIN_VIEW = true`).
 
+## CI VM 만들기
+
+CI는 도구를 쓰지 않고 스크립트 둘로 나눴습니다. 저장소의 `ci/build.sh`가 할 일(스모크 테스트, 이미지 3개 빌드, zot에 커밋 앞 7자 태그로 push, Gitea 커밋 옆에 결과 표시)을 하고, 이 폴더의 `poll.sh`와 timer는 언제 돌릴지만 정합니다. Jenkins 같은 도구로 바꿀 때는 그 도구가 `bash ci/build.sh <커밋>`을 부르게 하면 되고 `build.sh`는 그대로 씁니다.
+
+`ci` 계정의 rootless podman으로 빌드합니다. 저장소 코드를 실행하는 일이라 root로 돌리지 않습니다.
+
+```bash
+# root
+dnf install -y podman python3.11
+printf '[[registry]]\nlocation = "10.250.253.246:5000"\ninsecure = true\n' > /etc/containers/registries.conf.d/50-zot.conf   # client/50-zot.conf 와 같은 내용
+useradd -m ci && loginctl enable-linger ci          # 로그인하지 않아도 ci 의 timer 가 돈다
+# ci 계정 (su - ci)
+mkdir -p ~/ci ~/.config/systemd/user
+install -m 600 /dev/null ~/.config/ci.env && vi ~/.config/ci.env
+podman login --authfile ~/.config/containers/auth.json 10.250.253.246:5000 -u admin
+git clone http://10.250.251.107:3000/wonair/zero_defect.git ~/ci/work   # 계정 · 비밀번호(토큰)를 물음. poll.sh 가 이 폴더를 이어 씀
+cp ~/ci/work/infra/onprem/ci/poll.sh ~/ci/ && cp ~/ci/work/infra/onprem/ci/ci-poll.* ~/.config/systemd/user/
+bash ~/ci/poll.sh                                   # 한 번 손으로 돌려 봄
+systemctl --user daemon-reload && systemctl --user enable --now ci-poll.timer
+```
+
+`~/.config/ci.env`에는 아래 네 줄을 넣습니다. 토큰은 Gitea의 설정 > 애플리케이션에서 저장소 읽기 · 쓰기 권한으로 만듭니다. 쓰기 권한은 커밋 상태를 표시하는 데 씁니다.
+
+```
+GITEA_URL=http://10.250.251.107:3000
+GITEA_REPO=wonair/zero_defect
+GITEA_USER=<Gitea 계정>
+GITEA_TOKEN=<토큰>
+```
+
+`su - ci`로 들어가면 `systemctl --user`가 버스를 못 찾을 수 있습니다. 그때는 root에서 `sudo -u ci XDG_RUNTIME_DIR=/run/user/$(id -u ci) systemctl --user ...`로 실행합니다. 로그는 `~ci/ci/logs/<커밋>.log`에 남습니다.
+
 ## 확인
 
 ```bash
@@ -161,4 +196,5 @@ podman exec seaweedfs weed filer.copy /tmp/gitea-dump-<날짜>.zip http://127.0.
 - DB 원본이 SeaweedFS와 같은 VM에 있습니다. DB 백업을 만들 때는 SeaweedFS 말고 다른 VM에도 한 부 둡니다. DB 자동 백업은 아직 없습니다.
 - 레지스트리와 Gitea가 HTTP입니다. HTTPS는 0.8의 HTTPS 항목에서 붙입니다.
 - 백업은 손으로 한 번 했습니다. 자동 백업과 백업으로 복구해 보는 시험은 아직입니다.
+- CI는 2분마다 확인하므로 push 후 시작까지 최대 2분 걸립니다. 빌드 중에 들어온 커밋은 건너뛰지 않고 다음 확인 때 main의 최신 커밋 하나만 빌드합니다. 오래된 이미지를 지우는 일은 아직 손으로 합니다.
 - kind 클러스터는 아직 zot에서 받지 않고 `kind load`로 이미지를 넣습니다. VM 클러스터를 만들 때 zot에서 받게 합니다.

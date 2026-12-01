@@ -1,0 +1,7 @@
+[Unit]
+Description=ksdd2 CI - main 에 새 커밋이 있으면 빌드
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash %h/ci/poll.sh
+TimeoutStartSec=2h
