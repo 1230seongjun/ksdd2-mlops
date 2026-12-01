@@ -87,9 +87,9 @@ deploy/up.sh --build
 
 ```bash
 REV=$(git rev-parse HEAD)
-podman build --label org.opencontainers.image.revision=$REV -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-podman build --label org.opencontainers.image.revision=$REV -f Containerfile.app -t localhost/ksdd2/app:v1 .
-podman build --label org.opencontainers.image.revision=$REV -f Containerfile.web -t localhost/ksdd2/web:v1 .
+podman build --label org.opencontainers.image.revision=$REV -f Containerfile.db  -t localhost/ksdd2/db:0.6  .
+podman build --label org.opencontainers.image.revision=$REV -f Containerfile.app -t localhost/ksdd2/app:0.6 .
+podman build --label org.opencontainers.image.revision=$REV -f Containerfile.web -t localhost/ksdd2/web:0.6 .
 deploy/up.sh
 ```
 
@@ -204,7 +204,7 @@ deploy/down.sh --volumes    # 볼륨까지 지워 처음 상태로
 ```bash
 deploy/down.sh --volumes
 podman network rm ksdd2-app-db ksdd2-web-app
-podman rmi localhost/ksdd2/db:v1 localhost/ksdd2/app:v1 localhost/ksdd2/web:v1
+podman rmi localhost/ksdd2/db:0.6 localhost/ksdd2/app:0.6 localhost/ksdd2/web:0.6
 ```
 
 ---

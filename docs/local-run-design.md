@@ -12,9 +12,9 @@ private Object Storage를 전제로 짜여 있었습니다. 그래서 외부 사
 운영 때와 같은 기능(로그인, 검사, 재검토, 검사 이력, 재학습, 모델 관리, 모니터링)을 직접 써 볼 수 있게 합니다.
 
 ```bash
-podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
-podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
+podman build -f Containerfile.db  -t localhost/ksdd2/db:0.6  .
+podman build -f Containerfile.app -t localhost/ksdd2/app:0.6 .
+podman build -f Containerfile.web -t localhost/ksdd2/web:0.6 .
 deploy/up.sh
 ```
 

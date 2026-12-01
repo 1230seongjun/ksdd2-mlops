@@ -6,9 +6,9 @@
 #
 # --build 는 아래 세 명령을 하나씩 차례로 실행하는 것과 같다 (동시에 빌드하면 디스크 · 메모리를 한꺼번에 써서
 # 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
-#   podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-#   podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
-#   podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
+#   podman build -f Containerfile.db  -t localhost/ksdd2/db:0.6  .
+#   podman build -f Containerfile.app -t localhost/ksdd2/app:0.6 .
+#   podman build -f Containerfile.web -t localhost/ksdd2/web:0.6 .
 # (여기에 더해 이미지에 지금 git 커밋을 라벨로 붙인다. 아래 "이미지와 코드 맞추기" 참고)
 #
 # 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그)는
@@ -116,12 +116,12 @@ wait_until() {
 # 한계: 커밋하지 않은 수정은 알 수 없다(직접 코드를 고쳤다면 deploy/up.sh --build).
 check_image_revisions() {
     if [ -z "$REVISION" ]; then
-        ok "이미지 3개: localhost/ksdd2/{db,app,web}:v1 (git 저장소가 아니라 코드와 같은지는 확인하지 않음)"
+        ok "이미지 3개: localhost/ksdd2/{db,app,web}:0.6 (git 저장소가 아니라 코드와 같은지는 확인하지 않음)"
         return
     fi
     local tier rev stale=()
     for tier in "${TIERS[@]}"; do
-        rev="$(podman image inspect -f "{{index .Labels \"$REV_LABEL\"}}" "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
+        rev="$(podman image inspect -f "{{index .Labels \"$REV_LABEL\"}}" "localhost/ksdd2/$tier:0.6" 2>/dev/null || true)"
         [ "$rev" = "<no value>" ] && rev=""
         [ "$rev" = "$REVISION" ] && continue
         if [ -n "$rev" ] && "${GIT[@]}" cat-file -e "$rev^{commit}" 2>/dev/null \
@@ -134,7 +134,7 @@ check_image_revisions() {
         die "이미지가 지금 코드(커밋 ${REVISION:0:7})보다 예전 것입니다: ${stale[*]}
     git pull 로 받은 코드는 다시 빌드해야 이미지에 들어갑니다 → deploy/up.sh --build (바뀐 부분만 다시 빌드)"
     fi
-    ok "이미지 3개: localhost/ksdd2/{db,app,web}:v1 (지금 코드 ${REVISION:0:7} 로 빌드됨)"
+    ok "이미지 3개: localhost/ksdd2/{db,app,web}:0.6 (지금 코드 ${REVISION:0:7} 로 빌드됨)"
 }
 
 preflight() {
@@ -159,14 +159,14 @@ preflight() {
 
     local tier missing=0 need=$MIN_FREE_GB
     for tier in "${TIERS[@]}"; do
-        podman image exists "localhost/ksdd2/$tier:v1" || missing=1
+        podman image exists "localhost/ksdd2/$tier:0.6" || missing=1
     done
     if [ "$BUILD" -eq 1 ]; then
         ok "이미지: 이번에 빌드 ($([ "$missing" -eq 0 ] && echo '이미 있음, 바뀐 부분만 다시' || echo '처음 빌드'))"
-        podman image exists localhost/ksdd2/app:v1 || need=$MIN_FREE_GB_BUILD
+        podman image exists localhost/ksdd2/app:0.6 || need=$MIN_FREE_GB_BUILD
     elif [ "$missing" -eq 1 ]; then
         for tier in "${TIERS[@]}"; do
-            podman image exists "localhost/ksdd2/$tier:v1" || warn "이미지 없음: localhost/ksdd2/$tier:v1"
+            podman image exists "localhost/ksdd2/$tier:0.6" || warn "이미지 없음: localhost/ksdd2/$tier:0.6"
         done
         die "이미지를 먼저 빌드하세요 → deploy/up.sh --build (빌드부터 실행까지 한 번에)"
     else
@@ -248,12 +248,12 @@ LABEL_ARGS=()
 if [ "$BUILD" -eq 1 ]; then
     section "빌드" "이미지 3개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
     for tier in "${TIERS[@]}"; do
-        old="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
+        old="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:0.6" 2>/dev/null || true)"
         hint=""
         [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch 를 받느라 오래 걸립니다"
         run_long "$tier 이미지$hint" "build-$tier.log" \
-            podman build ${LABEL_ARGS[@]+"${LABEL_ARGS[@]}"} -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:v1" "$ROOT"
-        new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1")"
+            podman build ${LABEL_ARGS[@]+"${LABEL_ARGS[@]}"} -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:0.6" "$ROOT"
+        new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:0.6")"
         [ -n "$old" ] && [ "$old" != "$new" ] && OLD_IMAGES+=("$old")
     done
 fi

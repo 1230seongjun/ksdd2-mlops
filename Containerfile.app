@@ -1,5 +1,5 @@
 # app 계층: 추론 API · MLflow · 학습 서버 · 실험 대시보드를 하나의 이미지로 만든다.
-# 빌드: podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
+# 빌드: podman build -f Containerfile.app -t localhost/ksdd2/app:0.6 .
 #
 # 왜 하나의 이미지인가: 학습한 모델을 추론 API 가 그대로 불러오려면 학습과 서빙의 torch · mlflow 버전이 같아야 한다.
 # 서비스마다 이미지를 나누면 빌드가 여러 번 필요하고 버전이 어긋날 수 있어, 한 이미지에 넣고 실행 명령만 다르게 한다(deploy/pod.yaml).

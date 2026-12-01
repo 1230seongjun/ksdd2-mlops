@@ -1,5 +1,5 @@
 # db 계층: PostgreSQL 16 + 불량제로 스키마
-# 빌드: podman build -f Containerfile.db -t localhost/ksdd2/db:v1 .
+# 빌드: podman build -f Containerfile.db -t localhost/ksdd2/db:0.6 .
 #
 # 운영 당시 mlops 서버의 PostgreSQL(docker.io/library/postgres:16)과 같은 버전을 쓴다.
 # 스키마는 운영과 같은 파일(infra/mlops/db/*.sql)을 그대로 넣어, 로컬과 운영의 테이블 구조가 달라지지 않게 한다.
