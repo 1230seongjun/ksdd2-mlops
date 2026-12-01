@@ -9,4 +9,7 @@ COPY serving/web/ /usr/share/nginx/html/
 COPY deploy/web/default.conf.template /etc/nginx/templates/default.conf.template
 
 # 시작할 때 컨테이너의 DNS 주소를 ${NGINX_LOCAL_RESOLVERS} 로 채운다 (nginx 공식 이미지 기능)
-ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+# API_UPSTREAM · GRAFANA_UPSTREAM: /api · /grafana 를 보낼 곳. 기본값은 1 Pod(podman) 루프백, K8s 는 ConfigMap 이 덮어쓴다
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
+    API_UPSTREAM=127.0.0.1:8000 \
+    GRAFANA_UPSTREAM=127.0.0.1:3000

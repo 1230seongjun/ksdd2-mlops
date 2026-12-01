@@ -1,0 +1,16 @@
+# K8s 에서 바뀌는 설정값. podman 1 Pod 용 deploy/demo-config.yaml 과 같은 이름 · 같은 키를 쓰고 값만 다르다.
+# 1 Pod 에서는 모두 127.0.0.1 이었는데, K8s 에서는 계층마다 Pod 가 달라 Service 이름으로 부른다.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ksdd2-demo
+data:
+  INFERENCE_DB_HOST: ksdd2-db                 # db 계층 Service (db.yaml)
+  S3_ENDPOINT_URL: http://seaweedfs:8333      # 클러스터 밖 SeaweedFS 를 가리키는 Service (seaweedfs.yaml)
+  GF_SERVER_ROOT_URL: http://localhost:8081/grafana/   # kind 는 8081 로 연다 (kind-config.yaml)
+  # Grafana 가 로그인 헤더를 믿는 주소 = nginx Pod. Pod IP 는 바뀌므로 kind 의 Pod 대역 전체를 적는다.
+  # 다른 Pod 가 헤더를 흉내 내지 못하게 막는 일은 NetworkPolicy 로 한다 (0.7 기한 뒤)
+  GF_AUTH_PROXY_WHITELIST: 10.244.0.0/16
+  # nginx 가 /api · /grafana 를 보낼 곳 (deploy/web/default.conf.template). nginx 는 검색 도메인을 붙이지 않아 이름을 끝까지 적는다
+  API_UPSTREAM: ksdd2-app.ksdd2.svc.cluster.local:8000
+  GRAFANA_UPSTREAM: ksdd2-app.ksdd2.svc.cluster.local:3000

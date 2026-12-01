@@ -1,0 +1,13 @@
+# 0.7 kind 클러스터에 올리는 목록. 실행: kubectl apply -k deploy/k8s
+# 비밀값(Secret)은 여기 두지 않는다. 먼저 K8S_NAMESPACE=ksdd2 deploy/secrets.sh 로 넣는다.
+# kind-config.yaml 은 클러스터를 만드는 설정이라 이 목록에 넣지 않는다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ksdd2
+resources:
+  - namespace.yaml
+  - config.yaml
+  - seaweedfs.yaml
+  - db.yaml
+  - app.yaml
+  - web.yaml

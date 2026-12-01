@@ -1,0 +1,222 @@
+# app 계층: mlflow · api · trainer · experiments-ui · prometheus · grafana 를 Pod 하나에 둔다.
+# 이 컨테이너들은 서로 127.0.0.1 로 부르도록 이미지와 설정 파일이 맞춰져 있어(MLFLOW_TRACKING_URI, prometheus.yml 등)
+# 0.6 의 deploy/pod.yaml 에서 db(postgres) · web(nginx)만 떼어 냈다. 기능별로 더 나누는 일은 기한 뒤에 한다.
+# 볼륨이 ReadWriteOnce 라 새 Pod 와 옛 Pod 가 겹치지 않게 Recreate 로 바꾼다.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-mlartifacts        # MLflow 모델 파일
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-inference-images   # 검사 이미지 (재학습 데이터)
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-prometheus
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-grafana
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-assets             # 데이터셋 · 운영 모델 (SeaweedFS 에서 받은 사본)
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ksdd2-app
+spec:
+  selector: {app: ksdd2, tier: app}
+  ports:
+    - {name: api, port: 8000, targetPort: 8000}               # web 계층이 부름
+    - {name: grafana, port: 3000, targetPort: 3000}           # web 계층이 부름
+    - {name: mlflow, port: 5000, targetPort: 5000}            # 화면 확인용 (kubectl port-forward)
+    - {name: experiments, port: 8501, targetPort: 8501}       # 화면 확인용 (kubectl port-forward)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ksdd2-app
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: ksdd2, tier: app}
+  template:
+    metadata:
+      labels: {app: ksdd2, tier: app}
+    spec:
+      initContainers:
+        # 검사 이력 DB 스키마를 맞춘다. 0.6 에서는 deploy/up.sh 만 하던 일이다 (005 임계값 컬럼, 이미 있으면 건너뜀).
+        # DB 가 준비될 때까지 기다리므로 뒤의 mlflow · api 는 DB 가 떠 있는 상태에서 시작한다.
+        - name: db-schema
+          image: localhost/ksdd2/db:0.7
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - >-
+              until pg_isready -q -h "$INFERENCE_DB_HOST" -U mlflow; do sleep 2; done;
+              psql -v ON_ERROR_STOP=1 -h "$INFERENCE_DB_HOST" -U mlflow -d inference -f /schema/005_detector_threshold.sql
+          envFrom:
+            - configMapRef: {name: ksdd2-demo}
+          env:
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-db, key: POSTGRES_PASSWORD}}
+        # Prometheus · Grafana 설정 파일을 app 이미지에서 꺼내 공유 볼륨에 복사한다 (0.6 과 같음)
+        - name: monitoring-config
+          image: localhost/ksdd2/app:0.7
+          imagePullPolicy: IfNotPresent
+          command: [sh, -c, "cp /app/local/prometheus.yml /prometheus-config/ && cp -r /app/local/grafana/. /grafana-provisioning/ && cp /app/local/grafana.ini /grafana-config/"]
+          volumeMounts:
+            - {name: prometheus-config, mountPath: /prometheus-config}
+            - {name: grafana-provisioning, mountPath: /grafana-provisioning}
+            - {name: grafana-config, mountPath: /grafana-config}
+        # 데이터셋 · 운영 모델을 SeaweedFS 에서 받는다. 이미 받은 것은 건너뛴다 (0.6 과 같음)
+        - name: fetch-assets
+          image: localhost/ksdd2/app:0.7
+          imagePullPolicy: IfNotPresent
+          command: [python, /app/local/fetch_s3.py, /app/local/assets.json, /opt/ksdd2]
+          envFrom:
+            - configMapRef: {name: ksdd2-demo}
+            - secretRef: {name: ksdd2-s3}
+          volumeMounts:
+            - {name: assets, mountPath: /opt/ksdd2}
+
+      containers:
+        # DB 대기는 위의 db-schema 가 하므로 0.6 의 대기 줄은 뺐다
+        - name: mlflow
+          image: localhost/ksdd2/app:0.7
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - >-
+              exec mlflow server --host 0.0.0.0
+              --backend-store-uri "postgresql+psycopg2://$INFERENCE_DB_USER:$INFERENCE_DB_PASSWORD@$INFERENCE_DB_HOST:5432/mlflow"
+              --default-artifact-root /mlartifacts --no-serve-artifacts
+              --allowed-hosts "localhost:5000,127.0.0.1:5000"
+              --workers 1
+          envFrom:
+            - configMapRef: {name: ksdd2-demo}
+            - secretRef: {name: ksdd2-db}
+          ports:
+            - {name: mlflow, containerPort: 5000}
+          readinessProbe:
+            tcpSocket: {port: 5000}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: mlartifacts, mountPath: /mlartifacts}
+
+        - name: api
+          image: localhost/ksdd2/app:0.7
+          imagePullPolicy: IfNotPresent
+          command: [/app/local/start-api.sh]
+          envFrom:
+            - configMapRef: {name: ksdd2-demo}
+            - secretRef: {name: ksdd2-db}
+            - secretRef: {name: ksdd2-training}
+            - secretRef: {name: ksdd2-admin}
+          ports:
+            - {name: api, containerPort: 8000}
+          # 처음에는 운영 모델 등록 · 불러오기에 시간이 걸린다. 그동안은 죽이지 않고 최대 10분 기다린다
+          startupProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 10
+            failureThreshold: 60
+          # 모델을 불러와야 준비됨 (/ready 는 모델이 없으면 503)
+          readinessProbe:
+            httpGet: {path: /ready, port: 8000}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 30
+            failureThreshold: 3
+          volumeMounts:
+            - {name: inference-images, mountPath: /data/inference}
+            - {name: mlartifacts, mountPath: /mlartifacts}
+            - {name: assets, mountPath: /opt/ksdd2, readOnly: true}
+
+        - name: trainer
+          image: localhost/ksdd2/app:0.7
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/model
+          command: [sh, -c, ". /app/local/cpu-env.sh && exec uvicorn gpu_training_api:app --host 127.0.0.1 --port 8100"]
+          envFrom:
+            - configMapRef: {name: ksdd2-demo}
+            - secretRef: {name: ksdd2-db}
+            - secretRef: {name: ksdd2-training}
+          volumeMounts:
+            - {name: inference-images, mountPath: /data/inference, readOnly: true}
+            - {name: mlartifacts, mountPath: /mlartifacts}
+            - {name: assets, mountPath: /opt/ksdd2, readOnly: true}
+
+        - name: experiments-ui
+          image: localhost/ksdd2/app:0.7
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/experiments-ui
+          command: [streamlit, run, app.py, --server.port, "8501", --server.address, 0.0.0.0]
+          ports:
+            - {name: experiments, containerPort: 8501}
+          volumeMounts:
+            - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
+
+        - name: prometheus
+          image: docker.io/prom/prometheus:v3.15.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config.file=/etc/prometheus/config/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --web.listen-address=127.0.0.1:9090
+          volumeMounts:
+            - {name: prometheus-config, mountPath: /etc/prometheus/config}
+            - {name: prometheus-data, mountPath: /prometheus}
+
+        - name: grafana
+          image: docker.io/grafana/grafana:13.3.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: GF_PATHS_CONFIG, value: /etc/grafana/ksdd2/grafana.ini}
+          envFrom:
+            - configMapRef: {name: ksdd2-demo}            # ROOT_URL · WHITELIST, 데이터 소스의 DB 주소(INFERENCE_DB_HOST)
+            - secretRef: {name: ksdd2-grafana-reader}
+          ports:
+            - {name: grafana, containerPort: 3000}
+          readinessProbe:
+            tcpSocket: {port: 3000}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: grafana-config, mountPath: /etc/grafana/ksdd2}
+            - {name: grafana-provisioning, mountPath: /etc/grafana/provisioning}
+            - {name: grafana-data, mountPath: /var/lib/grafana}
+
+      volumes:
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}
+        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
+        - {name: prometheus-data, persistentVolumeClaim: {claimName: ksdd2-prometheus}}
+        - {name: grafana-data, persistentVolumeClaim: {claimName: ksdd2-grafana}}
+        - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets}}
+        - {name: prometheus-config, emptyDir: {}}
+        - {name: grafana-provisioning, emptyDir: {}}
+        - {name: grafana-config, emptyDir: {}}

@@ -15,7 +15,7 @@ datasources:
   - name: inference
     uid: inference
     type: grafana-postgresql-datasource
-    url: 127.0.0.1:5432          # 같은 Pod 의 postgres (deploy/pod.yaml)
+    url: ${INFERENCE_DB_HOST}:5432   # DB 주소 = ConfigMap 값 (podman 1 Pod 는 127.0.0.1, K8s 는 DB Service 이름)
     user: grafana_reader
     jsonData:
       database: inference

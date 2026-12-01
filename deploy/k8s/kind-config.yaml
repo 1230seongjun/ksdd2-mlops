@@ -1,0 +1,12 @@
+# 0.7 kind 클러스터 (podman, root). 만들기: kind create cluster --config deploy/k8s/kind-config.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: ksdd2
+nodes:
+- role: control-plane
+  extraPortMappings:
+  - containerPort: 30080      # web Service NodePort
+    hostPort: 8081            # 8080은 0.6 podman Pod가 사용 중
+    listenAddress: 127.0.0.1  # 서버 안에서만 열기
+- role: worker
+- role: worker

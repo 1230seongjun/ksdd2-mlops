@@ -3,6 +3,7 @@
 # 값은 저장소에 두지 않는다. 처음 한 번, 그리고 값이 바뀌었을 때 다시 실행한다 (화면에 값을 출력하지 않음).
 #
 # 사용: deploy/secrets.sh [비밀값 파일] [S3 키 파일]
+#       K8S_NAMESPACE=ksdd2 deploy/secrets.sh   같은 Secret 을 kubectl 로 그 namespace 에 넣는다 (0.7 kind)
 #   비밀값 파일  기본 /root/ksdd2-secrets.env  (키 목록: deploy/secrets.env.example)
 #   S3 키 파일   기본 /root/seaweedfs.env      (AWS_ACCESS_KEY_ID · AWS_SECRET_ACCESS_KEY)
 #
@@ -35,6 +36,11 @@ tmp="$(mktemp)"; chmod 600 "$tmp"; trap 'rm -f "$tmp"' EXIT
     secret ksdd2-admin          "ADMIN_EMAIL=$ADMIN_EMAIL" "ADMIN_PASSWORD=$ADMIN_PASSWORD"
     secret ksdd2-s3             "AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY"
 } > "$tmp"
+
+if [ -n "${K8S_NAMESPACE:-}" ]; then
+    kubectl apply -n "$K8S_NAMESPACE" -f "$tmp"
+    exit 0
+fi
 
 for s in ksdd2-db ksdd2-grafana-reader ksdd2-training ksdd2-admin ksdd2-s3; do podman secret rm "$s" >/dev/null 2>&1 || true; done
 # --network: 지정하지 않으면 podman 이 기본 네트워크를 새로 만들려다 실패한다

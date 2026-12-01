@@ -1,0 +1,41 @@
+# web 계층: nginx (검사 화면, /api · /grafana 를 app 계층 Service 로 전달).
+# 밖에서는 NodePort 30080 → kind 가 호스트 127.0.0.1:8081 로 연결한다 (kind-config.yaml)
+apiVersion: v1
+kind: Service
+metadata:
+  name: ksdd2-web
+spec:
+  type: NodePort
+  selector: {app: ksdd2, tier: web}
+  ports:
+    - {name: http, port: 80, targetPort: 80, nodePort: 30080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ksdd2-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: ksdd2, tier: web}
+  template:
+    metadata:
+      labels: {app: ksdd2, tier: web}
+    spec:
+      containers:
+        - name: nginx
+          image: localhost/ksdd2/web:0.7
+          imagePullPolicy: IfNotPresent
+          env:   # 보낼 곳 두 개만 받는다 (나머지 설정값은 nginx 에 필요 없음)
+            - name: API_UPSTREAM
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: API_UPSTREAM}}
+            - name: GRAFANA_UPSTREAM
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: GRAFANA_UPSTREAM}}
+          ports:
+            - {name: http, containerPort: 80}
+          readinessProbe:
+            httpGet: {path: /, port: 80}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: 80}
+            periodSeconds: 20
