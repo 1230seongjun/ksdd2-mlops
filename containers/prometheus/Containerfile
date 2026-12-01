@@ -1,0 +1,6 @@
+FROM docker.io/prom/prometheus:v3.15.1
+
+# 로컬 App Pod에서 사용하는 기본 실행 인자
+CMD ["--config.file=/etc/prometheus/config/prometheus.yml", \
+     "--storage.tsdb.path=/prometheus", \
+     "--web.listen-address=127.0.0.1:9090"]

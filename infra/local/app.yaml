@@ -88,10 +88,6 @@ spec:
       imagePullPolicy: IfNotPresent
       command: [/app/local/start.sh, api]
       env:
-        - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
-        - {name: INFERENCE_DB_HOST, value: ksdd2-db}
-        - {name: INFERENCE_DB_PORT, value: "5432"}
-        - {name: INFERENCE_DB_NAME, value: inference}
         - name: INFERENCE_DB_USER
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
         - name: INFERENCE_DB_PASSWORD
@@ -110,7 +106,6 @@ spec:
       imagePullPolicy: IfNotPresent
       command: [/app/local/start.sh, trainer]
       env:
-        - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
         - name: GPU_TRAINING_TOKEN
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
         - name: INFERENCE_DB_USER
@@ -126,41 +121,23 @@ spec:
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
       workingDir: /app/experiments-ui
-      command: [streamlit, run, app.py, --server.port, "8501", --server.address, 0.0.0.0]
-      env:
-        - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
+      command: [streamlit, run, app.py]
       ports:
         - {containerPort: 8501, hostPort: 8502, hostIP: 127.0.0.1}
       volumeMounts:
         - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
 
     - name: prometheus
-      image: docker.io/prom/prometheus:v3.15.1
+      image: localhost/ksdd2/prometheus:v1
       imagePullPolicy: IfNotPresent
-      args:
-        - --config.file=/etc/prometheus/config/prometheus.yml
-        - --storage.tsdb.path=/prometheus
-        - --web.listen-address=127.0.0.1:9090
       volumeMounts:
         - {name: prometheus-config, mountPath: /etc/prometheus/config}
         - {name: prometheus-data, mountPath: /prometheus}
 
     - name: grafana
-      image: docker.io/grafana/grafana:13.3.0
+      image: localhost/ksdd2/grafana:v1
       imagePullPolicy: IfNotPresent
       env:
-        # nginx(192.168.220.10)에서 온 X-WEBAUTH-USER 헤더만 믿는다
-        - {name: GF_SERVER_ROOT_URL, value: "http://localhost:8080/grafana/"}
-        - {name: GF_SERVER_SERVE_FROM_SUB_PATH, value: "true"}
-        - {name: GF_SECURITY_ALLOW_EMBEDDING, value: "true"}
-        - {name: GF_AUTH_PROXY_ENABLED, value: "true"}
-        - {name: GF_AUTH_PROXY_HEADER_NAME, value: X-WEBAUTH-USER}
-        - {name: GF_AUTH_PROXY_HEADER_PROPERTY, value: username}
-        - {name: GF_AUTH_PROXY_AUTO_SIGN_UP, value: "true"}
-        - {name: GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN, value: "false"}
-        - {name: GF_AUTH_PROXY_WHITELIST, value: 192.168.220.10}
-        - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
-        - {name: GF_USERS_AUTO_ASSIGN_ORG_ROLE, value: Viewer}
         - name: GRAFANA_READER_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: grafana-reader-password}}
       volumeMounts:
