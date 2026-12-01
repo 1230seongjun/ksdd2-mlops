@@ -1,0 +1,138 @@
+# infra/onprem — 온프레미스 VM 구성 (0.8)
+
+클러스터 밖에 두는 서비스(데이터 저장소, 이미지 레지스트리, 코드 저장소)를 VM별로 나눈 구성입니다. 각 서비스는 패키지로 설치하지 않고 컨테이너로 띄우고, Quadlet으로 systemd에 등록해 재부팅해도 다시 뜨게 합니다. 업데이트는 파일의 이미지 태그를 바꾸고 서비스를 다시 시작하면 됩니다.
+
+클러스터 밖에 두는 이유는 클러스터를 지우고 다시 만들어도 이 데이터는 남아야 하기 때문입니다. 클러스터가 이미지를 받아 가는 레지스트리가 클러스터 안에 있으면, 클러스터가 고장 났을 때 다시 세울 이미지도 받을 수 없습니다.
+
+## VM
+
+| VM | 내부 IP | 서비스 | 포트 |
+|---|---|---|---|
+| server-307-06 (저장소 VM) | 10.250.253.246 | SeaweedFS, zot | 8333 (S3), 5000 (레지스트리) |
+| server-307-09 | 10.250.251.107 | Gitea | 3000 |
+| server-307-10 (개발 서버) | 10.250.251.95 | 작업 폴더, kind 클러스터 | |
+
+VM은 모두 Rocky Linux 9.7, 4코어, 메모리 7.8GB, 루트 디스크 20GB입니다. 저장소 VM에는 50GB 볼륨을 더 붙여 `/var/lib/containers`에 마운트했습니다. 이미지와 볼륨이 모두 이 경로에 쌓입니다. VM끼리는 내부 IP로 바로 통신됩니다. 방화벽(firewalld)은 꺼져 있고 SELinux는 Enforcing입니다.
+
+## 파일
+
+| 파일 | 놓는 곳 | 내용 |
+|---|---|---|
+| `storage/seaweedfs.container` | 저장소 VM `/etc/containers/systemd/` | SeaweedFS. 8333만 VM 밖으로 열고 8888 · 9333은 VM 안에만 |
+| `storage/zot.container` | 저장소 VM `/etc/containers/systemd/` | zot 레지스트리 |
+| `storage/zot-config.json` | 저장소 VM `/etc/zot/config.json` | zot 설정. 받기는 누구나, 올리기 · 지우기는 admin만 |
+| `gitea/gitea.container` | Gitea VM `/etc/containers/systemd/` | Gitea |
+| `client/50-zot.conf` | 이미지를 올리거나 받는 VM `/etc/containers/registries.conf.d/` | zot가 HTTP 레지스트리라는 것을 podman에 알림 |
+
+비밀값은 저장소에 두지 않습니다. 저장소 VM의 `/root/seaweedfs.env`(S3 키, 형식은 build.md 2절)와 `/etc/zot/htpasswd`(zot 계정)는 VM에서 직접 만듭니다.
+
+## 저장소 VM 만들기
+
+### 디스크와 podman
+
+```bash
+blkid /dev/vdb; echo "exit=$?"          # 아무것도 안 나오고 exit=2 면 빈 디스크
+mkfs.xfs /dev/vdb
+mkdir -p /var/lib/containers
+cp /etc/fstab /root/fstab.orig
+echo "UUID=$(blkid -s UUID -o value /dev/vdb) /var/lib/containers xfs defaults,nofail 0 0" >> /etc/fstab
+systemctl daemon-reload && mount /var/lib/containers
+dnf install -y podman httpd-tools
+restorecon -R /var/lib/containers       # SELinux 라벨을 다시 붙임
+```
+
+`nofail`은 디스크가 빠져 있어도 부팅이 멈추지 않게 하는 옵션입니다.
+
+### SeaweedFS
+
+`/root/seaweedfs.env`(권한 600)를 만든 뒤 띄웁니다. 다른 서버에서 데이터를 옮겨 올 때는 그 서버에서 `podman volume export seaweedfs-data`로 내보내고, 여기서 `podman volume create seaweedfs-data && podman volume import seaweedfs-data <파일>`로 넣은 다음 띄웁니다.
+
+```bash
+podman pull docker.io/chrislusf/seaweedfs:4.54
+cp infra/onprem/storage/seaweedfs.container /etc/containers/systemd/
+systemctl daemon-reload && systemctl start seaweedfs
+```
+
+### zot
+
+```bash
+podman pull ghcr.io/project-zot/zot-linux-amd64:v2.1.23
+mkdir -p /etc/zot && cp infra/onprem/storage/zot-config.json /etc/zot/config.json
+htpasswd -Bc /etc/zot/htpasswd admin && chmod 600 /etc/zot/htpasswd    # 비밀번호를 물음. zot 는 bcrypt(-B)만 받음
+podman run --rm -v /etc/zot:/etc/zot:ro,Z ghcr.io/project-zot/zot-linux-amd64:v2.1.23 verify /etc/zot/config.json
+cp infra/onprem/storage/zot.container /etc/containers/systemd/
+systemctl daemon-reload && systemctl start zot
+```
+
+`verify`는 설정 파일의 키 이름이 맞는지만 검사합니다. 띄운 직후에는 몇 초 동안 응답하지 않을 수 있습니다.
+
+## Gitea VM 만들기
+
+```bash
+dnf install -y podman
+podman pull docker.gitea.com/gitea:28.4.0
+cp infra/onprem/gitea/gitea.container /etc/containers/systemd/
+systemctl daemon-reload && systemctl start gitea
+```
+
+다른 서버에서 옮겨 올 때는 SeaweedFS와 같은 방법으로 볼륨 `gitea-data`를 넣고 띄웁니다. 옮긴 뒤에는 볼륨 안의 `gitea/conf/app.ini`에서 `DOMAIN`, `SSH_DOMAIN`, `ROOT_URL`을 새 VM의 내부 IP로 바꿉니다. 옛 서버의 Gitea는 다시 켜지지 않게 재시작 정책을 끕니다(`podman update --restart=no gitea`). 두 곳에 push가 갈라지는 것을 막기 위해서입니다.
+
+`app.ini`에서 회원가입은 막혀 있고(`DISABLE_REGISTRATION = true`), 로그인해야 저장소를 볼 수 있습니다(`REQUIRE_SIGNIN_VIEW = true`).
+
+## 확인
+
+```bash
+# 저장소 VM 에서
+systemctl is-active seaweedfs zot
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5000/v2/      # 200
+# 다른 VM 에서
+curl -s -o /dev/null -w '%{http_code}\n' http://10.250.253.246:8333/    # 403 (키 없이 물으면 거절, 정상)
+curl -s http://10.250.253.246:5000/v2/_catalog; echo                    # 올린 이미지 목록
+curl -s -o /dev/null -w '%{http_code}\n' http://10.250.251.107:3000/    # 200
+```
+
+## 이미지 올리기
+
+이미지를 올리는 VM(지금은 개발 서버)에 `client/50-zot.conf`를 놓고 admin으로 로그인합니다.
+
+```bash
+cp infra/onprem/client/50-zot.conf /etc/containers/registries.conf.d/
+podman login 10.250.253.246:5000 -u admin
+for t in db app web; do podman tag localhost/ksdd2/$t:0.7 10.250.253.246:5000/ksdd2/$t:0.7 && podman push 10.250.253.246:5000/ksdd2/$t:0.7 || break; done
+```
+
+## 접속 (내 PC에서)
+
+서비스는 모두 내부망에만 열려 있습니다. 개발 서버로 SSH 터널을 하나 열면서 다른 VM의 내부 IP로 넘기면 한 창으로 모두 열립니다.
+
+```bash
+ssh -L 3000:10.250.251.107:3000 -L 5001:10.250.253.246:5000 -L 8081:127.0.0.1:8081 <계정>@<개발 서버 주소> -p <SSH 포트>
+```
+
+| 내 PC 주소 | 연결되는 곳 |
+|---|---|
+| `localhost:3000` | Gitea |
+| `localhost:5001` | zot 화면 (이미지 목록) |
+| `localhost:8081` | 검사 화면 (kind) |
+
+Gitea의 `ROOT_URL`은 다른 VM이 쓰는 내부 주소라서, 터널로 들어가면 클론 주소 등이 내부 IP로 보입니다. 외부 공개(콘솔의 외부 연결)는 HTTPS를 붙이기 전까지 하지 않습니다. HTTP로는 로그인 비밀번호가 평문으로 오가기 때문입니다.
+
+## 백업
+
+Gitea는 공식 명령 `gitea dump`로 저장소, DB, 설정을 zip 하나로 묶어 저장소 VM의 SeaweedFS(`backups/gitea/`)에 둡니다. 원본(Gitea VM)과 백업(저장소 VM)을 다른 VM에 두기 위해서입니다. zip에는 Gitea 비밀키와 계정 비밀번호 해시가 들어 있어 비밀값처럼 다룹니다.
+
+```bash
+# Gitea VM
+podman exec -u git -w /tmp gitea gitea dump -c /data/gitea/conf/app.ini -f /tmp/gitea-dump.zip
+podman cp gitea:/tmp/gitea-dump.zip /var/tmp/gitea-dump-$(date +%Y%m%d).zip && podman exec gitea rm /tmp/gitea-dump.zip
+# 저장소 VM 으로 옮긴 뒤
+podman cp gitea-dump-<날짜>.zip seaweedfs:/tmp/
+podman exec seaweedfs weed filer.copy /tmp/gitea-dump-<날짜>.zip http://127.0.0.1:8888/buckets/backups/gitea/
+```
+
+## 알고 쓰는 한계
+
+- 서비스마다 한 대뿐입니다. 저장소 VM이 죽으면 데이터 받기와 이미지 받기가 함께 멈춥니다.
+- 레지스트리와 Gitea가 HTTP입니다. HTTPS는 0.8의 HTTPS 항목에서 붙입니다.
+- 백업은 손으로 한 번 했습니다. 자동 백업과 백업으로 복구해 보는 시험은 아직입니다.
+- kind 클러스터는 아직 zot에서 받지 않고 `kind load`로 이미지를 넣습니다. VM 클러스터를 만들 때 zot에서 받게 합니다.

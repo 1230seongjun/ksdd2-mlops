@@ -1,0 +1,21 @@
+# 데이터셋 · 모델 저장소 (S3 호환). 다른 VM에서는 8333(S3, 키 필요)만 쓴다
+# 8888(filer) · 9333(master)은 키 없이 파일에 닿는 통로라 VM 안에만 연다
+[Unit]
+Description=SeaweedFS (S3)
+
+[Container]
+ContainerName=seaweedfs
+Image=docker.io/chrislusf/seaweedfs:4.54
+Exec=mini -dir=/data
+EnvironmentFile=/root/seaweedfs.env
+Environment=S3_BUCKET=zerodefect
+Volume=seaweedfs-data:/data
+PublishPort=8333:8333
+PublishPort=127.0.0.1:8888:8888
+PublishPort=127.0.0.1:9333:9333
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

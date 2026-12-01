@@ -45,11 +45,11 @@ podman machine start
 ## 2. 받기
 
 ```bash
-git clone http://localhost:3000/wonair/zero_defect.git
+git clone http://10.250.251.107:3000/wonair/zero_defect.git
 cd zero_defect
 ```
 
-Gitea가 서버의 `127.0.0.1:3000`에만 열려 있어서, 다른 PC에서 받을 때는 SSH 터널(`-L 3000:127.0.0.1:3000`)을 열고 받습니다.
+Gitea는 Gitea VM(server-307-09)의 3000번에 있고 내부망에서만 열립니다. 다른 VM에서는 위 주소로 받고, 내 PC에서는 SSH 터널(`-L 3000:10.250.251.107:3000`)을 연 뒤 `http://localhost:3000/...`으로 받습니다. VM 구성은 [infra/onprem](infra/onprem/)에 있습니다.
 
 ### 데이터 저장소 (SeaweedFS, 처음 한 번)
 
@@ -300,12 +300,11 @@ deploy/up.sh --build        # 바뀐 이미지만 실제로 다시 빌드되고(
 
 위 1~10절은 podman Pod 하나 구성입니다. 같은 기능을 Kubernetes에 올려 db · app · web을 각각 다른 Pod로 나눠 띄울 수도 있습니다. 클러스터는 kind로 podman 위에 만들고, 노드는 관리용 1개와 일꾼 2개입니다.
 
-준비물은 이 문서 2절의 SeaweedFS와 비밀값 파일에 kind · kubectl이 더해집니다. 처음 한 번 서버 설정(프로세스 수 제한, `kind` 네트워크 대역)을 하고 나면 아래 순서로 올립니다.
+준비물은 비밀값 파일(2절)과 kind · kubectl입니다. SeaweedFS는 이 구성에서 저장소 VM에 따로 둡니다([infra/onprem](infra/onprem/)). 처음 한 번 서버 설정(프로세스 수 제한, `kind` 네트워크 대역)을 하고 나면 아래 순서로 올립니다.
 
 ```bash
 kind create cluster --config deploy/k8s/kind-config.yaml      # 클러스터
 # 이미지 3개를 :0.7 로 빌드해 kind load image-archive 로 노드에 넣기
-podman network connect --ip 172.30.0.100 kind seaweedfs       # SeaweedFS를 클러스터에서 보이게
 kubectl apply -f deploy/k8s/namespace.yaml
 K8S_NAMESPACE=ksdd2 deploy/secrets.sh                         # 같은 비밀값을 Secret으로
 kubectl apply -k deploy/k8s

@@ -11,7 +11,7 @@ podman Pod 하나(`deploy/pod.yaml`)로 돌리던 불량제로를 Kubernetes로 
 | db | StatefulSet `ksdd2-db`, Service `ksdd2-db:5432` | PostgreSQL. 볼륨은 Pod마다 따로 만듭니다(volumeClaimTemplates) |
 | app | Deployment `ksdd2-app`, Service `ksdd2-app` | mlflow · api · trainer · experiments-ui · prometheus · grafana 컨테이너 6개. 이 안에서는 0.6처럼 `127.0.0.1`로 부릅니다 |
 | web | Deployment `ksdd2-web`, Service `ksdd2-web` (NodePort 30080) | nginx와 검사 화면. 서버의 `127.0.0.1:8081`로 열립니다 |
-| 저장소 | Service `seaweedfs` + EndpointSlice | SeaweedFS는 클러스터 밖(서버의 podman 컨테이너)에 그대로 둡니다. 클러스터 안에서는 `seaweedfs`라는 이름으로 부릅니다 |
+| 저장소 | Service `seaweedfs` + EndpointSlice | SeaweedFS는 클러스터 밖 저장소 VM([infra/onprem](../../infra/onprem/))에 둡니다. 클러스터 안에서는 `seaweedfs`라는 이름으로 부릅니다 |
 
 app Pod는 시작할 때 init 컨테이너 3개를 차례로 실행합니다. 검사 이력 DB 스키마 맞추기(`infra/mlops/db/005_detector_threshold.sql`, 이상 탐지 임계값 컬럼 추가), 모니터링 설정 복사, SeaweedFS에서 데이터셋과 모델 받기입니다. 첫 번째가 DB가 준비될 때까지 기다리므로 mlflow와 api는 DB가 떠 있는 상태에서 시작합니다. 0.6에서 `deploy/up.sh`가 하던 일을 Pod가 스스로 하게 바꾼 것입니다.
 
@@ -23,7 +23,7 @@ app Pod는 시작할 때 init 컨테이너 3개를 차례로 실행합니다. �
 | `kustomization.yaml` | `kubectl apply -k`로 올리는 목록. namespace는 `ksdd2` |
 | `namespace.yaml` | namespace `ksdd2` |
 | `config.yaml` | ConfigMap `ksdd2-demo`. `deploy/demo-config.yaml`과 이름 · 키가 같고 값만 다릅니다(DB 주소, S3 주소, Grafana 주소, Grafana가 믿는 주소, nginx가 보낼 곳) |
-| `seaweedfs.yaml` | 클러스터 밖 SeaweedFS를 가리키는 Service와 EndpointSlice (주소 172.30.0.100) |
+| `seaweedfs.yaml` | 클러스터 밖 SeaweedFS를 가리키는 Service와 EndpointSlice (저장소 VM 10.250.253.246) |
 | `db.yaml` · `app.yaml` · `web.yaml` | 계층별 Service와 워크로드, 볼륨 |
 
 비밀값은 이 폴더에 없습니다. `deploy/secrets.sh`가 0.6과 같은 Secret 5개를 namespace에 넣습니다.
@@ -36,8 +36,8 @@ app Pod는 시작할 때 init 컨테이너 3개를 차례로 실행합니다. �
 |---|---|
 | kind · kubectl | 확인한 버전은 kind v0.33.0, Kubernetes v1.37.0 |
 | podman | root로 실행합니다(rootful). kind의 podman 지원은 아직 실험 기능입니다 |
-| SeaweedFS | [build.md 2절](../../build.md#2-받기)대로 `seaweedfs` 컨테이너를 띄우고 데이터셋 · 모델을 올려 둡니다 |
-| 비밀값 파일 | `/root/ksdd2-secrets.env`, `/root/seaweedfs.env` (build.md 2절) |
+| SeaweedFS | 저장소 VM에 띄우고 데이터셋 · 모델을 올려 둡니다 ([infra/onprem](../../infra/onprem/)). 올리는 경로는 [build.md 2절](../../build.md#2-받기)과 같습니다 |
+| 비밀값 파일 | `/root/ksdd2-secrets.env`, `/root/seaweedfs.env` (build.md 2절). S3 키 파일은 저장소 VM과 같은 값이어야 합니다 |
 
 ### 서버 설정 (처음 한 번)
 
@@ -69,8 +69,8 @@ kubectl get nodes                      # 3개 모두 Ready
 for t in db app web; do podman build -f Containerfile.$t -t localhost/ksdd2/$t:0.7 . || break; done
 mkdir -p /var/tmp/ksdd2-images && for t in db app web; do podman save -o /var/tmp/ksdd2-images/$t-0.7.tar localhost/ksdd2/$t:0.7 && kind load image-archive --name ksdd2 /var/tmp/ksdd2-images/$t-0.7.tar; done; rm -rf /var/tmp/ksdd2-images
 
-# 3. SeaweedFS를 kind 네트워크에 붙이기 (seaweedfs.yaml에 적은 주소로)
-podman network connect --ip 172.30.0.100 kind seaweedfs
+# 3. 저장소 VM의 SeaweedFS에 닿는지 확인 (seaweedfs.yaml에 적은 주소)
+curl -s -o /dev/null -w '%{http_code}\n' http://10.250.253.246:8333/    # 403 이면 정상 (키 없이 물어 거절)
 
 # 4. namespace를 만들고 비밀값 넣기
 kubectl apply -f deploy/k8s/namespace.yaml
@@ -138,9 +138,9 @@ kind delete cluster --name ksdd2
 
 - NetworkPolicy가 아직 없습니다. 클러스터 안의 다른 Pod도 DB와 Grafana에 닿을 수 있고, Grafana는 Pod 대역(10.244.0.0/16) 전체에서 온 로그인 헤더를 믿습니다. nginx Pod만 Grafana에, app Pod만 DB에 닿게 막는 일이 다음 순서입니다.
 - trainer와 prometheus에는 상태 확인(probe)이 없습니다. 둘 다 `127.0.0.1`에만 열려 있어 Pod 밖에서 확인할 수 없기 때문입니다.
-- 이미지는 레지스트리 없이 `kind load`로 넣습니다. 노드를 새로 만들면 다시 넣어야 합니다.
+- 이미지는 `kind load`로 넣습니다. 노드를 새로 만들면 다시 넣어야 합니다. 저장소 VM에 레지스트리(zot)가 생겼지만, kind 노드가 거기서 받게 하는 설정은 하지 않았습니다. VM 클러스터에서 합니다.
 - Secret은 base64로만 바뀌어 저장되고 암호화되지 않습니다. 비밀값 관리는 0.8에서 정합니다.
-- SeaweedFS 컨테이너를 지우고 다시 만들면 3번(`podman network connect`)을 다시 해야 합니다.
+- Pod에서 저장소 VM으로 가는 요청은 kind 노드와 개발 서버를 거쳐 나갑니다. 개발 서버가 내부망에 닿아야 합니다.
 
 ## 미리 맞춘 것
 
@@ -152,5 +152,5 @@ kind delete cluster --name ksdd2
 | podman 1 Pod 구성에서 nginx 설정이 깨짐 | nginx 공식 이미지는 정의된 환경변수만 설정 파일에 넣음 | `Containerfile.web`에 기본값(`127.0.0.1:8000`, `127.0.0.1:3000`)을 두고 K8s에서만 덮어씀 |
 | Grafana 데이터 소스가 DB를 못 찾음 | 0.6은 `127.0.0.1:5432`로 고정 | `datasources.yaml`이 ConfigMap의 `INFERENCE_DB_HOST`를 쓰도록 바꿈 |
 | Grafana가 nginx의 로그인 헤더를 믿지 않음 | nginx Pod IP는 다시 뜰 때마다 바뀜 | 믿는 주소를 kind Pod 대역 `10.244.0.0/16`으로 정함. 범위가 넓은 문제는 NetworkPolicy로 막을 예정 |
-| app Pod가 SeaweedFS를 못 찾음 | SeaweedFS는 클러스터 밖 컨테이너 | kind 네트워크에 고정 IP로 붙이고, 셀렉터 없는 Service와 EndpointSlice로 이름을 줌 |
+| app Pod가 SeaweedFS를 못 찾음 | SeaweedFS는 클러스터 밖 컨테이너 | 셀렉터 없는 Service와 EndpointSlice로 이름을 줌. 0.7에서는 kind 네트워크에 고정 IP로 붙였고, 0.8에서 저장소 VM 주소로 바꿈 |
 | 새 app Pod가 볼륨을 못 붙여 멈춤 | 기본 업데이트 방식은 새 Pod를 먼저 띄우는데, 볼륨은 한 Pod만 쓸 수 있음 | `strategy: Recreate` |

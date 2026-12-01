@@ -1,0 +1,17 @@
+# 이미지 레지스트리. 받기는 누구나, 올리기·지우기는 admin 만 (/etc/zot/config.json)
+[Unit]
+Description=zot OCI registry
+
+[Container]
+ContainerName=zot
+Image=ghcr.io/project-zot/zot-linux-amd64:v2.1.23
+Exec=serve /etc/zot/config.json
+Volume=/etc/zot:/etc/zot:ro,Z
+Volume=zot-data:/var/lib/registry
+PublishPort=5000:5000
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

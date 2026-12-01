@@ -86,7 +86,7 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 ### 1. 빌드하고 실행하기
 
 ```bash
-git clone http://localhost:3000/wonair/zero_defect.git
+git clone http://10.250.251.107:3000/wonair/zero_defect.git   # 내부망 Gitea (내 PC에서는 SSH 터널, build.md 2절)
 cd zero_defect
 deploy/secrets.sh         # 비밀값을 podman secret 으로 만듦 (처음 한 번, 준비는 build.md 2절)
 deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → Pod 실행
@@ -435,7 +435,8 @@ model/
 └── gpu_training_api.py · run_training.sh   재학습 API · 학습 실행기
 infra/                운영 서버 스택 (로컬 이미지가 일부 코드 · 설정을 가져다 씀)
 ├── mlops/            MLflow · PostgreSQL(스키마 SQL) · 실험 대시보드 · 백업
-└── service/          Nginx · Prometheus · Grafana
+├── service/          Nginx · Prometheus · Grafana
+└── onprem/           온프레미스 VM 구성 (0.8): 저장소 VM(SeaweedFS · zot) · Gitea VM의 Quadlet · 설정
 docs/                 로컬 실행 설계 · README 그림
 ```
 

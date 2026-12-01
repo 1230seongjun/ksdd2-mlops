@@ -1,0 +1,16 @@
+# 코드 저장소. 저장소 · DB(SQLite) · 설정(app.ini)이 모두 볼륨 gitea-data(/data)에 있다
+# 백업: gitea dump → 저장소 VM(307-06) SeaweedFS backups/gitea/
+[Unit]
+Description=Gitea
+
+[Container]
+ContainerName=gitea
+Image=docker.gitea.com/gitea:28.4.0
+Volume=gitea-data:/data
+PublishPort=3000:3000
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
