@@ -1,5 +1,7 @@
 # db 계층: PostgreSQL 16 + 운영과 같은 스키마 SQL
 FROM docker.io/library/postgres:16
+ENV POSTGRES_DB=mlflow \
+    POSTGRES_USER=mlflow
 
 COPY infra/mlops/db/001_inference_schema.sql \
      infra/mlops/db/002_accounts.sql \

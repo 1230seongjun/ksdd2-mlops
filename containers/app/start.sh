@@ -27,8 +27,15 @@ case "$mode" in
         exec uvicorn main:app --host 0.0.0.0 --port 8000
         ;;
     mlflow)
-        # 모델 파일은 MLflow 를 거치지 않고 공유 볼륨에서 직접 읽는다 (거치면 2코어에서 모델당 3~4분)
-        exec mlflow server --default-artifact-root /mlartifacts --no-serve-artifacts --workers 1 "$@"
+	# 로컬 MLflow 서버 기본 실행 설정
+        exec mlflow server \
+            --host 0.0.0.0 \
+            --port 5000 \
+            --backend-store-uri "postgresql+psycopg2://${DB_USER}:${DB_PASSWORD}@ksdd2-db:5432/mlflow" \
+            --default-artifact-root /mlartifacts \
+            --no-serve-artifacts \
+            --allowed-hosts "localhost:5000,127.0.0.1:5000" \
+            --workers 1 "$@"
         ;;
     trainer)
         cpu_env

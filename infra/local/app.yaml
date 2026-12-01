@@ -66,13 +66,7 @@ spec:
     - name: mlflow
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
-      command:
-        - sh
-        - -c
-        - >-
-          exec /app/local/start.sh mlflow --host 0.0.0.0 --port 5000
-          --backend-store-uri "postgresql+psycopg2://$DB_USER:$DB_PASSWORD@ksdd2-db:5432/mlflow"
-          --allowed-hosts "localhost:5000,127.0.0.1:5000"
+      command: [/app/local/start.sh, mlflow]
       env:
         - name: DB_USER
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
