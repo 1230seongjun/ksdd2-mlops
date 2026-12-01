@@ -22,11 +22,6 @@ spec:
       image: localhost/ksdd2/db:v1
       imagePullPolicy: IfNotPresent
       env:
-        - name: POSTGRES_DB
-          value: mlflow
-        - name: POSTGRES_USER
-          valueFrom:
-            configMapKeyRef: {name: ksdd2-demo, key: db-user}
         - name: POSTGRES_PASSWORD
           valueFrom:
             configMapKeyRef: {name: ksdd2-demo, key: db-password}
