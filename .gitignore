@@ -45,3 +45,6 @@ samples/
 
 # deploy/up.sh 단계별 출력
 logs/
+
+# 로컬 비밀값 파일 (deploy/secrets.sh 가 읽는 값. 저장소에는 키 목록 예시 deploy/secrets.env.example 만)
+*.env

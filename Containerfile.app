@@ -2,7 +2,7 @@
 # 빌드: podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
 #
 # 왜 하나의 이미지인가: 학습한 모델을 추론 API 가 그대로 불러오려면 학습과 서빙의 torch · mlflow 버전이 같아야 한다.
-# 서비스마다 이미지를 나누면 빌드가 여러 번 필요하고 버전이 어긋날 수 있어, 한 이미지에 넣고 실행 명령만 다르게 한다(deploy/app.yaml).
+# 서비스마다 이미지를 나누면 빌드가 여러 번 필요하고 버전이 어긋날 수 있어, 한 이미지에 넣고 실행 명령만 다르게 한다(deploy/pod.yaml).
 FROM docker.io/library/python:3.11-slim
 
 # 운영 추론 API(serving/api/Dockerfile)와 같은 CPU 버전의 PyTorch
@@ -15,14 +15,12 @@ COPY model/requirements.txt /tmp/requirements/model.txt
 COPY infra/mlops/mlflow/requirements.txt /tmp/requirements/mlflow.txt
 COPY infra/mlops/experiments-ui/requirements.txt /tmp/requirements/experiments-ui.txt
 # 로컬에서 쓰지 않는 것은 같은 단계에서 지운다 (다른 단계에서 지우면 아래 레이어에 남아 이미지가 줄지 않음)
-#   boto3 · botocore · s3transfer : 운영 Object Storage 전용. 로컬은 학습 폴더(DATASET_ROOT)와 MLflow 로컬 볼륨을 쓴다
-#                                   (학습 코드 storage.py 도 버킷을 쓸 때만 boto3 를 불러온다)
+#   (boto3 는 남긴다: Pod 가 시작할 때 init 컨테이너가 SeaweedFS(S3)에서 데이터셋 · 모델을 받는다. deploy/app/fetch_s3.py)
 #   (psycopg2-binary 는 남긴다: MLflow 를 psycopg(v3)로 붙이면 모델 버전 조회가
 #    'integer = character varying' 오류로 실패해 추론 API 가 모델을 못 불러온다(확인함). 운영과 같은 psycopg2 를 쓴다)
 RUN pip install --no-cache-dir \
       -r /tmp/requirements/api.txt -r /tmp/requirements/model.txt \
       -r /tmp/requirements/mlflow.txt -r /tmp/requirements/experiments-ui.txt \
- && pip uninstall -y boto3 botocore s3transfer \
  && rm -rf /tmp/requirements
 
 # 사전학습 가중치를 미리 받아 둔다 → 재학습할 때 인터넷이 없어도 시작
@@ -30,10 +28,8 @@ RUN pip install --no-cache-dir \
 RUN python -c "from torchvision.models import wide_resnet50_2, Wide_ResNet50_2_Weights as W; wide_resnet50_2(weights=W.IMAGENET1K_V1)" \
  && python -c "import segmentation_models_pytorch as smp; smp.Unet('resnet34', encoder_weights='imagenet', classes=5)"
 
-# 데이터셋과 운영 모델을 GitHub Release 에서 받아 sha256 을 확인한다 (목록: deploy/app/assets.json)
-# 코드보다 먼저 받아서, 코드만 고쳤을 때는 이 단계를 다시 하지 않게 한다
-COPY deploy/app/assets.json deploy/app/fetch_assets.py /tmp/assets/
-RUN python /tmp/assets/fetch_assets.py /tmp/assets/assets.json /opt/ksdd2 && rm -rf /tmp/assets
+# 데이터셋 · 운영 모델은 이미지에 넣지 않는다 (0.6). Pod 시작 때 init 컨테이너 fetch-assets 가
+# SeaweedFS 에서 ksdd2-assets 볼륨(/opt/ksdd2)으로 받는다 (deploy/pod.yaml, 목록: deploy/app/assets.json)
 
 # 서비스 코드: 운영과 같은 파일을 그대로 쓴다
 COPY serving/api/ /app/api/
@@ -72,6 +68,25 @@ RUN cd /app/local/grafana/dashboards/files \
 # 학습 서버(model/gpu_training_api.py)가 학습을 실행할 파이썬 (기본값은 운영 GPU 서버의 경로라 바꿔 준다)
 ENV GPU_TRAINING_PYTHON=/usr/local/bin/python \
     PYTHONIOENCODING=utf-8
+
+# 어디서 돌려도 같은 값은 이미지에 고정한다 (0.6: yaml 에는 환경마다 바뀌는 값만 남긴다. deploy/demo-config.yaml 참고)
+#   PYTHONFAULTHANDLER     PyTorch 네이티브 코드가 CPU 가 모르는 명령어(invalid opcode)로 죽어도 Python 호출 위치를 로그에 남긴다 (성능 영향 없음)
+#   INFERENCE_DB_NAME      검사 이력 DB 이름 (deploy/db/10-inference.sh 가 만드는 이름)
+#   INFERENCE_IMAGE_*      검사 이미지를 볼륨(/data/inference)에 저장 (운영 기본값은 none) — 재학습 데이터
+#   PREPARE_DATASET_CMD    학습 직전에 기본 데이터 + 작업자가 확정한 검사 이미지로 학습 폴더를 만든다 (model/run_training.sh)
+#   DATASET_ROOT           그 학습 폴더 / BASE_DATASET_DIR: 기본 데이터셋 (Pod 시작 때 SeaweedFS 에서 받은 볼륨)
+#   MLFLOW_TRACKING_URI · GPU_TRAINING_URL  mlflow · 학습 서버는 api 와 같은 Pod 라 루프백(127.0.0.1). Pod 를 나누면 ConfigMap 에 같은 이름을 넣어 덮어쓴다
+#   INFERENCE_DB_USER      스키마(003)가 mlflow 역할을 전제로 하므로 바꿀 수 없다 (db 이미지의 POSTGRES_USER 와 같음)
+ENV PYTHONFAULTHANDLER=1 \
+    INFERENCE_DB_NAME=inference \
+    INFERENCE_IMAGE_STORE=local \
+    INFERENCE_IMAGE_DIR=/data/inference \
+    PREPARE_DATASET_CMD="python /app/local/build_dataset.py" \
+    DATASET_ROOT=/work/dataset \
+    BASE_DATASET_DIR=/opt/ksdd2/dataset \
+    MLFLOW_TRACKING_URI=http://127.0.0.1:5000 \
+    GPU_TRAINING_URL=http://127.0.0.1:8100 \
+    INFERENCE_DB_USER=mlflow
 
 WORKDIR /app
 CMD ["/app/local/start-api.sh"]

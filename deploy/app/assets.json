@@ -1,5 +1,10 @@
 {
-  "_설명": "app 이미지를 빌드할 때 GitHub Release 에서 받는 파일 목록. sha256 이 비어 있는 항목은 받지 않고 건너뛴다. 파일은 deploy/app/pack_dataset.py, pack_model.py 로 만들고 출력된 값을 여기에 적는다.",
+  "_설명": "Pod 시작 때 init 컨테이너(fetch_s3.py)가 SeaweedFS 에서 받는 데이터셋 · 모델 목록. s3.dataset_prefix 를 바꾸면 그 버전 데이터셋을 받는다. release_url 은 예전 방식(fetch_assets.py, GitHub Release)용으로 남겨 둔다.",
+  "s3": {
+    "bucket": "zerodefect",
+    "dataset_prefix": "datasets/ksdd2-local/v1/",
+    "dataset_files": 398
+  },
   "release_url": "https://github.com/1230seongjun/ksdd2-mlops/releases/download/assets-v1",
   "dataset": {
     "file": "ksdd2-dataset.tar.gz",
@@ -9,6 +14,7 @@
     {
       "name": "Zero-Defects",
       "file": "zero-defects-prod-v5.tar.gz",
+      "s3_key": "models/detector/prod-v5/zero-defects-prod-v5.tar.gz",
       "sha256": "a66e39e1dab5183ac28335b475e5b5323fab1a6145173e16665ad066e29fdc61",
       "tags": {
         "prod_version": "5",
@@ -19,6 +25,7 @@
     {
       "name": "Zero-Defects-Classifier",
       "file": "zero-defects-classifier-prod-v2.tar.gz",
+      "s3_key": "models/classifier/prod-v2/zero-defects-classifier-prod-v2.tar.gz",
       "sha256": "040b77651bff747c0e12a8f223e1f6a18d86d3a8bdcba43ec772313a0fc3d53b",
       "tags": {
         "prod_version": "2"

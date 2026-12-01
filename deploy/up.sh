@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 불량제로 로컬 실행: 점검 → (빌드) → db → app → web 순서로 Pod 3개를 띄우고, 계층마다 준비될 때까지 확인한다.
+# 불량제로 로컬 실행: 점검 → (빌드) → Pod 하나(ksdd2, db · app · web 컨테이너)를 띄우고, db → app → web 순서로 준비될 때까지 확인한다.
 #   deploy/up.sh --build   점검 → 이미지 3개 빌드 → 실행 (처음 받았을 때, 코드를 바꿨을 때)
 #   deploy/up.sh           점검 → 실행 (이미 빌드한 이미지로. 다시 빌드하는 시간을 아낌)
 #   deploy/up.sh --check   점검만
@@ -12,7 +12,7 @@
 # (여기에 더해 이미지에 지금 git 커밋을 라벨로 붙인다. 아래 "이미지와 코드 맞추기" 참고)
 #
 # 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그)는
-# 팀원 local-3tier 브랜치의 scripts/local.sh 방식을 가져와 이 구성(kube play, Pod 3개)에 맞춘 것이다.
+# 팀원 local-3tier 브랜치의 scripts/local.sh 방식을 가져와 이 구성(kube play, Pod 하나)에 맞춘 것이다.
 # 실제로 하는 일은 아래 podman 명령들이고, 단계별 자세한 출력은 logs/ 에 남는다.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -144,7 +144,7 @@ preflight() {
     local version
     version="$(podman version --format '{{.Client.Version}}' 2>/dev/null || podman --version | awk '{print $NF}')"
     if [ "$(printf '%s\n%s\n' "$MIN_PODMAN" "$version" | sort -V | head -n1)" != "$MIN_PODMAN" ]; then
-        die "Podman $version — $MIN_PODMAN 이상이 필요합니다 (kube play 의 --configmap · 고정 IP 사용)"
+        die "Podman $version — $MIN_PODMAN 이상이 필요합니다 (kube play 의 --configmap 사용)"
     fi
     podman info >/dev/null 2>&1 || die "Podman 이 동작하지 않습니다: $(podman info 2>&1 | tail -n1)"
     ok "Podman $version ($([ "$(id -u)" -eq 0 ] && echo root || echo "rootless, 사용자 $(id -un)"))"
@@ -195,8 +195,15 @@ preflight() {
         ok "CPU: AVX2 없음 → PyTorch 수학 라이브러리를 호환 모드로 실행 (deploy/app/cpu-env.sh, 자동)"
     fi
 
+    # 예전 구성(Pod 3개)이 떠 있으면 포트가 겹친다. 내리는 방법만 알려 주고 멈춘다 (볼륨은 이름이 같아 그대로 이어 쓴다)
+    local old_pod
+    for old_pod in ksdd2-web ksdd2-app ksdd2-db; do
+        podman pod exists "$old_pod" 2>/dev/null \
+            && die "예전 3 Pod 구성($old_pod)이 떠 있습니다. 먼저 내리세요 → podman pod rm -f ksdd2-web ksdd2-app ksdd2-db (데이터 볼륨은 남음)"
+    done
+
     # 포트: 이미 이 구성이 떠 있으면 다시 띄우는 것이므로 건너뛴다
-    if podman pod exists ksdd2-web 2>/dev/null || podman pod exists ksdd2-app 2>/dev/null; then
+    if podman pod exists ksdd2 2>/dev/null; then
         ok "포트: 이미 실행 중인 구성을 다시 띄움"
     elif command -v ss >/dev/null 2>&1; then
         local p used=()
@@ -217,11 +224,11 @@ preflight() {
 }
 
 # ---------- 확인용 명령 ----------
-db_ready()     { podman exec ksdd2-db-postgres sh -c 'pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; }
-inference_db_exists() { podman exec ksdd2-db-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT datname FROM pg_database"' | grep -qx inference; }
-upgrade_inference_db() { podman exec ksdd2-db-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d inference -f /schema/005_detector_threshold.sql'; }
-in_api()       { podman exec ksdd2-app-api python -c "import urllib.request,sys; sys.stdout.write(urllib.request.urlopen('$1', timeout=5).read().decode())"; }
-in_trainer()   { podman exec ksdd2-app-trainer python -c "import urllib.request; urllib.request.urlopen('$1', timeout=5)"; }
+db_ready()     { podman exec ksdd2-postgres sh -c 'pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; }
+inference_db_exists() { podman exec ksdd2-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT datname FROM pg_database"' | grep -qx inference; }
+upgrade_inference_db() { podman exec ksdd2-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d inference -f /schema/005_detector_threshold.sql'; }
+in_api()       { podman exec ksdd2-api python -c "import urllib.request,sys; sys.stdout.write(urllib.request.urlopen('$1', timeout=5).read().decode())"; }
+in_trainer()   { podman exec ksdd2-trainer python -c "import urllib.request; urllib.request.urlopen('$1', timeout=5)"; }
 models_ready() { in_api http://127.0.0.1:8000/health | grep -q '"model_loaded":true,"classifier_loaded":true'; }
 
 # ---------- 실행 ----------
@@ -243,7 +250,7 @@ if [ "$BUILD" -eq 1 ]; then
     for tier in "${TIERS[@]}"; do
         old="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
         hint=""
-        [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch · 데이터셋 · 모델을 받느라 오래 걸립니다"
+        [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch 를 받느라 오래 걸립니다"
         run_long "$tier 이미지$hint" "build-$tier.log" \
             podman build ${LABEL_ARGS[@]+"${LABEL_ARGS[@]}"} -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:v1" "$ROOT"
         new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1")"
@@ -251,30 +258,36 @@ if [ "$BUILD" -eq 1 ]; then
     done
 fi
 
-section "1/3" "DB 계층 (ksdd2-db)"
-# 계층 사이 네트워크 두 개: web ↔ app, app ↔ db (web 은 DB 에 닿지 않는다)
-# 대역을 직접 정하는 이유: Grafana 가 web 계층 nginx 의 고정 주소(192.168.220.10)에서 온 로그인 헤더만 믿기 때문
-podman network exists ksdd2-app-db  || run_step "네트워크 ksdd2-app-db (192.168.210.0/24)"  net-app-db.log  podman network create --subnet 192.168.210.0/24 ksdd2-app-db
-podman network exists ksdd2-web-app || run_step "네트워크 ksdd2-web-app (192.168.220.0/24)" net-web-app.log podman network create --subnet 192.168.220.0/24 ksdd2-web-app
-run_step "Pod 실행" db.log podman kube play --replace --configmap demo-config.yaml --network ksdd2-app-db db.yaml
-wait_until "PostgreSQL 준비 (처음에는 DB 초기화 포함)" 90 ksdd2-db-postgres db_ready
+# 비밀값(podman secret)은 저장소 밖에서 만든다 (deploy/secrets.sh, 키 목록 deploy/secrets.env.example)
+for s in ksdd2-db ksdd2-grafana-reader ksdd2-training ksdd2-admin ksdd2-s3; do
+    podman secret inspect "$s" >/dev/null 2>&1 || die "secret $s 이 없습니다. 먼저 실행: deploy/secrets.sh"
+done
+
+section "1/3" "Pod 실행 (ksdd2: db · app · web 컨테이너)"
+# 데이터셋 · 모델 저장소(SeaweedFS): init 컨테이너(fetch-assets)가 ksdd2-storage 네트워크로 받는다.
+# Pod 는 이 네트워크 하나에만 붙는다 (Pod 안 컨테이너끼리는 127.0.0.1 로 부르므로 계층 사이 네트워크가 필요 없다)
+podman container exists seaweedfs || die "seaweedfs 컨테이너가 없습니다 (데이터셋 · 모델 저장소)"
+# 대역을 직접 정한다: 지정하지 않으면 podman 기본 대역(10.89.x)에서 고르는데, 호스트가 10.0.0.0/8 을 쓰면 겹쳐서 만들지 못한다
+podman network exists ksdd2-storage || run_step "네트워크 ksdd2-storage (192.168.230.0/24)" net-storage.log podman network create --subnet 192.168.230.0/24 ksdd2-storage
+podman network connect ksdd2-storage seaweedfs 2>/dev/null || true   # 이미 붙어 있으면 건너뜀
+run_step "Pod 실행 (처음에는 데이터셋 · 모델 받기 포함)" pod.log podman kube play --replace --configmap demo-config.yaml --network ksdd2-storage pod.yaml
+
+section "2/3" "db 계층 준비"
+wait_until "PostgreSQL 준비 (처음에는 DB 초기화 포함)" 90 ksdd2-postgres db_ready
 # 검사 이력 DB 를 지금 코드에 맞춘다 (팀원 upgrade.sh 방식). 초기화 SQL 은 빈 DB 에서 한 번만 돌기 때문에,
 # 이미 쓰던 DB 에는 나중에 추가된 SQL 이 적용되지 않는다. 여러 번 실행해도 안전한 것만 매번 적용한다.
 if ! inference_db_exists; then
-    run_step "inference DB 만들기 (빠져 있었음)" db-inference.log podman exec ksdd2-db-postgres bash /docker-entrypoint-initdb.d/10-inference.sh
+    run_step "inference DB 만들기 (빠져 있었음)" db-inference.log podman exec ksdd2-postgres bash /docker-entrypoint-initdb.d/10-inference.sh
 fi
 run_step "검사 이력 DB 스키마 맞추기 (005 임계값 컬럼)" db-upgrade.log upgrade_inference_db
 
-section "2/3" "app 계층 (ksdd2-app)"
-run_step "Pod 실행" app.log podman kube play --replace --configmap demo-config.yaml --network ksdd2-app-db --network ksdd2-web-app app.yaml
-wait_until "MLflow" 90 ksdd2-app-mlflow curl -fsS http://127.0.0.1:5000/health
-wait_until "추론 API (처음에는 운영 모델 등록 포함)" 150 ksdd2-app-api in_api http://127.0.0.1:8000/health
-wait_until "학습 서버" 60 ksdd2-app-trainer in_trainer http://127.0.0.1:8100/health
-
-section "3/3" "web 계층 (ksdd2-web)"
-run_step "Pod 실행" web.log podman kube play --replace --network ksdd2-web-app:ip=192.168.220.10 web.yaml
-wait_until "검사 화면 (nginx)" 60 ksdd2-web-nginx curl -fsS -o /dev/null http://127.0.0.1:8080/
-wait_until "nginx → 추론 API" 30 ksdd2-web-nginx curl -fsS -o /dev/null http://127.0.0.1:8080/api/health
+section "3/3" "app · web 계층 준비"
+wait_until "MLflow" 90 ksdd2-mlflow curl -fsS http://127.0.0.1:5000/health
+wait_until "추론 API (처음에는 운영 모델 등록 포함)" 150 ksdd2-api in_api http://127.0.0.1:8000/health
+wait_until "학습 서버" 60 ksdd2-trainer in_trainer http://127.0.0.1:8100/health
+# localhost 로 부른다: nginx 는 127.0.0.1 로 들어온 요청을 localhost 로 옮기라고(302) 답한다 (deploy/web/default.conf.template)
+wait_until "검사 화면 (nginx)" 60 ksdd2-nginx curl -fsS -o /dev/null http://localhost:8080/
+wait_until "nginx → 추론 API" 30 ksdd2-nginx curl -fsS -o /dev/null http://localhost:8080/api/health
 
 section "완료" "$(elapsed "$START")"
 # 모델은 API 가 뜬 뒤 백그라운드에서 불러온다. 로그인은 이미 되므로 여기서는 기다리되 실패로 보지 않는다
@@ -296,11 +309,11 @@ printf '\n'
 podman ps --filter name=ksdd2- --format '  {{.Names}}\t{{.Status}}' | sort
 cat <<'MSG'
 
-  검사 화면     http://localhost:8080          데모 관리자 admin@example.com / localdemo-admin
+  검사 화면     http://localhost:8080          관리자: secrets.sh 에 넣은 ADMIN_EMAIL / ADMIN_PASSWORD
   Grafana       http://localhost:8080/grafana/ (검사 화면에 로그인한 뒤)
   MLflow        http://localhost:5000
   실험 대시보드  http://localhost:8502
 
   가상머신이면 내 PC에서: ssh -L 8080:127.0.0.1:8080 -L 5000:127.0.0.1:5000 -L 8502:127.0.0.1:8502 <계정>@<서버>
-  로그: podman logs ksdd2-app-api · 단계별 출력: logs/ · 종료: deploy/down.sh
+  로그: podman logs ksdd2-api · 단계별 출력: logs/ · 종료: deploy/down.sh
 MSG
