@@ -5,13 +5,13 @@
 # 서비스마다 이미지를 나누면 빌드가 여러 번 필요하고 버전이 어긋날 수 있어, 한 이미지에 넣고 실행 명령만 다르게 한다(deploy/app.yaml).
 FROM docker.io/library/python:3.11-slim
 
-# 라이브러리 저장소: Nexus
-ARG PIP_INDEX_URL=http://nexus.zerodefect.internal:8081/repository/pypi-group/simple
-ARG PIP_TRUSTED_HOST=nexus.zerodefect.internal
+# 라이브러리 저장소: devpi
+ARG PIP_INDEX_URL=http://pypi.zerodefect.internal:3141/zerodefect/internal/+simple/
+ARG PIP_TRUSTED_HOST=pypi.zerodefect.internal
+ARG PIP_DEFAULT_TIMEOUT=120
 
 # PyTorch (CPU)
-RUN --mount=type=secret,id=netrc,target=/root/.netrc \
-    pip install --no-cache-dir torch==2.11.0+cpu torchvision==0.26.0+cpu
+RUN pip install --no-cache-dir torch==2.11.0+cpu torchvision==0.26.0+cpu
 
 # 각 서비스의 의존성 목록을 운영과 같은 파일에서 그대로 설치한다 (목록을 새로 만들지 않아 운영과 어긋나지 않게)
 COPY serving/api/requirements.txt /tmp/requirements/api.txt
@@ -23,8 +23,7 @@ COPY infra/mlops/experiments-ui/requirements.txt /tmp/requirements/experiments-u
 #                                   (학습 코드 storage.py 도 버킷을 쓸 때만 boto3 를 불러온다)
 #   (psycopg2-binary 는 남긴다: MLflow 를 psycopg(v3)로 붙이면 모델 버전 조회가
 #    'integer = character varying' 오류로 실패해 추론 API 가 모델을 못 불러온다(확인함). 운영과 같은 psycopg2 를 쓴다)
-RUN --mount=type=secret,id=netrc,target=/root/.netrc \
-    pip install --no-cache-dir \
+RUN pip install --no-cache-dir \
       -r /tmp/requirements/api.txt -r /tmp/requirements/model.txt \
       -r /tmp/requirements/mlflow.txt -r /tmp/requirements/experiments-ui.txt \
  && pip uninstall -y boto3 botocore s3transfer \

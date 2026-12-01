@@ -7,9 +7,9 @@
 # --build 는 아래 세 명령을 하나씩 차례로 실행하는 것과 같다 (동시에 빌드하면 디스크 · 메모리를 한꺼번에 써서
 # 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
 #   git clone --depth 1 --branch <ref> <repo> deploy/app/.assets
-#   podman build --network host --secret id=netrc,src=$HOME/.netrc -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-#   podman build --network host --secret id=netrc,src=$HOME/.netrc -f Containerfile.app -t localhost/ksdd2/app:v1 .
-#   podman build --network host --secret id=netrc,src=$HOME/.netrc -f Containerfile.web -t localhost/ksdd2/web:v1 .
+#   podman build --network host -f Containerfile.db  -t localhost/ksdd2/db:v1  .
+#   podman build --network host -f Containerfile.app -t localhost/ksdd2/app:v1 .
+#   podman build --network host -f Containerfile.web -t localhost/ksdd2/web:v1 .
 #
 # 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그)는
 # 팀원 local-3tier 브랜치의 scripts/local.sh 방식을 가져와 이 구성(kube play, Pod 3개)에 맞춘 것이다.
@@ -217,8 +217,6 @@ if [ "$BUILD" -eq 1 ]; then
         rm -rf "$ASSETS_DIR"
         die "LFS 파일 본문을 받지 못했습니다 → git-lfs 설치 후 'git lfs install' 하고 다시 실행"
     fi
-    # Nexus 인증 확인
-    [ -f "$HOME/.netrc" ] || die "~/.netrc(Nexus pip-reader)가 없습니다 → platform 저장소 README 참고"
 
     section "빌드" "이미지 3개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
     for tier in "${TIERS[@]}"; do
@@ -226,7 +224,7 @@ if [ "$BUILD" -eq 1 ]; then
         hint=""
         [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch · 데이터셋 · 모델을 받느라 오래 걸립니다"
         run_long "$tier 이미지$hint" "build-$tier.log" \
-            podman build --network host --secret id=netrc,src="$HOME/.netrc" \
+            podman build --network host \
                 -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:v1" "$ROOT"
         new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1")"
         [ -n "$old" ] && [ "$old" != "$new" ] && OLD_IMAGES+=("$old")
