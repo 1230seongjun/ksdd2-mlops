@@ -36,19 +36,19 @@ deploy/up.sh
 ## 3. 3계층 구성
 
 ```
-  브라우저 ── 127.0.0.1:8080 ──▶ [web 계층]  nginx: 검사 화면, /api · /grafana 전달
-                                     │  ksdd2-web-app 네트워크
-                                     ▼
-                               [app 계층]  추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana
-                                     │  ksdd2-app-db 네트워크
-                                     ▼
-                               [db 계층]   PostgreSQL (mlflow DB, inference DB)
+  브라우저 ── 127.0.0.1:8080 ──▶ ┌──────────── Pod ksdd2 ────────────┐
+                                  │ [web] nginx                        │
+                                  │   │ localhost                      │
+                                  │ [app] api · mlflow · trainer ·     │
+                                  │       experiments-ui · prometheus · │
+                                  │       grafana                      │
+                                  │   │ localhost                      │
+                                  │ [db]  PostgreSQL                   │
+                                  └────────────────────────────────────┘
 ```
 
-- 계층마다 Pod 하나로 실행합니다(`podman kube play`). 같은 계층 안의 컨테이너는 localhost로 통신합니다.
-- 네트워크는 web ↔ app, app ↔ db 두 개로 나눕니다. web 계층은 DB에 닿을 수 없습니다. 운영 때 Public/Private 서브넷으로 나눴던 구조를 로컬에서도 같은 원칙으로 보여 주기 위해서입니다.
-- 바깥에 여는 포트는 모두 `127.0.0.1`에만 엽니다: 검사 화면 8080, MLflow 5000, 실험 대시보드 8502.
-- 학습 서버(8100)와 Prometheus(9090)는 app Pod 안에서만 엽니다. 학습 서버는 추론 API만 호출하면 되기 때문입니다.
+- Pod 하나에 계층별 컨테이너를 넣고 localhost 로 통신합니다(`podman kube play deploy/ksdd2.yaml`). 쿠버네티스로 옮길 때 계층별로 나눕니다.
+- 바깥에 여는 포트는 모두 `127.0.0.1`에만 엽니다: 검사 화면 8080, MLflow 5001, 실험 대시보드 8502.
 
 ### 이미지 3개
 

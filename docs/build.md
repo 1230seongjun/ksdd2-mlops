@@ -2,7 +2,7 @@
 
 이 저장소를 받아 **노트북 한 대에서 불량제로를 빌드하고 실행하는 방법**입니다. 명령을 위에서부터 순서대로 따라 하면 됩니다. 받은 뒤에는 `deploy/up.sh --build` 한 번으로 빌드부터 실행까지 합니다.
 
-- 구성: db · app · web 3계층(Podman Pod 3개). 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 이미지에 들어가 실행 직후 바로 검사할 수 있습니다.
+- 구성: db · app · web 3계층(Podman Pod 하나). 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 이미지에 들어가 실행 직후 바로 검사할 수 있습니다.
 - 왜 이렇게 구성했는지는 [로컬 실행 설계](docs/local-run-design.md), 프로젝트 전체 소개는 [README](README.md)에 있습니다.
 
 ---
@@ -140,7 +140,7 @@ ssh -L 8080:127.0.0.1:8080 -L 5000:127.0.0.1:5000 -L 8502:127.0.0.1:8502 <계정
 검사용 이미지(KSDD2, 가로 184 × 세로 597 PNG)는 app 이미지 안에 들어 있어 이렇게 꺼낼 수 있습니다.
 
 ```bash
-mkdir -p samples && podman cp ksdd2-app-trainer:/opt/ksdd2/dataset/. samples/
+mkdir -p samples && podman cp ksdd2-trainer:/opt/ksdd2/dataset/. samples/
 ls samples   # 정상/  갈적색결함/  청색 결함/  표면 결함/  흑색 결함/  coco.json
 ```
 
@@ -151,7 +151,7 @@ ls samples   # 정상/  갈적색결함/  청색 결함/  표면 결함/  흑색
 불량으로 판정했는데 결함 위치(박스)나 유형을 찾지 못한 결과는 재검토 대기로 갑니다. 작업자가 정상 · 불량과 결함 유형 · 박스를 정해 확정합니다. 저장됐는지 확인:
 
 ```bash
-podman exec ksdd2-db-postgres psql -U mlflow -d inference -c "
+podman exec ksdd2-db psql -U mlflow -d inference -c "
 SELECT id, prediction, review_status, reviewed_label, reviewed_defect_type,
        jsonb_array_length(reviewed_boxes) AS boxes, reviewed_at
 FROM inference_requests WHERE review_status <> 'not_required'
@@ -170,7 +170,7 @@ ORDER BY reviewed_at DESC NULLS LAST LIMIT 10;"
 - 끝나면 로컬 MLflow에 v2, v3 … 로 등록됩니다. 새 모델로 검사하려면:
 
 ```bash
-podman restart ksdd2-app-api
+podman restart ksdd2-api
 ```
 
 > **알려진 한계:** 위에서 꺼낸 검사용 이미지는 학습 데이터셋에 들어 있는 이미지입니다. 그래서 이 이미지를 재검토해 재학습하면 "새 데이터"가 아니라 같은 이미지가 한 번 더 들어갑니다. 학습에 쓰지 않은 별도 샘플 세트와 재학습 시 중복 제외를 추가할 예정입니다.
@@ -180,14 +180,14 @@ podman restart ksdd2-app-api
 ## 7. 상태 확인 명령
 
 ```bash
-podman pod ps                                           # Pod 3개 (ksdd2-db · ksdd2-app · ksdd2-web)
+podman pod ps                                           # Pod 하나 (ksdd2)
 podman ps --format "{{.Names}}  {{.Status}}"            # 컨테이너별 상태
-podman logs ksdd2-app-api 2>&1 | grep -E "bootstrap|cpu-env|Model loaded"
-podman logs --tail 50 ksdd2-app-trainer                 # 학습 서버
+podman logs ksdd2-api 2>&1 | grep -E "bootstrap|cpu-env|Model loaded"
+podman logs --tail 50 ksdd2-trainer                 # 학습 서버
 podman stats --no-stream                                # CPU · 메모리
 ```
 
-컨테이너 이름은 `<Pod>-<컨테이너>` 형태입니다: `ksdd2-db-postgres`, `ksdd2-app-api`, `ksdd2-app-mlflow`, `ksdd2-app-trainer`, `ksdd2-app-experiments-ui`, `ksdd2-app-prometheus`, `ksdd2-app-grafana`, `ksdd2-web-nginx`.
+컨테이너 이름은 `ksdd2-<컨테이너>` 형태입니다: `ksdd2-db`, `ksdd2-api`, `ksdd2-mlflow`, `ksdd2-trainer`, `ksdd2-experiments-ui`, `ksdd2-prometheus`, `ksdd2-grafana`, `ksdd2-web`.
 
 ---
 
@@ -198,11 +198,10 @@ deploy/down.sh              # 종료. 검사 이력 · 학습한 모델 · 검�
 deploy/down.sh --volumes    # 볼륨까지 지워 처음 상태로
 ```
 
-완전히 지우려면(이미지 · 네트워크까지):
+완전히 지우려면(이미지까지):
 
 ```bash
 deploy/down.sh --volumes
-podman network rm ksdd2-app-db ksdd2-web-app
 podman rmi localhost/ksdd2/db:v1 localhost/ksdd2/app:v1 localhost/ksdd2/web:v1
 ```
 
@@ -227,9 +226,9 @@ deploy/up.sh --build        # 바뀐 이미지만 실제로 다시 빌드되고(
 | `[0/3] 점검`에서 멈춤 | 화면의 ✗ 줄에 원인과 해결 명령이 나옵니다(이미지 없음 → `deploy/up.sh --build`, 포트 사용 중, 디스크 부족, Podman 4.9 미만). `deploy/up.sh --check`로 점검만 다시 해 볼 수 있습니다 |
 | `[빌드]`에서 `✗ … 이미지 실패` | 그 아래에 나온 빌드 로그 끝부분이 원인입니다. 인터넷 연결(PyTorch · Release 다운로드)과 디스크 여유를 확인하고, 전체 로그는 `logs/build-<이미지>.log` |
 | 실행 중 `✗ … 종료되거나 다시 시작됐습니다` | 그 아래에 나온 컨테이너 로그가 원인입니다. 단계별 전체 출력은 `logs/` |
-| 로그인할 때 "로그인 요청에 실패했습니다" | API가 아직 시작 중입니다(502). 1분쯤 기다렸다 다시 시도합니다. 계속되면 `podman logs ksdd2-app-api` |
+| 로그인할 때 "로그인 요청에 실패했습니다" | API가 아직 시작 중입니다(502). 1분쯤 기다렸다 다시 시도합니다. 계속되면 `podman logs ksdd2-api` |
 | 검사할 때 "선택 모델을 불러오는 중"이 계속됨 | 모델을 불러오는 중입니다. `curl -s http://localhost:8080/api/health`에서 두 값이 `true`가 될 때까지 기다립니다 |
-| 검사 결과 대신 "추론 실패", API가 다시 시작됨 | `sudo dmesg -T \| tail`에 `invalid opcode`가 보이면 오래된 CPU(AVX2 없음) 문제입니다. `podman logs ksdd2-app-api \| grep cpu-env`가 `MKL_CBWR=COMPATIBLE`인지 확인합니다(자동으로 켜짐). 원인은 [설계 문서 8절](docs/local-run-design.md#8-직접-실행해-보며-고친-것) |
+| 검사 결과 대신 "추론 실패", API가 다시 시작됨 | `sudo dmesg -T \| tail`에 `invalid opcode`가 보이면 오래된 CPU(AVX2 없음) 문제입니다. `podman logs ksdd2-api \| grep cpu-env`가 `MKL_CBWR=COMPATIBLE`인지 확인합니다(자동으로 켜짐). 원인은 [설계 문서 8절](docs/local-run-design.md#8-직접-실행해-보며-고친-것) |
 | 결함 분류 재학습이 `code=137`로 끝남 | 메모리 부족입니다(배치 8은 학습 프로세스만 2GB 이상). 메모리 8GB 이상에서 실행하거나, 다른 프로그램을 끄고 다시 시도합니다 |
 | `포트 … 를 다른 프로그램이 쓰고 있습니다` | 8080 · 5000 · 8502 포트를 쓰는 프로그램을 끄고 다시 `deploy/up.sh` |
 | `linger 가 꺼져 있어…` 경고 | 일반 사용자로 실행할 때 SSH를 끊으면 컨테이너가 멈출 수 있습니다. `sudo loginctl enable-linger <사용자>` |

@@ -105,20 +105,22 @@ deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · we
 
 1. **검사:** 이미지 검사 탭에서 KSDD2 이미지를 올립니다. 검사용 이미지는 이미지 안에 들어 있어 이렇게 꺼낼 수 있습니다.
    ```bash
-   mkdir samples && podman cp ksdd2-app-trainer:/opt/ksdd2/dataset/. samples/
+   mkdir samples && podman cp ksdd2-trainer:/opt/ksdd2/dataset/. samples/
    ```
    `samples/정상`, `samples/청색 결함` 등 폴더별로 들어 있습니다(가로 184 × 세로 597 PNG).
 2. **재검토:** 불량으로 판정했는데 결함 위치(박스)나 유형을 찾지 못한 결과는 재검토 대기로 갑니다. 작업자가 정상 · 불량과 결함 유형 · 박스를 확정합니다.
-3. **재학습:** 재학습 탭에서 **이상 탐지** 또는 **결함 분류**를 고르고 "모델 등록"을 체크해 시작합니다. 기본 데이터셋에 **작업자가 재검토에서 확정한 검사 이미지**를 더해 CPU로 학습하고(로그에 `기본 N장 + 작업자 확정 M장`), 로컬 MLflow에 v2부터 등록합니다. `podman restart ksdd2-app-api`를 하면 새 버전을 기본 모델로 불러옵니다.
+3. **재학습:** 재학습 탭에서 **이상 탐지** 또는 **결함 분류**를 고르고 "모델 등록"을 체크해 시작합니다. 기본 데이터셋에 **작업자가 재검토에서 확정한 검사 이미지**를 더해 CPU로 학습하고(로그에 `기본 N장 + 작업자 확정 M장`), 로컬 MLflow에 v2부터 등록합니다. `podman restart ksdd2-api`를 하면 새 버전을 기본 모델로 불러옵니다.
 4. **모니터링:** 모니터링 탭(Grafana)에서 운영 때 쓰던 대시보드로 API 지표와 검사 이력을 봅니다.
 
 ### 3. 구성
 
-| 계층 | Pod | 내용 |
+Pod 하나(`ksdd2`)에 계층별 컨테이너를 넣고, 컨테이너끼리 localhost 로 통신합니다.
+
+| 계층 | 컨테이너 | 내용 |
 |---|---|---|
-| web | `ksdd2-web` | nginx: 검사 화면, `/api` · `/grafana` 전달 (바깥에 열리는 곳은 여기뿐) |
-| app | `ksdd2-app` | 추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana |
-| db | `ksdd2-db` | PostgreSQL (MLflow 메타데이터, 검사 이력) — web 계층과는 네트워크가 분리돼 닿지 않음 |
+| web | `web` | nginx: 검사 화면, `/api` · `/grafana` 전달 |
+| app | `api` · `mlflow` · `trainer` · `experiments-ui` · `prometheus` · `grafana` | 추론 API · MLflow · 학습 서버 · 실험 대시보드 · 모니터링 (이미지 하나, 실행 명령만 다름) |
+| db | `db` | PostgreSQL (MLflow 메타데이터, 검사 이력) |
 
 - **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 app 이미지를 빌드할 때 Gitea `ksdd2-assets`(LFS, 태그 `assets-v2`)에서 받아 넣습니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
 - **CPU 학습:** GPU 없이 돌도록 이상 탐지는 파인튜닝을 끄고 coreset 후보 수를 줄였습니다. 결함 분류는 운영과 같은 설정(최대 60에폭 · 조기 종료 15 · 배치 8)이라 CPU에서는 오래 걸립니다(2코어 기준 에폭당 약 12분).
