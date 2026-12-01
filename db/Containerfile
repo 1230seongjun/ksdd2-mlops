@@ -1,0 +1,7 @@
+# db 계층: PostgreSQL 16 + 불량제로 스키마
+FROM docker.io/library/postgres:16
+
+COPY db/schema/*.sql /schema/
+
+# 빈 데이터 폴더로 처음 뜰 때 한 번 실행
+COPY db/init/10-inference.sh /docker-entrypoint-initdb.d/10-inference.sh

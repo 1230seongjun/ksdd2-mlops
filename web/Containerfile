@@ -1,0 +1,6 @@
+# web 계층: nginx (검사 화면, /api · /grafana 를 app 계층으로 전달)
+FROM docker.io/library/nginx:stable-alpine
+
+COPY web/static/ /usr/share/nginx/html/
+COPY web/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1

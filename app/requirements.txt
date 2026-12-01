@@ -1,0 +1,38 @@
+# app 이미지 라이브러리 (추론 API · 학습 · MLflow 서버 · 실험 대시보드)
+
+# 추론 API
+fastapi
+uvicorn
+python-multipart
+mlflow==3.6.0
+prometheus-client
+pandas
+Pillow
+PyYAML
+cloudpickle==3.1.2
+segmentation-models-pytorch==0.6.0
+psycopg[binary]==3.2.9
+pwdlib[argon2]
+
+# 학습
+mlflow==3.6.0
+segmentation-models-pytorch
+numpy
+pandas
+pillow
+pyyaml
+scipy
+scikit-learn
+matplotlib
+python-dotenv
+
+# MLflow 서버
+mlflow==3.6.0
+psycopg2-binary==2.9.11
+SQLAlchemy==2.0.44
+
+# 실험 대시보드
+streamlit==1.52.2
+altair==5.5.0
+pandas==2.2.3
+mlflow-skinny==3.6.0

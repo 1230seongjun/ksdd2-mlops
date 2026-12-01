@@ -6,10 +6,10 @@
 #
 # --build 는 아래 세 명령을 하나씩 차례로 실행하는 것과 같다 (동시에 빌드하면 디스크 · 메모리를 한꺼번에 써서
 # 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
-#   git clone --depth 1 --branch <ref> <repo> deploy/app/.assets
-#   podman build --network host -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-#   podman build --network host -f Containerfile.app -t localhost/ksdd2/app:v1 .
-#   podman build --network host -f Containerfile.web -t localhost/ksdd2/web:v1 .
+#   git clone --depth 1 --branch <ref> <repo> app/.assets
+#   podman build --network host -f db/Containerfile  -t localhost/ksdd2/db:v1  .
+#   podman build --network host -f app/Containerfile -t localhost/ksdd2/app:v1 .
+#   podman build --network host -f web/Containerfile -t localhost/ksdd2/web:v1 .
 #
 # 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그)는
 # 팀원 local-3tier 브랜치의 scripts/local.sh 방식을 가져와 이 구성(kube play, Pod 3개)에 맞춘 것이다.
@@ -106,7 +106,7 @@ wait_until() {
 preflight() {
     section "0/3" "점검"
 
-    command -v podman >/dev/null 2>&1 || die "podman 이 없습니다. 설치 방법: build.md 1절"
+    command -v podman >/dev/null 2>&1 || die "podman 이 없습니다. 설치 방법: docs/build.md 1절"
     local version
     version="$(podman version --format '{{.Client.Version}}' 2>/dev/null || podman --version | awk '{print $NF}')"
     if [ "$(printf '%s\n%s\n' "$MIN_PODMAN" "$version" | sort -V | head -n1)" != "$MIN_PODMAN" ]; then
@@ -158,7 +158,7 @@ preflight() {
     if grep -qw avx2 /proc/cpuinfo; then
         ok "CPU: AVX2 있음"
     else
-        ok "CPU: AVX2 없음 → PyTorch 수학 라이브러리를 호환 모드로 실행 (deploy/app/cpu-env.sh, 자동)"
+        ok "CPU: AVX2 없음 → PyTorch 수학 라이브러리를 호환 모드로 실행 (app/runtime/cpu-env.sh, 자동)"
     fi
 
     # 포트: 이미 이 구성이 떠 있으면 다시 띄우는 것이므로 건너뛴다
@@ -204,9 +204,9 @@ fi
 OLD_IMAGES=()
 if [ "$BUILD" -eq 1 ]; then
     # 데이터셋 · 모델 받기
-    ASSETS_DIR="$ROOT/deploy/app/.assets"
-    ASSETS_REPO="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["repo"])' "$ROOT/deploy/app/assets.json")"
-    ASSETS_REF="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["ref"])' "$ROOT/deploy/app/assets.json")"
+    ASSETS_DIR="$ROOT/app/.assets"
+    ASSETS_REPO="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["repo"])' "$ROOT/app/runtime/assets.json")"
+    ASSETS_REF="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["ref"])' "$ROOT/app/runtime/assets.json")"
     if [ "$(git -C "$ASSETS_DIR" describe --tags 2>/dev/null || true)" != "$ASSETS_REF" ]; then
         rm -rf "$ASSETS_DIR"
         run_step "데이터셋 · 모델 받기 ($ASSETS_REF)" assets.log \
@@ -225,7 +225,7 @@ if [ "$BUILD" -eq 1 ]; then
         [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch · 데이터셋 · 모델을 받느라 오래 걸립니다"
         run_long "$tier 이미지$hint" "build-$tier.log" \
             podman build --network host \
-                -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:v1" "$ROOT"
+                -f "$ROOT/$tier/Containerfile" -t "localhost/ksdd2/$tier:v1" "$ROOT"
         new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1")"
         [ -n "$old" ] && [ "$old" != "$new" ] && OLD_IMAGES+=("$old")
     done
@@ -278,9 +278,9 @@ cat <<'MSG'
 
   검사 화면     http://localhost:8080          데모 관리자 admin@example.com / localdemo-admin
   Grafana       http://localhost:8080/grafana/ (검사 화면에 로그인한 뒤)
-  MLflow        http://localhost:5000
+  MLflow        http://localhost:5001
   실험 대시보드  http://localhost:8502
 
-  가상머신이면 내 PC에서: ssh -L 8080:127.0.0.1:8080 -L 5000:127.0.0.1:5000 -L 8502:127.0.0.1:8502 <계정>@<서버>
+  가상머신이면 내 PC에서: ssh -L 8080:127.0.0.1:8080 -L 5001:127.0.0.1:5001 -L 8502:127.0.0.1:8502 <계정>@<서버>
   로그: podman logs ksdd2-app-api · 단계별 출력: logs/ · 종료: deploy/down.sh
 MSG

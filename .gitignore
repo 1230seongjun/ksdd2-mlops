@@ -1,5 +1,5 @@
 # 데이터셋 (CC BY-NC-SA, 저장소에 올리지 않음)
-deploy/app/.assets/
+app/.assets/
 data/
 datasets/
 *.zip
@@ -32,16 +32,15 @@ venv/
 .DS_Store
 
 # MLOps secrets
-infra/mlops/.env
 
 # Vim 임시 파일
 *.swp
 *.swo
 
-# GitHub Release 에 올릴 묶음 (deploy/app/pack_dataset.py · pack_model.py 출력, 저장소에는 올리지 않음)
+# ksdd2-assets 에 올릴 묶음 (tools/pack_dataset.py · pack_model.py 출력, 저장소에는 올리지 않음)
 *.tar.gz
 
-# build.md 의 "검사" 단계에서 꺼낸 검사용 이미지 (데이터셋은 git 에 넣지 않음)
+# docs/build.md 의 "검사" 단계에서 꺼낸 검사용 이미지 (데이터셋은 git 에 넣지 않음)
 samples/
 
 # deploy/up.sh 단계별 출력

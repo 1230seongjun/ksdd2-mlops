@@ -78,27 +78,27 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 
 ## 💻 로컬에서 실행하기
 
-운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 3계층으로 다시 구성했습니다. 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 함께 들어가서, 실행하면 바로 검사할 수 있습니다. 자세한 순서 · 확인 명령 · 문제 해결은 [실행 가이드(build.md)](build.md)에, 바꾼 이유와 구성, 실행해 보며 고친 문제는 [로컬 실행 설계](docs/local-run-design.md)에 정리했습니다.
+운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 3계층으로 다시 구성했습니다. 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 함께 들어가서, 실행하면 바로 검사할 수 있습니다. 자세한 순서 · 확인 명령 · 문제 해결은 [실행 가이드(docs/build.md)](docs/build.md)에, 바꾼 이유와 구성, 실행해 보며 고친 문제는 [로컬 실행 설계](docs/local-run-design.md)에 정리했습니다.
 
-**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상 · 디스크 여유 15GB 정도(app 이미지에 PyTorch가 들어갑니다) · 메모리 4GB 이상(결함 분류 재학습은 8GB 권장) · 인터넷(빌드할 때만)
+**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상 · 디스크 여유 15GB 정도(app 이미지에 PyTorch가 들어갑니다) · 메모리 4GB 이상(결함 분류 재학습은 8GB 권장) · 사내 저장소 서버(Gitea · zot · devpi, `zerodefect/platform` 저장소) — 외부 인터넷은 쓰지 않음
 
 ### 1. 빌드하고 실행하기
 
 ```bash
-git clone -b local-run/3tier-jsj https://github.com/1230seongjun/ksdd2-mlops.git
+git clone ssh://git@git.zerodefect.internal:2222/zerodefect/ksdd2-mlops.git
 cd ksdd2-mlops
 deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`Containerfile.db` · `.app` · `.web`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. app 이미지를 빌드할 때 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
-- 이미 빌드했으면 `deploy/up.sh`(빌드 없이 실행), 점검만 하려면 `deploy/up.sh --check`. 빌드를 따로 하는 방법은 [build.md](build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
+- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`db/` · `app/` · `web/`의 `Containerfile`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. 빌드 전에 데이터셋 · 모델 · 사전학습 가중치를 Gitea `ksdd2-assets`(LFS)에서 받고, 라이브러리는 devpi, 베이스 이미지는 zot에서 받습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
+- 이미 빌드했으면 `deploy/up.sh`(빌드 없이 실행), 점검만 하려면 `deploy/up.sh --check`. 빌드를 따로 하는 방법은 [docs/build.md](docs/build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
 
 | 주소 | 내용 |
 |---|---|
 | http://localhost:8080 | 검사 화면 — 데모 관리자 `admin@example.com` / `localdemo-admin` |
 | http://localhost:8080/grafana/ | 모니터링 대시보드 (검사 화면에 로그인한 뒤) |
-| http://localhost:5000 | MLflow (실험 기록 · 모델 Registry) |
+| http://localhost:5001 | MLflow (실험 기록 · 모델 Registry) |
 | http://localhost:8502 | 실험 비교 대시보드 |
 
 ### 2. 해 볼 것
@@ -120,9 +120,9 @@ deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · we
 | app | `ksdd2-app` | 추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana |
 | db | `ksdd2-db` | PostgreSQL (MLflow 메타데이터, 검사 이력) — web 계층과는 네트워크가 분리돼 닿지 않음 |
 
-- **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 app 이미지를 빌드할 때 GitHub Release에서 받아 sha256을 확인합니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
+- **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 app 이미지를 빌드할 때 Gitea `ksdd2-assets`(LFS, 태그 `assets-v2`)에서 받아 넣습니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
 - **CPU 학습:** GPU 없이 돌도록 이상 탐지는 파인튜닝을 끄고 coreset 후보 수를 줄였습니다. 결함 분류는 운영과 같은 설정(최대 60에폭 · 조기 종료 15 · 배치 8)이라 CPU에서는 오래 걸립니다(2코어 기준 에폭당 약 12분).
-- **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`deploy/app/cpu-env.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
+- **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`app/runtime/cpu-env.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
 - **종료:** `deploy/down.sh` (데이터 유지) · `deploy/down.sh --volumes` (처음 상태로)
 - 포트는 모두 `127.0.0.1`에만 열립니다. 가상머신에서 실행했다면 SSH 터널(`ssh -L 8080:127.0.0.1:8080 …`)로 접속합니다.
 - 데모 계정 · 비밀번호는 로컬 전용 값이며 [`deploy/demo-config.yaml`](deploy/demo-config.yaml)에 있습니다.
@@ -373,7 +373,7 @@ flowchart LR
 | **작업자** | 검사, 재검토 라벨링, 내 검사 이력 조회, 작업자 대시보드 조회 |
 | **관리자** | 작업자 기능 + 작업자 계정 초대, 모든 검사 이력 조회, 작업자 · 관리자 대시보드 조회, 재학습 실행 |
 
-서비스 로그인 세션을 Nginx · FastAPI가 검증한 뒤 사용자 식별자를 Grafana 인증 헤더로 전달합니다. Grafana 내부 권한과 UI 역할 분기로 대시보드 접근을 구분합니다. 인증 · 주소 · 검증 범위는 [서비스 문서](infra/service/README.md), 검사 · 저장 계약은 [API 문서](serving/api/README.md), 화면 구조는 [웹 문서](serving/web/README.md)에 정리했습니다.
+서비스 로그인 세션을 Nginx · FastAPI가 검증한 뒤 사용자 식별자를 Grafana 인증 헤더로 전달합니다. Grafana 내부 권한과 UI 역할 분기로 대시보드 접근을 구분합니다. 인증 · 주소 · 검증 범위는 [서비스 문서](infra/service/README.md), 검사 · 저장 계약은 [API 문서](app/api/README.md), 화면 구조는 [웹 문서](web/static/README.md)에 정리했습니다.
 
 > 운영 작업자 패널에는 폐기한 0.88 기준이 남아 있습니다. 패널 담당자와 집계 의미를 맞춘 뒤 정리할 후속 항목이며, 현재 패널 수치를 웹 재검토 대기 건수와 동일하다고 보장하지 않습니다.
 
@@ -385,26 +385,7 @@ flowchart LR
 
 ## 🔄 CI/CD
 
-```mermaid
-flowchart LR
-  pr[PR] --> ci[CI<br/>스모크 테스트] --> review[팀원 1명 승인] --> merge[main 병합]
-  merge --> build[변경된 이미지만 빌드<br/>NCR push]
-  build --> dm[deploy-mlops<br/>mlops 러너]
-  dm --> ds[deploy-service<br/>service 러너]
-```
-
-| 규칙 | 내용 |
-|---|---|
-| 🛡️ **main 보호** | 직접 push 금지 · PR 필수 · CI 통과 · 작성자가 아닌 팀원 1명 승인 |
-| 🏷️ **이미지 태그** | 커밋 SHA 앞 7자리만 사용 (`latest` 미사용) |
-| 🚀 **배포** | 인스턴스별 셀프 호스티드 러너가 `deploy_stack.sh`로 배포. MLOps 스택을 먼저 배포 |
-| ↩️ **롤백** | 헬스체크 실패 시 직전 태그(`.env.prev`)로 자동 복원 |
-| 🧹 **정리** | 서버는 현재 · 직전 태그만 남김, NCR은 30일 기준 정리 정책 |
-| 🖐️ **수동 실행** | `all` · `api` · `mlflow` · `experiments-ui` · `deploy-only` |
-
-> 셀프 호스티드 러너는 PR에서 실행하지 않습니다 (main push와 수동 실행만).
-
-> 위 배포 흐름은 운영 당시 구성입니다. NHN 시크릿과 서버별 러너가 있어야 동작해서, 워크플로와 배포 스크립트는 [docs/operations/github-actions](docs/operations/github-actions/)로 옮겨 기록으로 보존했습니다. 이 브랜치에서는 push마다 스모크 테스트(`ci.yaml`)와, 받은 사람과 같은 방법으로 이미지 3개를 빌드해 실행까지 확인하는 `local-build.yaml`이 돕니다([설명](.github/workflows/README.md)).
+운영 당시에는 GitHub Actions + NHN 셀프 호스티드 러너로 빌드 · 배포했습니다. 온프렘 전환(0.6)에서 GitHub Actions는 제거했고, 이후 Gitea webhook → Tekton → zot → Argo CD로 구성할 예정입니다(릴리즈 1.0).
 
 <br>
 
@@ -413,26 +394,24 @@ flowchart LR
 ## 📁 저장소 구조
 
 ```
-Containerfile.db · .app · .web   로컬 실행 이미지 3개 (db · app · web 계층)
-deploy/               로컬 실행: Pod 매니페스트(kube play) · 실행/종료 스크립트 · 계층별 설정
-serving/
-├── api/              추론 API (FastAPI)
-├── web/              검사 화면
-└── tests/            스모크 테스트
-model/
-├── 이상치 모델/       이상 탐지 학습 (PatchCore)
-├── 분류 모델/         결함 유형 분류 학습 (U-Net)
-├── 주간 자동 학습/    운영 정기 재학습 (cron)
-└── gpu_training_api.py · run_training.sh   재학습 API · 학습 실행기
-infra/                운영 서버 스택 (로컬 이미지가 일부 코드 · 설정을 가져다 씀)
-├── mlops/            MLflow · PostgreSQL(스키마 SQL) · 실험 대시보드 · 백업
-└── service/          Nginx · Prometheus · Grafana · 카카오 알림 중계
-docs/                 로컬 실행 설계 · README 그림 · 운영 당시 CI/CD 기록(operations/)
-.github/workflows/    CI (스모크 테스트 · 로컬 실행 빌드 검증)
+web/            web 계층 이미지 — Containerfile, nginx 설정, 검사 화면(static)
+app/            app 계층 이미지 — Containerfile, requirements.txt
+├── api/          추론 API (FastAPI)
+├── training/     학습 코드 (anomaly: PatchCore · classifier: U-Net) · 재학습 API
+├── experiments-ui/  실험 비교 대시보드
+├── runtime/      실행 스크립트 (start-api, bootstrap, build_dataset, assets.json)
+├── monitoring/   Prometheus · Grafana 설정과 대시보드
+└── tests/        스모크 테스트
+db/             db 계층 이미지 — Containerfile, schema/*.sql, init/
+deploy/         실행 정의 — Pod 매니페스트(kube play), up.sh · down.sh, 데모 설정
+tools/          개발자 도구 — 데이터셋 · 모델 묶기(pack_dataset, pack_model)
+docs/           실행 가이드 · 로컬 실행 설계 · 그림
 ```
 
-- 폴더마다 무엇을 하는 곳인지, 로컬 실행에서 쓰는지를 README.md로 적어 두었습니다.
-- `Containerfile.*`이 최상위에 있는 이유: 이미지 3개가 `serving/` · `model/` · `infra/` · `deploy/`의 파일을 함께 가져가므로 빌드 기준 폴더(context)가 저장소 최상위여야 하고, 최상위에 두면 빌드 명령이 `podman build -f Containerfile.app .`처럼 짧아집니다(`deploy/up.sh --build`가 이 명령을 실행).
+**폴더 규칙**
+- 최상위 폴더 하나 = 이미지 하나 (`web/`, `app/`, `db/`). 새 서비스(예: LLM)는 새 최상위 폴더로 추가합니다.
+- 폴더 · 파일 이름은 영어 소문자와 하이픈(공백 · 한글 없음).
+- 빌드 기준 폴더(context)는 저장소 최상위: `podman build -f app/Containerfile .`
 
 <br>
 
@@ -486,7 +465,7 @@ python summary.py
 - [x] 검사 결과 DB 기반 성능 저하 감지 → Slack · 카카오톡 알림 (13개 규칙)
 - [x] 작업자 · 관리자 접근 구분, 재검토 최종 판정 · 유형 · 박스 DB 저장
 - [x] 검사 이미지 저장 · 작업자가 확정한 이미지로 재학습 (로컬 실행. 운영은 저장 비용 때문에 저장하지 않음)
-- [x] 노트북 한 대에서 실행하는 3계층 로컬 구성 (데이터셋 · 모델은 GitHub Release)
+- [x] 노트북 한 대에서 실행하는 3계층 로컬 구성 (데이터셋 · 모델은 사내 Gitea LFS)
 - [ ] 폐기한 0.88 기준의 Grafana 패널 · 변수 · iframe URL · 관련 알림 정리
 - [ ] 재검사 후 이전 재검토 대기 기록 처리 검증
 - [x] GPU 서버 재학습 (cron 주 1회 · 관리자 버튼) → MLflow 등록 → 자동 배포
