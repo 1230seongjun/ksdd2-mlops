@@ -6,13 +6,13 @@
 
 NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.25
 
-**이 브랜치(`local-run/3tier-jsj`)는 운영이 끝난 뒤 누구나 노트북 한 대에서 실행해 볼 수 있게 다시 구성한 버전입니다.**<br>
+**이 브랜치(`3tier/main`)는 운영이 끝난 뒤 누구나 노트북 한 대에서 실행해 볼 수 있게 다시 구성한 버전입니다.**<br>
 운영 당시 상태는 [`main`](https://github.com/1230seongjun/ksdd2-mlops/tree/main) · 태그 [`v1.0-operated`](https://github.com/1230seongjun/ksdd2-mlops/tree/v1.0-operated)에 있습니다.
 
 <br>
 
-[![CI](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/ci.yaml/badge.svg?branch=local-run/3tier-jsj)](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/ci.yaml?query=branch%3Alocal-run%2F3tier-jsj)
-[![Local build](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/local-build.yaml/badge.svg?branch=local-run/3tier-jsj)](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/local-build.yaml?query=branch%3Alocal-run%2F3tier-jsj)
+[![CI](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/ci.yaml/badge.svg?branch=3tier/main)](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/ci.yaml?query=branch%3Alocal-run%2F3tier-jsj)
+[![Local build](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/local-build.yaml/badge.svg?branch=3tier/main)](https://github.com/1230seongjun/ksdd2-mlops/actions/workflows/local-build.yaml?query=branch%3Alocal-run%2F3tier-jsj)
 ![Dataset License](https://img.shields.io/badge/Dataset-CC_BY--NC--SA_4.0-lightgrey?style=flat-square)
 
 
@@ -85,13 +85,13 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 ### 1. 빌드하고 실행하기
 
 ```bash
-git clone -b local-run/3tier-jsj https://github.com/1230seongjun/ksdd2-mlops.git
+git clone -b 3tier/main https://github.com/1230seongjun/ksdd2-mlops.git
 cd ksdd2-mlops
 infra/local/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`infra/local/db/Containerfile` · `.app` · `.web`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. app 이미지를 빌드할 때 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
+- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`containers/db/Containerfile` · `.app` · `.web`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. app 이미지를 빌드할 때 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
 - 이미 빌드했으면 `infra/local/up.sh`(빌드 없이 실행), 점검만 하려면 `infra/local/up.sh --check`. 빌드를 따로 하는 방법은 [build.md](build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
 
 | 주소 | 내용 |
@@ -122,7 +122,7 @@ infra/local/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app 
 
 - **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 app 이미지를 빌드할 때 GitHub Release에서 받아 sha256을 확인합니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
 - **CPU 학습:** GPU 없이 돌도록 이상 탐지는 파인튜닝을 끄고 coreset 후보 수를 줄였습니다. 결함 분류는 운영과 같은 설정(최대 60에폭 · 조기 종료 15 · 배치 8)이라 CPU에서는 오래 걸립니다(2코어 기준 에폭당 약 12분).
-- **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`infra/local/app/start.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
+- **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`containers/app/start.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
 - **종료:** `infra/local/down.sh` (데이터 유지) · `infra/local/down.sh --volumes` (처음 상태로)
 - 포트는 모두 `127.0.0.1`에만 열립니다. 가상머신에서 실행했다면 SSH 터널(`ssh -L 8080:127.0.0.1:8080 …`)로 접속합니다.
 - 데모 관리자는 `admin@example.com`이고, 비밀번호 등 로컬 전용 데모 값은 [`infra/local/demo-config.yaml`](infra/local/demo-config.yaml)에 있습니다.
@@ -422,18 +422,22 @@ model/
 ├── 분류 모델/         결함 유형 분류 학습 (U-Net)
 ├── 주간 자동 학습/    운영 정기 재학습 (cron)
 └── gpu_training_api.py · run_training.sh   재학습 API · 학습 실행기
+containers/           로컬 3계층 이미지 정의 (db · app · web) — 여러 폴더를 묶는 이미지
+├── db/               PostgreSQL + 스키마 SQL · 초기화 스크립트
+├── app/              추론 API · MLflow · 학습 서버 · 실험 대시보드 (시작 스크립트 · 모니터링 설정 · Release 자산 받기 · 묶기)
+└── web/              nginx + 검사 화면
 infra/                환경별 실행 구성
-├── mlops/            운영 mlops 스택: MLflow · PostgreSQL(스키마 SQL) · 실험 대시보드 · 백업
-├── service/          운영 서비스 스택: Nginx · Prometheus · Grafana · 카카오 알림 중계
-└── local/            로컬 3계층: 실행 · 종료 스크립트, 계층별(db · app · web) 이미지 · Pod 매니페스트 · 설정,
-                      Release 자산(데이터셋 · 모델) 받기 · 만들기
+├── mlops/            운영: MLflow · PostgreSQL(스키마 SQL) · 실험 대시보드 · 백업
+├── service/          운영: Nginx · Prometheus · Grafana · 카카오 알림 중계
+└── local/            로컬 3계층 실행: up.sh · down.sh · Pod 매니페스트(db · app · web.yaml) · 데모 값
 docs/                 로컬 실행 설계 · README 그림
 .github/              CI (스모크 테스트 · 로컬 실행 빌드 검증) · 운영 배포(NCR · 서버별 러너, deploy_stack.sh)
 ```
 
 - 폴더마다 무엇을 하는 곳인지, 로컬 실행에서 쓰는지를 README.md로 적어 두었습니다.
-- 로컬 3계층은 운영 스택(`infra/mlops` · `infra/service`) 옆에 같은 시스템을 띄우는 또 하나의 환경으로 둡니다. 계층마다 이미지(`Containerfile`) · Pod 매니페스트 · 설정이 그 계층 폴더에 함께 있습니다.
-- 이미지는 `serving/` · `model/` · `infra/`의 파일을 함께 가져가므로 빌드 기준 폴더(context)는 저장소 최상위입니다: `podman build -f infra/local/app/Containerfile .` (`infra/local/up.sh --build`가 이 명령을 실행).
+- 이미지 정의는 담는 범위로 위치를 정했습니다. 서비스 하나만 담는 운영 이미지는 그 서비스 폴더에(`serving/api/Dockerfile`, `infra/mlops/mlflow/Dockerfile` 등), 여러 폴더를 묶는 로컬 3계층 이미지는 `containers/`에 둡니다. 이미지 안에 들어가는 파일은 그 Containerfile 옆에 있습니다.
+- `infra/local/`에는 로컬에서 실행할 때만 쓰는 파일(실행 · 종료 스크립트, Pod 매니페스트, 데모 값)만 둡니다.
+- 로컬 이미지는 `serving/` · `model/` · `infra/`의 파일을 함께 가져가므로 빌드 기준 폴더(context)는 저장소 최상위입니다: `podman build -f containers/app/Containerfile .` (`infra/local/up.sh --build`가 이 명령을 실행).
 
 <br>
 

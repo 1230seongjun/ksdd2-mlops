@@ -1,4 +1,4 @@
-"""추론 API 를 띄우기 전에 한 번 실행하는 준비 단계 (infra/local/app/start.sh api 가 호출).
+"""추론 API 를 띄우기 전에 한 번 실행하는 준비 단계 (containers/app/start.sh api 가 호출).
 
 1. DB 와 MLflow 가 응답할 때까지 기다린다 (계층마다 Pod 가 따로 떠서 순서가 보장되지 않기 때문).
 2. 이미지에 들어 있는 운영 모델(GitHub Release)을 로컬 MLflow 에 v1 로 등록한다.

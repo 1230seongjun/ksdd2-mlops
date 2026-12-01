@@ -1,6 +1,6 @@
 # Grafana 데이터 소스 자동 등록.
 # 운영에서는 Grafana 화면에서 직접 등록했는데, 로컬에서는 받은 사람이 설정 없이 대시보드를 볼 수 있게 파일로 등록한다.
-# uid 는 대시보드 JSON 이 가리키는 값(prometheus, inference)과 같아야 한다 (infra/local/app/Containerfile 에서 맞춤).
+# uid 는 대시보드 JSON 이 가리키는 값(prometheus, inference)과 같아야 한다 (containers/app/Containerfile 에서 맞춤).
 apiVersion: 1
 
 datasources:

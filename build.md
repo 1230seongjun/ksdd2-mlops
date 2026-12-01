@@ -42,11 +42,11 @@ podman machine start
 ## 2. 받기
 
 ```bash
-git clone -b local-run/3tier-jsj https://github.com/1230seongjun/ksdd2-mlops.git
+git clone -b 3tier/main https://github.com/1230seongjun/ksdd2-mlops.git
 cd ksdd2-mlops
 ```
 
-> `-b local-run/3tier-jsj`를 꼭 붙여 주세요. 기본 브랜치(`main`)는 운영 당시 상태라 로컬 실행 파일이 없습니다.
+> `-b 3tier/main`를 꼭 붙여 주세요. 기본 브랜치(`main`)는 운영 당시 상태라 로컬 실행 파일이 없습니다.
 
 ---
 
@@ -87,9 +87,9 @@ infra/local/up.sh --build
 
 ```bash
 REV=$(git rev-parse HEAD)
-podman build --label org.opencontainers.image.revision=$REV -f infra/local/db/Containerfile  -t localhost/ksdd2/db:v1  .
-podman build --label org.opencontainers.image.revision=$REV -f infra/local/app/Containerfile -t localhost/ksdd2/app:v1 .
-podman build --label org.opencontainers.image.revision=$REV -f infra/local/web/Containerfile -t localhost/ksdd2/web:v1 .
+podman build --label org.opencontainers.image.revision=$REV -f containers/db/Containerfile  -t localhost/ksdd2/db:v1  .
+podman build --label org.opencontainers.image.revision=$REV -f containers/app/Containerfile -t localhost/ksdd2/app:v1 .
+podman build --label org.opencontainers.image.revision=$REV -f containers/web/Containerfile -t localhost/ksdd2/web:v1 .
 infra/local/up.sh
 ```
 
@@ -99,7 +99,7 @@ infra/local/up.sh
 
 ## 4. 다시 실행하기 · 준비 확인
 
-이미 빌드한 이미지로 다시 띄울 때(종료 후 다시 켤 때, `infra/local/` 아래 Pod 매니페스트(`*.yaml`)만 바뀌었을 때)는 빌드 없이 실행합니다.
+이미 빌드한 이미지로 다시 띄울 때(종료 후 다시 켤 때, `infra/local/`의 Pod 매니페스트(`*.yaml`)만 바뀌었을 때)는 빌드 없이 실행합니다.
 
 ```bash
 infra/local/up.sh            # 점검 → 실행 (빌드 안 함)
@@ -216,7 +216,7 @@ git pull
 infra/local/up.sh --build        # 바뀐 이미지만 실제로 다시 빌드되고(나머지는 캐시), Pod를 다시 띄움 (데이터는 유지)
 ```
 
-- Pod 매니페스트(`infra/local/*/*.yaml`)만 바뀌었으면 빌드 없이 `infra/local/up.sh`만 실행하면 됩니다.
+- Pod 매니페스트(`infra/local/*.yaml`)만 바뀌었으면 빌드 없이 `infra/local/up.sh`만 실행하면 됩니다.
 - DB 스키마: `up.sh`가 실행할 때마다 검사 이력 DB를 지금 코드에 맞춥니다(005 임계값 컬럼). 그 밖에 초기화 SQL이 바뀌면 `infra/local/down.sh --volumes`로 DB를 새로 만들어야 반영됩니다.
 
 ---

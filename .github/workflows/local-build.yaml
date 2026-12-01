@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 3tier-jsj, 3tier-dev]   # 로컬 실행 브랜치는 main 에 병합하지 않고 따로 공개
+    branches: [main, 3tier/main, 3tier/dev]   # 로컬 실행 브랜치는 main 에 병합하지 않고 따로 공개
   workflow_dispatch:
 
 concurrency:

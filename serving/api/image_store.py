@@ -1,7 +1,7 @@
 """검사한 원본 이미지를 파일로 저장한다 (재검토 결과와 함께 재학습 데이터로 쓰기 위해).
 
 운영(NHN Cloud)에서는 검사할 때마다 이미지가 Object Storage 에 쌓여 비용이 계속 늘어나서 저장하지 않았다.
-로컬 실행에서만 켜서, 작업자가 확정한 이미지를 재학습에 쓴다 (infra/local/app/build_dataset.py).
+로컬 실행에서만 켜서, 작업자가 확정한 이미지를 재학습에 쓴다 (containers/app/build_dataset.py).
 
   <INFERENCE_IMAGE_DIR>/requests/<요청 ID>.png|.jpg   (받은 바이트 그대로)
 

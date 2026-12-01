@@ -1,0 +1,48 @@
+# podman build 의 빌드 기준 폴더(context)에서 뺄 파일
+#
+# 왜 필요한가: containers/*/Containerfile 은 운영 코드를 그대로 쓰려고 저장소 최상위를 context 로 쓰고,
+# COPY model/ · COPY serving/api/ 처럼 폴더째 넣는다. 작업 폴더에 git 에 없는 파일(받아 둔 데이터셋,
+# 학습 산출물, .env 비밀값, 로그)이 있으면 그대로 이미지에 들어가므로, .gitignore 와 같은 기준으로 뺀다.
+# 이미지에 필요한 데이터셋 · 운영 모델은 빌드 중에 Release 에서 받는다(containers/app/assets/).
+# 여기 넣은 것은 모두 COPY 대상이 아니므로 빼도 빌드 결과는 같다.
+
+# 버전 관리 · 편집기 · OS
+.git
+.github
+.vscode
+.idea
+**/.DS_Store
+**/*.swp
+**/*.swo
+
+# 데이터셋 (CC BY-NC-SA, 이미지에도 Release 로만 넣음)
+**/data
+**/datasets
+**/*.zip
+**/*.tar.gz
+samples
+
+# 비밀정보
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+
+# 모델 · 실험 산출물
+**/mlruns
+**/mlartifacts
+**/*.pt
+**/*.pth
+**/*.onnx
+
+# Python
+**/__pycache__
+**/*.pyc
+**/.venv
+**/venv
+**/.pytest_cache
+**/.ipynb_checkpoints
+
+# infra/local/up.sh 단계별 출력
+logs
