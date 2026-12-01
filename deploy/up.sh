@@ -249,7 +249,7 @@ run_step "검사 이력 DB 스키마 맞추기 (005 임계값 컬럼)" db-upgrad
 
 section "2/3" "app 계층 (ksdd2-app)"
 run_step "Pod 실행" app.log podman kube play --replace --configmap demo-config.yaml --network ksdd2-app-db --network ksdd2-web-app app.yaml
-wait_until "MLflow" 90 ksdd2-app-mlflow curl -fsS http://127.0.0.1:5000/health
+wait_until "MLflow" 90 ksdd2-app-mlflow curl -fsS http://127.0.0.1:5001/health
 wait_until "추론 API (처음에는 운영 모델 등록 포함)" 150 ksdd2-app-api in_api http://127.0.0.1:8000/health
 wait_until "학습 서버" 60 ksdd2-app-trainer in_trainer http://127.0.0.1:8100/health
 
