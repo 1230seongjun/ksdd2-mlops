@@ -8,13 +8,14 @@
 운영 당시 저장소는 NHN Cloud 서버 두 대, NHN Container Registry(NCR), 자가 호스팅 GitHub 러너, 사설 IP,
 private Object Storage를 전제로 짜여 있었습니다. 그래서 외부 사용자가 저장소를 받아도 실행할 수 없었습니다.
 
-**목표:** 저장소를 받은 사람이 이미지 3개(db · app · web)를 빌드하고 실행 명령 한 줄로
+**목표:** 저장소를 받은 사람이 이미지 4개(db · app · web · monitoring)를 빌드하고 실행 명령 한 줄로
 운영 때와 같은 기능(로그인, 검사, 재검토, 검사 이력, 재학습, 모델 관리, 모니터링)을 직접 써 볼 수 있게 합니다.
 
 ```bash
 podman build -f containers/db/Containerfile  -t localhost/ksdd2/db:v1  .
 podman build -f containers/app/Containerfile -t localhost/ksdd2/app:v1 .
 podman build -f containers/web/Containerfile -t localhost/ksdd2/web:v1 .
+podman build -f containers/monitoring/Containerfile -t localhost/ksdd2/monitoring:v1 .
 infra/local/up.sh
 ```
 
@@ -50,16 +51,17 @@ infra/local/up.sh
 - 바깥에 여는 포트는 모두 `127.0.0.1`에만 엽니다: 검사 화면 8080, MLflow 5000, 실험 대시보드 8502.
 - 학습 서버(8100)와 Prometheus(9090)는 app Pod 안에서만 엽니다. 학습 서버는 추론 API만 호출하면 되기 때문입니다.
 
-### 이미지 3개
+### 이미지 4개
 
 | 이미지 | 내용 | 이유 |
 |---|---|---|
 | `db` | PostgreSQL 16 + 스키마 SQL + 초기화 스크립트 | 처음 실행할 때 DB와 계정을 자동으로 만들기 위해 |
 | `app` | Python 3.11 + CPU PyTorch + 추론 API · 학습 · MLflow · 실험 대시보드 코드, 데이터셋, 모델 파일, 모니터링 설정 | 학습과 서빙이 같은 torch · mlflow 버전을 써야 학습한 모델을 그대로 불러올 수 있음. 서비스마다 이미지를 나누면 빌드가 6번이 되고 버전이 어긋날 수 있음 |
 | `web` | nginx + 검사 화면 정적 파일 + nginx 설정 | 운영과 같은 경로(`/api`, `/grafana`)로 전달 |
+| `monitoring` | Grafana 공식 이미지 + Prometheus 실행 파일 + `GF_*` 설정 | 두 컨테이너가 이미지 하나를 함께 쓰고 실행 모드(`start.sh grafana` · `prometheus`)로 나눔. 실행 인자 · 설정을 매니페스트 밖으로 빼기 위해 |
 
-Prometheus와 Grafana는 공식 이미지를 버전을 고정해 씁니다(`docker.io/prom/prometheus:v3.15.1`, `docker.io/grafana/grafana:13.3.0`, 운영 당시 실행 버전).
-설정 파일은 app 이미지에 넣어 두고, Pod 시작 시 init 컨테이너가 공유 볼륨으로 복사합니다. 빌드 횟수를 3번으로 유지하면서 설정을 저장소에서 관리하기 위해서입니다.
+Prometheus와 Grafana는 운영 당시 버전(`v3.15.1`, `13.3.0`)을 고정해 monitoring 이미지 하나로 만들고, 컨테이너는 따로 띄웁니다.
+수집 설정과 대시보드는 app 이미지에 넣어 두고, Pod 시작 시 init 컨테이너가 공유 볼륨으로 복사합니다.
 
 ## 4. 데이터셋과 모델 (GitHub Release)
 
@@ -113,7 +115,7 @@ Prometheus와 Grafana는 공식 이미지를 버전을 고정해 씁니다(`dock
 
 - `infra/`의 compose 파일과 모니터링 · 알림 코드는 운영 당시 구성 그대로 둡니다. 로컬 실행에서도 DB 스키마(`infra/mlops/db/*.sql`), Grafana 대시보드, 실험 대시보드 코드는 같은 파일을 그대로 씁니다.
 - 운영 배포 워크플로(`deploy`, `ncr-check`, `runner-check`, `train`)와 `deploy_stack.sh`는 원래 자리(`.github/`)에 그대로 둡니다. 처음에는 기록 폴더로 옮겼지만, 로컬용과 NHN용을 따로 두지 않고 **한 코드로 어느 환경에서든 같게 동작하도록** 운용하기로 해서 되돌렸습니다. 공통 코드의 로컬 전용 동작은 환경변수로만 켜지고(검사 이미지 저장, 학습 폴더, 학습 데이터 준비), 운영 학습 방식이 달라지는 것은 설정으로 나눴습니다(결함 분류 `BOX_COLOR_SOURCE`: 운영 `mask`, 로컬 이미지 `category`). 운영 당시 상태 그대로의 저장소는 태그 `v1.0-operated`에서 볼 수 있습니다.
-- main CI는 기존 테스트(`ci.yaml`)에 더해, 받은 사람과 같은 방법으로 이미지 3개를 빌드하고 실행해 확인하는 워크플로를 둡니다. README의 실행 방법이 실제로 동작하는지 PR마다 확인하기 위해서입니다.
+- main CI는 기존 테스트(`ci.yaml`)에 더해, 받은 사람과 같은 방법으로 이미지 4개를 빌드하고 실행해 확인하는 워크플로를 둡니다. README의 실행 방법이 실제로 동작하는지 PR마다 확인하기 위해서입니다.
 
 ## 8. 직접 실행해 보며 고친 것
 

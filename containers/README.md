@@ -1,6 +1,6 @@
 # containers — 로컬 3계층 이미지 정의
 
-로컬 3계층(db · app · web)에서 쓰는 이미지 5개의 `Containerfile`과, 각 이미지 안에 들어가는 파일이 폴더별로 있습니다. 실행(Pod 매니페스트, 스크립트)은 [`infra/local/`](../infra/local/)에 있습니다.
+로컬 3계층(db · app · web)에서 쓰는 이미지 4개의 `Containerfile`과, 각 이미지 안에 들어가는 파일이 폴더별로 있습니다. 실행(Pod 매니페스트, 스크립트)은 [`infra/local/`](../infra/local/)에 있습니다.
 
 이미지는 저장소 여러 곳의 운영 코드를 그대로 가져가므로 빌드 기준 폴더(context)는 저장소 최상위입니다.
 
@@ -9,8 +9,7 @@
 podman build -f containers/db/Containerfile         -t localhost/ksdd2/db:v1         .
 podman build -f containers/app/Containerfile        -t localhost/ksdd2/app:v1        .
 podman build -f containers/web/Containerfile        -t localhost/ksdd2/web:v1        .
-podman build -f containers/prometheus/Containerfile -t localhost/ksdd2/prometheus:v1 .
-podman build -f containers/grafana/Containerfile    -t localhost/ksdd2/grafana:v1    .
+podman build -f containers/monitoring/Containerfile -t localhost/ksdd2/monitoring:v1 .
 ```
 
 빌드 기준 폴더에서 빼는 파일(데이터셋, 모델 파일, 비밀값, 로그 등)은 저장소 최상위의 [`.containerignore`](../.containerignore)에 있습니다.
@@ -73,18 +72,15 @@ Prometheus · Grafana 설정 파일은 app 이미지에 들어 있고, Pod가 �
 - 전달 대상: compose 서비스 이름 대신 app 계층 Pod 이름 `ksdd2-app`.
 - DNS: Docker 고정 주소 대신 컨테이너의 DNS 주소를 씁니다. app Pod를 다시 띄워 주소가 바뀌어도 따라갑니다.
 
-## prometheus/ — Prometheus
+## monitoring/ — Prometheus · Grafana
 
 | 파일 | 내용 |
 |---|---|
-| `Containerfile` | 공식 이미지 `prom/prometheus:v3.15.1`(운영 당시 버전) + 실행 인자(설정 파일 위치, 저장 위치, `127.0.0.1:9090`에만 열기) |
+| `Containerfile` | 공식 Grafana 이미지(`grafana/grafana:13.3.0`, 운영 당시 버전)에 공식 Prometheus 이미지(`prom/prometheus:v3.15.1`)의 실행 파일을 복사해 넣은 이미지. 운영과 같은 `GF_*` 설정(하위 경로 `/grafana/`, nginx 인증 프록시, 익명 접근 끔) |
+| `start.sh` | 실행 모드 선택. `start.sh grafana`(기본) · `start.sh prometheus`(설정 파일 위치, 저장 위치, `127.0.0.1:9090`에만 열기) |
 
-## grafana/ — Grafana
-
-| 파일 | 내용 |
-|---|---|
-| `Containerfile` | 공식 이미지 `grafana/grafana:13.3.0`(운영 당시 버전) + 운영과 같은 `GF_*` 설정(하위 경로 `/grafana/`, nginx 인증 프록시, 익명 접근 끔) |
+이미지는 하나지만 컨테이너는 prometheus · grafana 두 개로 따로 띄웁니다(`infra/local/app.yaml`의 `args`로 모드 선택, 실행 사용자는 각각 65534 · 472).
 
 `GF_AUTH_PROXY_WHITELIST=192.168.220.10`은 `up.sh`가 nginx에 주는 고정 주소와 같아야 합니다. 다른 구성(예: Pod 하나)으로 띄우면 `-e GF_AUTH_PROXY_WHITELIST=<nginx 주소>`로 덮어씁니다.
 
-실행할 때 넘기는 값: `GRAFANA_READER_PASSWORD`
+실행할 때 넘기는 값: grafana `GRAFANA_READER_PASSWORD`

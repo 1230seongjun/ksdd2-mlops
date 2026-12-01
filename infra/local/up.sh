@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 사용: up.sh --build   점검 → 이미지 5개 빌드 → 실행 (처음, 코드를 바꿨을 때)
+# 사용: up.sh --build   점검 → 이미지 4개 빌드 → 실행 (처음, 코드를 바꿨을 때)
 #       up.sh           점검 → 실행 (이미 빌드한 이미지로)
 #       up.sh --check   점검만
 # 단계별 출력은 저장소 최상위 logs/ 에 남는다.
@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 
 ROOT="$(cd ../.. && pwd)"
 LOG_DIR="$ROOT/logs"
-TIERS=(db app web prometheus grafana)
+TIERS=(db app web monitoring)
 MIN_PODMAN="4.9"
 MIN_FREE_GB=3          # 볼륨(DB · 모델 · 검사 이미지)과 API 가 불러오는 모델 복사본 자리
 MIN_FREE_GB_BUILD=15   # 처음 빌드할 때 (app 이미지의 PyTorch · 데이터셋 · 모델 + 빌드 중 임시 공간)
@@ -99,7 +99,7 @@ wait_until() {
 # 이미지가 지금 커밋으로 빌드됐는지 확인 (문서 · CI 만 바뀐 커밋은 통과)
 check_image_revisions() {
     if [ -z "$REVISION" ]; then
-        ok "이미지 5개: localhost/ksdd2/{db,app,web,prometheus,grafana}:v1 (git 저장소가 아니라 코드와 같은지는 확인하지 않음)"
+        ok "이미지 4개: localhost/ksdd2/{db,app,web,monitoring}:v1 (git 저장소가 아니라 코드와 같은지는 확인하지 않음)"
         return
     fi
     local tier rev stale=()
@@ -117,7 +117,7 @@ check_image_revisions() {
         die "이미지가 지금 코드(커밋 ${REVISION:0:7})보다 예전 것입니다: ${stale[*]}
     git pull 로 받은 코드는 다시 빌드해야 이미지에 들어갑니다 → infra/local/up.sh --build (바뀐 부분만 다시 빌드)"
     fi
-    ok "이미지 5개: localhost/ksdd2/{db,app,web,prometheus,grafana}:v1 (지금 코드 ${REVISION:0:7} 로 빌드됨)"
+    ok "이미지 4개: localhost/ksdd2/{db,app,web,monitoring}:v1 (지금 코드 ${REVISION:0:7} 로 빌드됨)"
 }
 
 preflight() {
@@ -221,7 +221,7 @@ OLD_IMAGES=()
 LABEL_ARGS=()
 [ -n "$REVISION" ] && LABEL_ARGS=(--label "$REV_LABEL=$REVISION")
 if [ "$BUILD" -eq 1 ]; then
-    section "빌드" "이미지 5개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
+    section "빌드" "이미지 4개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
     for tier in "${TIERS[@]}"; do
         old="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
         hint=""

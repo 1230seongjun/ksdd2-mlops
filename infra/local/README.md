@@ -8,7 +8,7 @@
 
 ```bash
 # 저장소 최상위에서
-infra/local/up.sh --build      # 점검 → 이미지 5개 빌드 → Pod 3개를 띄우고 계층마다 준비될 때까지 확인
+infra/local/up.sh --build      # 점검 → 이미지 4개 빌드 → Pod 3개를 띄우고 계층마다 준비될 때까지 확인
 infra/local/up.sh              # 빌드 없이 실행 (이미 빌드한 이미지로)
 infra/local/down.sh            # 종료 (데이터 유지) · --volumes 를 붙이면 처음 상태로
 ```

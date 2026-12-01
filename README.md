@@ -87,11 +87,11 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 ```bash
 git clone -b 3tier/main https://github.com/1230seongjun/ksdd2-mlops.git
 cd ksdd2-mlops
-infra/local/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
+infra/local/up.sh --build      # 점검 → 이미지 4개 빌드 → db · app · web 실행
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`containers/db/Containerfile` · `.app` · `.web`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. app 이미지를 빌드할 때 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
+- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 4개(`containers/{db,app,web,monitoring}/Containerfile`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. app 이미지를 빌드할 때 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
 - 이미 빌드했으면 `infra/local/up.sh`(빌드 없이 실행), 점검만 하려면 `infra/local/up.sh --check`. 빌드를 따로 하는 방법은 [build.md](build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
 
 | 주소 | 내용 |
