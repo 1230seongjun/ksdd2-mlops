@@ -128,15 +128,23 @@ spec:
         - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
 
     - name: prometheus
-      image: localhost/ksdd2/prometheus:v1
+      image: localhost/ksdd2/monitoring:v1
       imagePullPolicy: IfNotPresent
+      args: [prometheus]
+      securityContext:
+        runAsUser: 65534
+        runAsGroup: 65534
       volumeMounts:
         - {name: prometheus-config, mountPath: /etc/prometheus/config}
         - {name: prometheus-data, mountPath: /prometheus}
 
     - name: grafana
-      image: localhost/ksdd2/grafana:v1
+      image: localhost/ksdd2/monitoring:v1
       imagePullPolicy: IfNotPresent
+      args: [grafana]
+      securityContext:
+        runAsUser: 472
+        runAsGroup: 0
       env:
         - name: GRAFANA_READER_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: grafana-reader-password}}

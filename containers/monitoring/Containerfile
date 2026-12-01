@@ -1,0 +1,28 @@
+FROM docker.io/prom/prometheus:v3.15.1 AS prometheus
+FROM docker.io/grafana/grafana:13.3.0
+
+USER root
+COPY --from=prometheus /bin/prometheus /usr/local/bin/prometheus
+COPY containers/monitoring/start.sh /usr/local/bin/start-monitoring
+RUN chmod 755 /usr/local/bin/start-monitoring
+
+# 웹 접속 경로와 화면 표시
+ENV GF_SERVER_ROOT_URL=http://localhost:8080/grafana/ \
+    GF_SERVER_SERVE_FROM_SUB_PATH=true \
+    GF_SECURITY_ALLOW_EMBEDDING=true
+
+# 인증 프록시 연결
+ENV GF_AUTH_PROXY_ENABLED=true \
+    GF_AUTH_PROXY_HEADER_NAME=X-WEBAUTH-USER \
+    GF_AUTH_PROXY_HEADER_PROPERTY=username \
+    GF_AUTH_PROXY_AUTO_SIGN_UP=true \
+    GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN=false \
+    GF_AUTH_PROXY_WHITELIST=192.168.220.10
+
+# 익명 접근과 신규 사용자 기본 권한
+ENV GF_AUTH_ANONYMOUS_ENABLED=false \
+    GF_USERS_AUTO_ASSIGN_ORG_ROLE=Viewer
+
+USER 472
+ENTRYPOINT ["/usr/local/bin/start-monitoring"]
+CMD ["grafana"]
