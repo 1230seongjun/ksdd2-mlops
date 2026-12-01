@@ -89,7 +89,7 @@ cd ksdd2-mlops
 
 podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
 podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
-podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
+podman build -f containers/web/Containerfile -t localhost/ksdd2/web:v1 .
 
 deploy/up.sh
 ```

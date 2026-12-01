@@ -5,9 +5,11 @@ on:
     branches: [main]
     paths:
       - "serving/api/**"
+      - "containers/api/**"
       - "serving/web/**"
       - "infra/service/**"
       - "infra/mlops/mlflow/**"
+      - "containers/mlflow/**"
       - "infra/mlops/experiments-ui/**"
       - "infra/mlops/compose.mlops.yaml"
       - ".github/scripts/deploy_stack.sh"
@@ -15,9 +17,11 @@ on:
     branches: [main]
     paths:
       - "serving/api/**"
+      - "containers/api/**"
       - "serving/web/**"
       - "infra/service/**"
       - "infra/mlops/mlflow/**"
+      - "containers/mlflow/**"
       - "infra/mlops/experiments-ui/**"
       - "infra/mlops/compose.mlops.yaml"
       - ".github/scripts/deploy_stack.sh"
@@ -59,16 +63,20 @@ jobs:
           filters: |
             api:
               - "serving/api/**"
+              - "containers/api/**"
             mlflow:
               - "infra/mlops/mlflow/**"
+              - "containers/mlflow/**"
             experiments_ui:
               - "infra/mlops/experiments-ui/**"
             service:
               - "serving/api/**"
+              - "containers/api/**"
               - "serving/web/**"
               - "infra/service/**"
             mlops:
               - "infra/mlops/mlflow/**"
+              - "containers/mlflow/**"
               - "infra/mlops/experiments-ui/**"
               - "infra/mlops/compose.mlops.yaml"
             script:
@@ -122,9 +130,9 @@ jobs:
       - name: Set build context and tag
         run: |
           case "${{ matrix.image }}" in
-            mlflow)         echo "CONTEXT=infra/mlops/mlflow"         >> "$GITHUB_ENV" ;;
-            api)            echo "CONTEXT=serving/api"                >> "$GITHUB_ENV" ;;
-            experiments-ui) echo "CONTEXT=infra/mlops/experiments-ui" >> "$GITHUB_ENV" ;;
+            mlflow)         echo "CONTEXT=infra/mlops/mlflow"         >> "$GITHUB_ENV" ; echo "BUILD_FILE=containers/mlflow/Containerfile" >> "$GITHUB_ENV" ;;
+            api)            echo "CONTEXT=serving/api"                >> "$GITHUB_ENV" ; echo "BUILD_FILE=containers/api/Containerfile" >> "$GITHUB_ENV" ;;
+            experiments-ui) echo "CONTEXT=infra/mlops/experiments-ui" >> "$GITHUB_ENV" ; echo "BUILD_FILE=infra/mlops/experiments-ui/Dockerfile" >> "$GITHUB_ENV" ;;
           esac
           echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
@@ -142,6 +150,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ${{ env.CONTEXT }}
+          file: ${{ env.BUILD_FILE }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ secrets.NCR_REGISTRY }}/${{ env.REGISTRY_PATH }}/${{ matrix.image }}:${{ env.SHORT_SHA }}
           cache-from: type=gha,scope=${{ matrix.image }}

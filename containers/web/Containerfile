@@ -6,6 +6,6 @@ COPY serving/web/ /usr/share/nginx/html/
 ENV NGINX_ENVSUBST_FILTER=^WEB_
 
 # 시작 시 기본 설정 파일을 생성한다.
-COPY deploy/podman/web/default.conf.template /etc/nginx/templates/default.conf.template
+COPY containers/web/default.conf.template /etc/nginx/templates/default.conf.template
 
 EXPOSE 80

@@ -46,7 +46,6 @@ infra/mlops/
 │   └── README.md                  # DB 상세 문서
 ├── experiments-ui/                # MLflow 실험 대시보드
 ├── mlflow/
-│   ├── Dockerfile                 # MLflow 컨테이너 이미지 설정
 │   └── requirements.txt           # MLflow 의존성
 ├── .env.example                   # 환경변수 예시
 ├── compose.mlops.yaml             # MLflow 및 PostgreSQL 구성
@@ -102,3 +101,5 @@ CI/CD 관련 워크플로와 배포 스크립트는 프로젝트 루트의 `.git
 - 모델 버전 전환 및 롤백 절차 검증
 - 모델 성능 모니터링과 재학습 트리거 연동 검토
 - 모델 학습부터 서비스 배포까지 라이프사이클 완성도 향상
+
+MLflow 이미지 빌드 정의는 `containers/mlflow/Containerfile`에서 관리한다. 빌드 컨텍스트는 `infra/mlops/mlflow`를 사용한다.

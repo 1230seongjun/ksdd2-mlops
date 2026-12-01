@@ -27,11 +27,11 @@
 
 저장소 루트에서 각각 실행한다.
 
-- 웹: `podman build -f Containerfile.web -t localhost/ksdd2/web:v2 .`
-- API: `podman build -f serving/api/Dockerfile -t localhost/ksdd2/api:v1 serving/api`
-- MLflow: `podman build -f infra/mlops/mlflow/Dockerfile -t localhost/ksdd2/mlflow:v1 infra/mlops/mlflow`
+- 웹: `podman build -f containers/web/Containerfile -t localhost/ksdd2/web:v3 .`
+- API: `podman build -f containers/api/Containerfile -t localhost/ksdd2/api:v5 serving/api`
+- MLflow: `podman build -f containers/mlflow/Containerfile -t localhost/ksdd2/mlflow:v2 infra/mlops/mlflow`
 
-실행 웹 설정은 web/default.conf 마운트가 이미지 내부 설정보다 우선한다.
+Web은 이미지에 포함된 Nginx 템플릿을 사용하고, Compose의 WEB_* 환경변수로 연결 주소를 지정한다.
 
 ## 환경변수 준비
 
