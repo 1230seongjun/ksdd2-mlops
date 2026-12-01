@@ -8,7 +8,7 @@
 | `test_yaml_files_have_no_tabs` | YAML에 탭 문자가 없는지 |
 | `test_shell_scripts_syntax` | 셸 스크립트 문법 (`bash -n`) |
 | `test_no_secrets_tracked` | `.env` · 키 파일 같은 비밀값이 커밋되지 않았는지 |
-| `test_no_dataset_or_large_files_tracked` | 데이터셋 이미지 · 큰 파일이 커밋되지 않았는지 (데이터셋은 GitHub Release로만 배포) |
+| `test_no_dataset_or_large_files_tracked` | 데이터셋 이미지 · 큰 파일이 커밋되지 않았는지 (데이터셋은 저장소 밖에 둠: SeaweedFS, 팀 배포본은 GitHub Release) |
 
 ```bash
 pip install pytest && pytest -q

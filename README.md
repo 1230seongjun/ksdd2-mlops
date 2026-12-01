@@ -6,7 +6,8 @@
 
 NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.25
 
-**이 브랜치(`local-run/3tier-jsj`)는 운영이 끝난 뒤 누구나 노트북 한 대에서 실행해 볼 수 있게 다시 구성한 버전입니다.**<br>
+**이 저장소는 팀 브랜치 `local-run/3tier-jsj`(v0.5)를 가져와 온프레미스 서버 한 대에서 돌아가도록 이어서 고친 버전입니다.**<br>
+버전마다 바뀐 내용은 릴리즈 노트(v0.6부터)와 [로컬 실행 설계 9절](docs/local-run-design.md#9-온프레미스-v06에서-바꾼-것)에 있습니다.<br>
 운영 당시 상태는 [`main`](https://github.com/1230seongjun/ksdd2-mlops/tree/main) · 태그 [`v1.0-operated`](https://github.com/1230seongjun/ksdd2-mlops/tree/v1.0-operated)에 있습니다.
 
 <br>
@@ -58,7 +59,7 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 - **사람과 함께하는 검사:** 불량 판정에서 위치나 유형을 확인하지 못하면 작업자가 정상 · 불량과 결함 유형을 확정하고 필요한 박스를 지정. 모델 원본 결과와 작업자 판단은 DB에 구분해 저장
 - **검사 이력 · 모니터링:** 작업자별 검사 결과를 DB에 쌓고, 작업자 · 관리자 대시보드와 Slack · 카카오톡 알림(13개 규칙)으로 감시
 - **재학습 · 자동 배포:** GPU 서버에서 매주 정기 재학습(cron)과 관리자 버튼 재학습을 지원하고, 새 모델은 MLflow 등록 후 자동 배포
-- **노트북 한 대에서 실행:** 운영 구성을 db · app · web 3계층 Podman 구성으로 다시 묶어, 운영 최종 모델로 검사 → 재검토 → 작업자 확정 이미지로 재학습까지 그대로 해 볼 수 있음
+- **노트북 한 대에서 실행:** 운영 구성을 db · app · web 컨테이너로 나눠 Podman Pod 하나에 다시 묶어, 운영 최종 모델로 검사 → 재검토 → 작업자 확정 이미지로 재학습까지 그대로 해 볼 수 있음
 
 ### ✨ 주요 결과
 
@@ -78,54 +79,60 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 
 ## 💻 로컬에서 실행하기
 
-운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 3계층으로 다시 구성했습니다. 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 함께 들어가서, 실행하면 바로 검사할 수 있습니다. 자세한 순서 · 확인 명령 · 문제 해결은 [실행 가이드(build.md)](build.md)에, 바꾼 이유와 구성, 실행해 보며 고친 문제는 [로컬 실행 설계](docs/local-run-design.md)에 정리했습니다.
+운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 컨테이너를 Pod 하나로 다시 구성했습니다. 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋은 처음 실행할 때 SeaweedFS(S3 호환 저장소)에서 받아 오므로, 실행하면 바로 검사할 수 있습니다. 자세한 순서 · 확인 명령 · 문제 해결은 [실행 가이드(build.md)](build.md)에, 바꾼 이유와 구성, 실행해 보며 고친 문제는 [로컬 실행 설계](docs/local-run-design.md)에 정리했습니다.
 
-**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상 · 디스크 여유 15GB 정도(app 이미지에 PyTorch가 들어갑니다) · 메모리 4GB 이상(결함 분류 재학습은 8GB 권장) · 인터넷(빌드할 때만)
+**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상 · 디스크 여유 15GB 정도(app 이미지에 PyTorch가 들어갑니다) · 메모리 4GB 이상(결함 분류 재학습은 8GB 권장) · 인터넷(빌드할 때만) · 데이터셋과 모델을 올려 둔 SeaweedFS 컨테이너(`seaweedfs`)
 
 ### 1. 빌드하고 실행하기
 
 ```bash
-git clone -b local-run/3tier-jsj https://github.com/1230seongjun/ksdd2-mlops.git
-cd ksdd2-mlops
-deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
+git clone http://localhost:3000/wonair/zero_defect.git
+cd zero_defect
+deploy/secrets.sh         # 비밀값을 podman secret 으로 만듦 (처음 한 번, 준비는 build.md 2절)
+deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → Pod 실행
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`Containerfile.db` · `.app` · `.web`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. app 이미지를 빌드할 때 데이터셋 · 모델을 GitHub Release에서 받아 넣습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
+- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트)을 하고, 이미지 3개(`Containerfile.db` · `.app` · `.web`)를 하나씩 빌드한 뒤, 계층마다 준비될 때까지 진행을 보여 줍니다.
+- 데이터셋과 모델은 Pod가 시작할 때 init 컨테이너가 SeaweedFS에서 받습니다. 이미 받은 것은 건너뜁니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
 - 이미 빌드했으면 `deploy/up.sh`(빌드 없이 실행), 점검만 하려면 `deploy/up.sh --check`. 빌드를 따로 하는 방법은 [build.md](build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
 
 | 주소 | 내용 |
 |---|---|
-| http://localhost:8080 | 검사 화면 — 데모 관리자 `admin@example.com` / `localdemo-admin` |
-| http://localhost:8080/grafana/ | 모니터링 대시보드 (검사 화면에 로그인한 뒤) |
+| http://localhost:8080 | 검사 화면. 관리자 계정은 `secrets.sh`에 넣은 `ADMIN_EMAIL` / `ADMIN_PASSWORD` |
+| http://localhost:8080/grafana/ | 모니터링 대시보드 (검사 화면에 로그인한 뒤. 로그인 전이면 로그인 화면으로 이동) |
 | http://localhost:5000 | MLflow (실험 기록 · 모델 Registry) |
 | http://localhost:8502 | 실험 비교 대시보드 |
 
+`127.0.0.1:8080`으로 열면 `localhost:8080`으로 옮겨집니다. 브라우저가 로그인 쿠키를 주소 이름별로 따로 저장하기 때문에, 한 주소로 맞춰야 로그인이 유지됩니다.
+
 ### 2. 해 볼 것
 
-1. **검사:** 이미지 검사 탭에서 KSDD2 이미지를 올립니다. 검사용 이미지는 이미지 안에 들어 있어 이렇게 꺼낼 수 있습니다.
+1. **검사:** 이미지 검사 탭에서 KSDD2 이미지를 올립니다. 검사용 이미지는 Pod가 받아 둔 데이터셋에 있어 이렇게 꺼낼 수 있습니다.
    ```bash
-   mkdir samples && podman cp ksdd2-app-trainer:/opt/ksdd2/dataset/. samples/
+   mkdir samples && podman cp ksdd2-trainer:/opt/ksdd2/dataset/. samples/
    ```
    `samples/정상`, `samples/청색 결함` 등 폴더별로 들어 있습니다(가로 184 × 세로 597 PNG).
 2. **재검토:** 불량으로 판정했는데 결함 위치(박스)나 유형을 찾지 못한 결과는 재검토 대기로 갑니다. 작업자가 정상 · 불량과 결함 유형 · 박스를 확정합니다.
-3. **재학습:** 재학습 탭에서 **이상 탐지** 또는 **결함 분류**를 고르고 "모델 등록"을 체크해 시작합니다. 기본 데이터셋에 **작업자가 재검토에서 확정한 검사 이미지**를 더해 CPU로 학습하고(로그에 `기본 N장 + 작업자 확정 M장`), 로컬 MLflow에 v2부터 등록합니다. `podman restart ksdd2-app-api`를 하면 새 버전을 기본 모델로 불러옵니다.
+3. **재학습:** 재학습 탭에서 **이상 탐지** 또는 **결함 분류**를 고르고 "모델 등록"을 체크해 시작합니다. 기본 데이터셋에 **작업자가 재검토에서 확정한 검사 이미지**를 더해 CPU로 학습하고(로그에 `기본 N장 + 작업자 확정 M장`), 로컬 MLflow에 v2부터 등록합니다. `podman restart ksdd2-api`를 하면 새 버전을 기본 모델로 불러옵니다.
 4. **모니터링:** 모니터링 탭(Grafana)에서 운영 때 쓰던 대시보드로 API 지표와 검사 이력을 봅니다.
 
 ### 3. 구성
 
-| 계층 | Pod | 내용 |
-|---|---|---|
-| web | `ksdd2-web` | nginx: 검사 화면, `/api` · `/grafana` 전달 (바깥에 열리는 곳은 여기뿐) |
-| app | `ksdd2-app` | 추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana |
-| db | `ksdd2-db` | PostgreSQL (MLflow 메타데이터, 검사 이력) — web 계층과는 네트워크가 분리돼 닿지 않음 |
+모든 컨테이너가 Pod 하나(`ksdd2`)에 들어 있고, 서로 `127.0.0.1`로 부릅니다. 계층 사이 네트워크 분리는 Kubernetes로 옮길 때 Pod를 나누고 NetworkPolicy로 다시 합니다.
 
-- **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 app 이미지를 빌드할 때 GitHub Release에서 받아 sha256을 확인합니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
+| 계층 | 컨테이너 | 내용 |
+|---|---|---|
+| web | `ksdd2-nginx` | 검사 화면, `/api` · `/grafana` 전달 (검사 화면 포트 8080은 여기로 열림) |
+| app | `ksdd2-api` · `ksdd2-mlflow` · `ksdd2-trainer` · `ksdd2-experiments-ui` · `ksdd2-prometheus` · `ksdd2-grafana` | 추론 API · MLflow · 학습 서버 · 실험 대시보드 · 모니터링 |
+| db | `ksdd2-postgres` | PostgreSQL (MLflow 메타데이터, 검사 이력) |
+
+- **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 SeaweedFS 버킷 `zerodefect`에 올려 둡니다. Pod가 시작할 때 init 컨테이너가 볼륨으로 받고, 모델은 sha256을, 데이터셋은 파일 수를 확인합니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
 - **CPU 학습:** GPU 없이 돌도록 이상 탐지는 파인튜닝을 끄고 coreset 후보 수를 줄였습니다. 결함 분류는 운영과 같은 설정(최대 60에폭 · 조기 종료 15 · 배치 8)이라 CPU에서는 오래 걸립니다(2코어 기준 에폭당 약 12분).
 - **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`deploy/app/cpu-env.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
 - **종료:** `deploy/down.sh` (데이터 유지) · `deploy/down.sh --volumes` (처음 상태로)
 - 포트는 모두 `127.0.0.1`에만 열립니다. 가상머신에서 실행했다면 SSH 터널(`ssh -L 8080:127.0.0.1:8080 …`)로 접속합니다.
-- 데모 계정 · 비밀번호는 로컬 전용 값이며 [`deploy/demo-config.yaml`](deploy/demo-config.yaml)에 있습니다.
+- 비밀값(DB 비밀번호, 관리자 계정, 학습 서버 토큰, S3 키)은 저장소에 두지 않습니다. 필요한 키 목록은 [`deploy/secrets.env.example`](deploy/secrets.env.example)에 있습니다.
 
 <br>
 
@@ -483,6 +490,7 @@ python summary.py
 - [x] 작업자 · 관리자 접근 구분, 재검토 최종 판정 · 유형 · 박스 DB 저장
 - [x] 검사 이미지 저장 · 작업자가 확정한 이미지로 재학습 (로컬 실행. 운영은 저장 비용 때문에 저장하지 않음)
 - [x] 노트북 한 대에서 실행하는 3계층 로컬 구성 (데이터셋 · 모델은 GitHub Release)
+- [x] 온프레미스 v0.6: Pod 하나 구성, 데이터셋 · 모델은 SeaweedFS, 비밀값은 podman secret
 - [ ] 폐기한 0.88 기준의 Grafana 패널 · 변수 · iframe URL · 관련 알림 정리
 - [ ] 재검사 후 이전 재검토 대기 기록 처리 검증
 - [x] GPU 서버 재학습 (cron 주 1회 · 관리자 버튼) → MLflow 등록 → 자동 배포
