@@ -55,5 +55,15 @@ ENV GPU_TRAINING_PYTHON=/usr/local/bin/python \
     PREPARE_DATASET_CMD="python /app/local/build_dataset.py" \
     PYTHONFAULTHANDLER=1
 
+# 로컬 서비스 연결 기본값
+ENV MLFLOW_TRACKING_URI=http://127.0.0.1:5000 \
+    INFERENCE_DB_HOST=ksdd2-db \
+    INFERENCE_DB_PORT=5432 \
+    INFERENCE_DB_NAME=inference
+
+# 실험 UI 서버 기본값
+ENV STREAMLIT_SERVER_ADDRESS=0.0.0.0 \
+    STREAMLIT_SERVER_PORT=8501
+
 WORKDIR /app
 CMD ["/app/local/start.sh", "api"]
