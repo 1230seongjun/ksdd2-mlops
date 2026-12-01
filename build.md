@@ -58,7 +58,7 @@ cd ksdd2-mlops
 infra/local/up.sh --build
 ```
 
-점검 → 이미지 3개 빌드 → db · app · web 실행까지 한 번에 합니다. 기다리는 동안 점(`.`)이 찍히고, 단계가 끝나면 걸린 시간이 나옵니다. 빌드가 실패하거나 실행 중 컨테이너가 죽으면, 그 로그의 끝부분을 보여 주고 멈춥니다. 단계별 자세한 출력은 저장소의 `logs/`에 남습니다.
+점검 → 이미지 4개 빌드 → db · app · web 실행까지 한 번에 합니다. 기다리는 동안 점(`.`)이 찍히고, 단계가 끝나면 걸린 시간이 나옵니다. 빌드가 실패하거나 실행 중 컨테이너가 죽으면, 그 로그의 끝부분을 보여 주고 멈춥니다. 단계별 자세한 출력은 저장소의 `logs/`에 남습니다.
 
 ```text
 [0/3] 점검      Podman 버전 · 저장 드라이버 · 디스크 · 메모리 · CPU(AVX2) · 포트 · SELinux · linger
@@ -90,6 +90,7 @@ REV=$(git rev-parse HEAD)
 podman build --label org.opencontainers.image.revision=$REV -f containers/db/Containerfile  -t localhost/ksdd2/db:v1  .
 podman build --label org.opencontainers.image.revision=$REV -f containers/app/Containerfile -t localhost/ksdd2/app:v1 .
 podman build --label org.opencontainers.image.revision=$REV -f containers/web/Containerfile -t localhost/ksdd2/web:v1 .
+podman build --label org.opencontainers.image.revision=$REV -f containers/monitoring/Containerfile -t localhost/ksdd2/monitoring:v1 .
 infra/local/up.sh
 ```
 
