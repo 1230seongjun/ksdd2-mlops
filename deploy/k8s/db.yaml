@@ -1,54 +1,23 @@
-# db 계층: PostgreSQL 하나. 데이터가 있는 계층이라 StatefulSet 으로 두고, 볼륨은 Pod 마다 따로 만든다(volumeClaimTemplates).
-# 빈 볼륨으로 처음 뜰 때 db 이미지의 10-inference.sh 가 inference DB 와 스키마(001~005)를 만든다 (Containerfile.db).
+# db 계층: PostgreSQL 은 클러스터 밖 저장소 VM(server-307-06, infra/onprem/storage/ksdd2-db.container)에 두고, 클러스터 안에서는 ksdd2-db 라는 이름으로 부른다 (0.8).
+# 셀렉터 없는 Service + 주소를 직접 적은 EndpointSlice. seaweedfs.yaml 과 같은 방식이다.
+# 0.7 까지 쓰던 StatefulSet 은 git 기록에 있다. 클러스터 안에 db 를 다시 둘 때는 그 파일로 되돌린다.
 apiVersion: v1
 kind: Service
 metadata:
   name: ksdd2-db
 spec:
-  selector: {app: ksdd2, tier: db}
   ports:
     - {name: postgres, port: 5432, targetPort: 5432}
 ---
-apiVersion: apps/v1
-kind: StatefulSet
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
 metadata:
-  name: ksdd2-db
-spec:
-  serviceName: ksdd2-db
-  replicas: 1
-  selector:
-    matchLabels: {app: ksdd2, tier: db}
-  template:
-    metadata:
-      labels: {app: ksdd2, tier: db}
-    spec:
-      containers:
-        - name: postgres
-          image: localhost/ksdd2/db:0.7
-          imagePullPolicy: IfNotPresent
-          envFrom:
-            - secretRef: {name: ksdd2-db}                # POSTGRES_PASSWORD
-            - secretRef: {name: ksdd2-grafana-reader}    # GRAFANA_READER_PASSWORD (10-inference.sh)
-          env:
-            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}   # 볼륨 바로 아래가 아닌 하위 폴더에 (공식 이미지 권장)
-          ports:
-            - {name: postgres, containerPort: 5432}
-          # 처음 초기화하는 동안은 TCP 를 열지 않으므로, 초기화가 끝나야 준비됨이 된다
-          readinessProbe:
-            exec: {command: [pg_isready, -q, -h, 127.0.0.1, -U, mlflow, -d, mlflow]}
-            periodSeconds: 5
-          livenessProbe:
-            exec: {command: [pg_isready, -q, -h, 127.0.0.1, -U, mlflow, -d, mlflow]}
-            initialDelaySeconds: 60
-            periodSeconds: 20
-            failureThreshold: 6
-          volumeMounts:
-            - {name: pgdata, mountPath: /var/lib/postgresql/data}
-  volumeClaimTemplates:
-    - metadata:
-        name: pgdata
-      spec:
-        accessModes: [ReadWriteOnce]
-        resources:
-          requests:
-            storage: 2Gi
+  name: ksdd2-db-1
+  labels:
+    kubernetes.io/service-name: ksdd2-db
+    endpointslice.kubernetes.io/managed-by: ksdd2-manual   # K8s 가 만든 것이 아니라 직접 적은 것
+addressType: IPv4
+ports:
+  - {name: postgres, port: 5432, protocol: TCP}
+endpoints:
+  - addresses: ["10.250.253.246"]

@@ -1,0 +1,15 @@
+[Unit]
+Description=ksdd2 PostgreSQL (inference, mlflow)
+
+[Container]
+ContainerName=ksdd2-db
+Image=10.250.253.246:5000/ksdd2/db:0.7
+Environment=PGDATA=/var/lib/postgresql/data/pgdata
+Volume=ksdd2-pgdata:/var/lib/postgresql/data
+PublishPort=5432:5432
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

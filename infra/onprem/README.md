@@ -1,6 +1,6 @@
 # infra/onprem — 온프레미스 VM 구성 (0.8)
 
-클러스터 밖에 두는 서비스(데이터 저장소, 이미지 레지스트리, 코드 저장소)를 VM별로 나눈 구성입니다. 각 서비스는 패키지로 설치하지 않고 컨테이너로 띄우고, Quadlet으로 systemd에 등록해 재부팅해도 다시 뜨게 합니다. 업데이트는 파일의 이미지 태그를 바꾸고 서비스를 다시 시작하면 됩니다.
+클러스터 밖에 두는 서비스(데이터 저장소, DB, 이미지 레지스트리, 코드 저장소)를 VM별로 나눈 구성입니다. 각 서비스는 패키지로 설치하지 않고 컨테이너로 띄우고, Quadlet으로 systemd에 등록해 재부팅해도 다시 뜨게 합니다. 업데이트는 파일의 이미지 태그를 바꾸고 서비스를 다시 시작하면 됩니다.
 
 클러스터 밖에 두는 이유는 클러스터를 지우고 다시 만들어도 이 데이터는 남아야 하기 때문입니다. 클러스터가 이미지를 받아 가는 레지스트리가 클러스터 안에 있으면, 클러스터가 고장 났을 때 다시 세울 이미지도 받을 수 없습니다.
 
@@ -8,7 +8,7 @@
 
 | VM | 내부 IP | 서비스 | 포트 |
 |---|---|---|---|
-| server-307-06 (저장소 VM) | 10.250.253.246 | SeaweedFS, zot | 8333 (S3), 5000 (레지스트리) |
+| server-307-06 (저장소 VM) | 10.250.253.246 | SeaweedFS, PostgreSQL, zot | 8333 (S3), 5432 (DB), 5000 (레지스트리) |
 | server-307-09 | 10.250.251.107 | Gitea | 3000 |
 | server-307-10 (개발 서버) | 10.250.251.95 | 작업 폴더, kind 클러스터 | |
 
@@ -19,6 +19,7 @@ VM은 모두 Rocky Linux 9.7, 4코어, 메모리 7.8GB, 루트 디스크 20GB입
 | 파일 | 놓는 곳 | 내용 |
 |---|---|---|
 | `storage/seaweedfs.container` | 저장소 VM `/etc/containers/systemd/` | SeaweedFS. 8333만 VM 밖으로 열고 8888 · 9333은 VM 안에만 |
+| `storage/ksdd2-db.container` | 저장소 VM `/etc/containers/systemd/` | PostgreSQL (mlflow DB, inference DB). 이미지는 zot의 `ksdd2/db` |
 | `storage/zot.container` | 저장소 VM `/etc/containers/systemd/` | zot 레지스트리 |
 | `storage/zot-config.json` | 저장소 VM `/etc/zot/config.json` | zot 설정. 받기는 누구나, 올리기 · 지우기는 admin만 |
 | `gitea/gitea.container` | Gitea VM `/etc/containers/systemd/` | Gitea |
@@ -66,6 +67,30 @@ systemctl daemon-reload && systemctl start zot
 
 `verify`는 설정 파일의 키 이름이 맞는지만 검사합니다. 띄운 직후에는 몇 초 동안 응답하지 않을 수 있습니다.
 
+### PostgreSQL
+
+zot에 올린 db 이미지를 그대로 씁니다. 데이터 폴더(볼륨 `ksdd2-pgdata`)가 이미 있으면 이미지가 초기화를 건너뛰므로, 계정과 비밀번호는 폴더 안에 있던 그대로 쓰이고 이 VM에 비밀값을 둘 필요가 없습니다.
+
+0.7의 kind 클러스터에서 옮겨 온 방법입니다. 덤프를 복원하지 않고 데이터 폴더를 통째로 옮겼습니다. 빈 볼륨에 처음 뜨면 이미지가 inference DB와 스키마를 먼저 만들어서, 덤프 복원과 충돌하기 때문입니다.
+
+```bash
+# 개발 서버: app 을 먼저 멈춘 뒤 db 를 멈추고, db Pod 볼륨 폴더를 묶어 보냄 (계정 비밀번호 해시가 들어 있어 600)
+kubectl scale -n ksdd2 deploy/ksdd2-app --replicas=0
+kubectl scale -n ksdd2 sts/ksdd2-db --replicas=0
+D=/var/local-path-provisioner/<pvc 폴더>        # kubectl get pv <pgdata-ksdd2-db-0 의 PV> 의 hostPath, 노드는 ksdd2-worker
+podman exec ksdd2-worker tar -C $D --numeric-owner -cf - . > /root/ksdd2-pgdata-<날짜>.tar && chmod 600 /root/ksdd2-pgdata-<날짜>.tar
+# 저장소 VM: 볼륨에 풀고 띄움
+podman pull 10.250.253.246:5000/ksdd2/db:0.7
+podman volume create ksdd2-pgdata && podman volume import ksdd2-pgdata /root/ksdd2-pgdata-<날짜>.tar
+cp infra/onprem/storage/ksdd2-db.container /etc/containers/systemd/
+systemctl daemon-reload && systemctl start ksdd2-db
+podman logs ksdd2-db | grep 'Skipping initialization'     # 기존 데이터를 그대로 씀
+```
+
+그다음 개발 서버에서 `kubectl apply -k deploy/k8s`로 `ksdd2-db` Service를 이 VM으로 바꾸고 app을 다시 켭니다(`kubectl scale -n ksdd2 deploy/ksdd2-app --replicas=1`). 클러스터 안의 옛 StatefulSet(replicas 0)과 PVC는 되돌리기용으로 남겨 두었습니다.
+
+빈 볼륨으로 처음 만들 때는 `POSTGRES_PASSWORD`와 `GRAFANA_READER_PASSWORD`가 필요합니다(값은 build.md 2절의 `DB_PASSWORD`, `GRAFANA_READER_PASSWORD`와 같게). 이 경우는 아직 해 보지 않았습니다.
+
 ## Gitea VM 만들기
 
 ```bash
@@ -83,7 +108,7 @@ systemctl daemon-reload && systemctl start gitea
 
 ```bash
 # 저장소 VM 에서
-systemctl is-active seaweedfs zot
+systemctl is-active seaweedfs ksdd2-db zot
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5000/v2/      # 200
 # 다른 VM 에서
 curl -s -o /dev/null -w '%{http_code}\n' http://10.250.253.246:8333/    # 403 (키 없이 물으면 거절, 정상)
@@ -132,7 +157,8 @@ podman exec seaweedfs weed filer.copy /tmp/gitea-dump-<날짜>.zip http://127.0.
 
 ## 알고 쓰는 한계
 
-- 서비스마다 한 대뿐입니다. 저장소 VM이 죽으면 데이터 받기와 이미지 받기가 함께 멈춥니다.
+- 서비스마다 한 대뿐입니다. 저장소 VM이 죽으면 DB, 데이터 받기, 이미지 받기가 함께 멈춥니다.
+- DB 원본이 SeaweedFS와 같은 VM에 있습니다. DB 백업을 만들 때는 SeaweedFS 말고 다른 VM에도 한 부 둡니다. DB 자동 백업은 아직 없습니다.
 - 레지스트리와 Gitea가 HTTP입니다. HTTPS는 0.8의 HTTPS 항목에서 붙입니다.
 - 백업은 손으로 한 번 했습니다. 자동 백업과 백업으로 복구해 보는 시험은 아직입니다.
 - kind 클러스터는 아직 zot에서 받지 않고 `kind load`로 이미지를 넣습니다. VM 클러스터를 만들 때 zot에서 받게 합니다.

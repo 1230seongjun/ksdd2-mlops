@@ -8,7 +8,7 @@ podman Pod 하나(`deploy/pod.yaml`)로 돌리던 불량제로를 Kubernetes로 
 
 | 계층 | 종류 | 내용 |
 |---|---|---|
-| db | StatefulSet `ksdd2-db`, Service `ksdd2-db:5432` | PostgreSQL. 볼륨은 Pod마다 따로 만듭니다(volumeClaimTemplates) |
+| db | Service `ksdd2-db:5432` (셀렉터 없음) + EndpointSlice | PostgreSQL. 0.8부터 클러스터 밖 저장소 VM에서 돌고, 클러스터 안에서는 이름으로만 부릅니다([`infra/onprem/`](../../infra/onprem/)). 0.7에서는 StatefulSet이었습니다 |
 | app | Deployment `ksdd2-app`, Service `ksdd2-app` | mlflow · api · trainer · experiments-ui · prometheus · grafana 컨테이너 6개. 이 안에서는 0.6처럼 `127.0.0.1`로 부릅니다 |
 | web | Deployment `ksdd2-web`, Service `ksdd2-web` (NodePort 30080) | nginx와 검사 화면. 서버의 `127.0.0.1:8081`로 열립니다 |
 | 저장소 | Service `seaweedfs` + EndpointSlice | SeaweedFS는 클러스터 밖 저장소 VM([infra/onprem](../../infra/onprem/))에 둡니다. 클러스터 안에서는 `seaweedfs`라는 이름으로 부릅니다 |
@@ -106,7 +106,7 @@ kubectl port-forward -n ksdd2 svc/ksdd2-app 5000:5000 8502:8501
 ## 상태 확인
 
 ```bash
-kubectl get pods -n ksdd2                              # db 1/1, app 6/6, web 1/1
+kubectl get pods -n ksdd2                              # app 6/6, web 1/1 (db 는 저장소 VM 에서 systemctl status ksdd2-db)
 kubectl describe pod -n ksdd2 -l tier=app | tail -30   # 준비가 안 될 때 이벤트 확인
 kubectl logs -n ksdd2 deploy/ksdd2-app -c fetch-assets # init 컨테이너 로그 (db-schema · monitoring-config 도 같은 방식)
 kubectl logs -n ksdd2 deploy/ksdd2-app -c api | grep -E "bootstrap|Model loaded"
@@ -119,7 +119,7 @@ yaml만 바뀌었으면 `kubectl apply -k deploy/k8s`만 다시 실행합니다.
 코드가 바뀌었으면 2번(빌드와 넣기)을 다시 하고, 바뀐 계층을 다시 시작합니다. 태그가 같은 `0.7`이라 다시 시작해야 새 이미지로 뜹니다.
 
 ```bash
-kubectl rollout restart -n ksdd2 deploy/ksdd2-app     # web 이면 deploy/ksdd2-web, db 면 statefulset/ksdd2-db
+kubectl rollout restart -n ksdd2 deploy/ksdd2-app     # web 이면 deploy/ksdd2-web, db 는 저장소 VM 에서 systemctl restart ksdd2-db
 ```
 
 app은 볼륨을 한 Pod만 쓸 수 있어서(ReadWriteOnce) 옛 Pod를 먼저 내리고 새 Pod를 올립니다(Recreate). 그동안 잠깐 검사를 할 수 없습니다.
@@ -130,7 +130,7 @@ app은 볼륨을 한 Pod만 쓸 수 있어서(ReadWriteOnce) 옛 Pod를 먼저 �
 kind delete cluster --name ksdd2
 ```
 
-클러스터를 지우면 검사 이력, 학습한 모델, 검사 이미지도 함께 지워집니다. 볼륨이 kind 노드 컨테이너 안에 있기 때문입니다. SeaweedFS의 데이터셋과 모델은 클러스터 밖이라 남습니다.
+클러스터를 지우면 학습한 모델 파일과 검사 이미지가 함께 지워집니다. 볼륨이 kind 노드 컨테이너 안에 있기 때문입니다. 검사 이력과 MLflow 기록(DB), SeaweedFS의 데이터셋과 모델은 클러스터 밖이라 남습니다. 다만 MLflow 기록은 남고 그 기록이 가리키는 모델 파일은 지워지므로, 모델 파일을 SeaweedFS로 옮기기 전까지는 클러스터를 지우지 않습니다.
 
 `kubectl delete -k deploy/k8s`도 namespace째 지우므로 볼륨이 함께 지워집니다.
 
