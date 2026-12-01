@@ -1,4 +1,3 @@
-# 대시보드 자동 등록: 운영에서 쓰던 대시보드 JSON(infra/service/monitoring/grafana/dashboards)을 그대로 불러온다.
 apiVersion: 1
 
 providers:

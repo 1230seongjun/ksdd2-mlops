@@ -1,23 +1,12 @@
 #!/usr/bin/env bash
-# 불량제로 로컬 실행: 점검 → (빌드) → db → app → web 순서로 Pod 3개를 띄우고, 계층마다 준비될 때까지 확인한다.
-#   infra/local/up.sh --build   점검 → 이미지 3개 빌드 → 실행 (처음 받았을 때, 코드를 바꿨을 때)
-#   infra/local/up.sh           점검 → 실행 (이미 빌드한 이미지로. 다시 빌드하는 시간을 아낌)
-#   infra/local/up.sh --check   점검만
-#
-# --build 는 아래 세 명령을 하나씩 차례로 실행하는 것과 같다 (동시에 빌드하면 디스크 · 메모리를 한꺼번에 써서
-# 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
-#   podman build -f containers/db/Containerfile  -t localhost/ksdd2/db:v1  .
-#   podman build -f containers/app/Containerfile -t localhost/ksdd2/app:v1 .
-#   podman build -f containers/web/Containerfile -t localhost/ksdd2/web:v1 .
-# (여기에 더해 이미지에 지금 git 커밋을 라벨로 붙인다. 아래 "이미지와 코드 맞추기" 참고)
-#
-# 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그)는
-# 팀원 local-3tier 브랜치의 scripts/local.sh 방식을 가져와 이 구성(kube play, Pod 3개)에 맞춘 것이다.
-# 실제로 하는 일은 아래 podman 명령들이고, 단계별 자세한 출력은 logs/ 에 남는다.
+# 사용: up.sh --build   점검 → 이미지 3개 빌드 → 실행 (처음, 코드를 바꿨을 때)
+#       up.sh           점검 → 실행 (이미 빌드한 이미지로)
+#       up.sh --check   점검만
+# 단계별 출력은 저장소 최상위 logs/ 에 남는다.
 set -euo pipefail
-cd "$(dirname "$0")"   # infra/local/ — Pod 매니페스트(db · app · web.yaml)와 demo-config.yaml 은 이 폴더 기준
+cd "$(dirname "$0")"
 
-ROOT="$(cd ../.. && pwd)"   # 저장소 최상위: 빌드 기준 폴더(context)이자 logs/ 위치. 이미지 정의는 containers/
+ROOT="$(cd ../.. && pwd)"
 LOG_DIR="$ROOT/logs"
 TIERS=(db app web)
 MIN_PODMAN="4.9"
@@ -36,13 +25,10 @@ for arg in "$@"; do
 done
 PORTS=(8080 5000 8502) # 검사 화면 · MLflow · 실험 대시보드 (모두 127.0.0.1 에만 열림)
 
-# 이미지와 코드 맞추기: 이미지 안의 코드(bootstrap.py, API 등)는 빌드할 때 들어가므로, git pull 만 하고
-# --build 없이 실행하면 예전 코드로 뜬다(팀원이 첫 실행에서 이미 고친 오류를 다시 만난 원인).
-# 그래서 빌드할 때 이미지에 커밋을 라벨로 남기고, 실행 전에 지금 커밋과 비교한다.
-# safe.directory: sudo 로 실행해 저장소 소유자와 실행 사용자가 달라도 git 이 거부하지 않게
+# 이미지에 커밋 라벨을 남기고 실행 전에 지금 커밋과 비교한다 (git pull 후 --build 를 빠뜨리면 예전 코드로 뜨는 것 방지)
 GIT=(git -c safe.directory="$ROOT" -C "$ROOT")
 REV_LABEL=org.opencontainers.image.revision
-REVISION="$("${GIT[@]}" rev-parse HEAD 2>/dev/null || true)"   # git 저장소가 아니면(zip 으로 받음) 비어 있음
+REVISION="$("${GIT[@]}" rev-parse HEAD 2>/dev/null || true)"
 
 # ---------- 출력 ----------
 ok()      { printf '  ✓ %s\n' "$*"; }
@@ -83,8 +69,7 @@ run_long() {
     fi
 }
 
-# 조건이 참이 될 때까지 점을 찍으며 기다린다.
-# 그 사이 컨테이너가 꺼지거나 다시 시작되면(죽었다는 뜻) 바로 그 컨테이너의 마지막 로그를 보여 주고 멈춘다.
+# 조건이 참이 될 때까지 기다린다. 그 사이 컨테이너가 죽으면 마지막 로그를 보여 주고 멈춘다
 #   wait_until <설명> <최대 횟수(2초 간격)> <컨테이너> <확인 명령...>
 wait_until() {
     local label="$1" tries="$2" container="$3"; shift 3
@@ -111,9 +96,7 @@ wait_until() {
 }
 
 # ---------- 0. 점검 ----------
-# 이미 있는 이미지 3개가 지금 코드(커밋)로 빌드됐는지 확인한다. 다르면 실행하지 않고 다시 빌드하라고 알린다.
-# 커밋이 달라도 그 사이 바뀐 것이 문서(*.md, docs/) · CI 설정(.github/)뿐이면 이미지 내용은 같으므로 통과.
-# 한계: 커밋하지 않은 수정은 알 수 없다(직접 코드를 고쳤다면 infra/local/up.sh --build).
+# 이미지가 지금 커밋으로 빌드됐는지 확인 (문서 · CI 만 바뀐 커밋은 통과)
 check_image_revisions() {
     if [ -z "$REVISION" ]; then
         ok "이미지 3개: localhost/ksdd2/{db,app,web}:v1 (git 저장소가 아니라 코드와 같은지는 확인하지 않음)"
@@ -233,8 +216,7 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     exit 0
 fi
 
-# 다시 빌드하면 예전 이미지는 이름 없는 이미지로 남아 공간을 차지한다(app 은 수 GB).
-# 빌드 전 이미지 ID 를 기억해 두었다가, 새 이미지로 Pod 를 다시 띄운 뒤 이 구성의 옛 이미지만 지운다
+# 다시 빌드한 뒤 이 구성의 옛 이미지(이름 없는 이미지)만 지운다
 OLD_IMAGES=()
 LABEL_ARGS=()
 [ -n "$REVISION" ] && LABEL_ARGS=(--label "$REV_LABEL=$REVISION")
@@ -252,14 +234,12 @@ if [ "$BUILD" -eq 1 ]; then
 fi
 
 section "1/3" "DB 계층 (ksdd2-db)"
-# 계층 사이 네트워크 두 개: web ↔ app, app ↔ db (web 은 DB 에 닿지 않는다)
-# 대역을 직접 정하는 이유: Grafana 가 web 계층 nginx 의 고정 주소(192.168.220.10)에서 온 로그인 헤더만 믿기 때문
+# web ↔ app, app ↔ db. 대역을 정하는 이유: Grafana 가 nginx 고정 주소(192.168.220.10)만 믿음
 podman network exists ksdd2-app-db  || run_step "네트워크 ksdd2-app-db (192.168.210.0/24)"  net-app-db.log  podman network create --subnet 192.168.210.0/24 ksdd2-app-db
 podman network exists ksdd2-web-app || run_step "네트워크 ksdd2-web-app (192.168.220.0/24)" net-web-app.log podman network create --subnet 192.168.220.0/24 ksdd2-web-app
 run_step "Pod 실행" db.log podman kube play --replace --configmap demo-config.yaml --network ksdd2-app-db db.yaml
 wait_until "PostgreSQL 준비 (처음에는 DB 초기화 포함)" 90 ksdd2-db-postgres db_ready
-# 검사 이력 DB 를 지금 코드에 맞춘다 (팀원 upgrade.sh 방식). 초기화 SQL 은 빈 DB 에서 한 번만 돌기 때문에,
-# 이미 쓰던 DB 에는 나중에 추가된 SQL 이 적용되지 않는다. 여러 번 실행해도 안전한 것만 매번 적용한다.
+# 이미 쓰던 DB 에도 나중에 추가된 SQL 을 적용한다 (여러 번 실행해도 안전한 것만)
 if ! inference_db_exists; then
     run_step "inference DB 만들기 (빠져 있었음)" db-inference.log podman exec ksdd2-db-postgres bash /docker-entrypoint-initdb.d/10-inference.sh
 fi

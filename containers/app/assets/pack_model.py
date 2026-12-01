@@ -1,17 +1,9 @@
-"""운영에서 쓰던 MLflow 모델을 GitHub Release 에 올릴 압축 파일로 만든다. (팀이 한 번만 실행)
+"""MLflow 모델 폴더(MLmodel 이 있는 폴더)를 Release 용 tar.gz 로 묶는다 (팀이 한 번 실행, 이미지에 안 들어감).
 
-모델 폴더(MLmodel 파일이 있는 폴더)를 그대로 묶는다. 처음 실행할 때 containers/app/bootstrap.py 가
-이 묶음을 로컬 MLflow 에 v1 로 등록한다 (로컬에는 모델마다 하나만 넣으므로). 운영 버전 번호는 태그 prod_version 으로 남긴다.
-
-모델 폴더를 얻는 방법은 둘 중 하나:
-  --from-mlflow models:/Zero-Defects/8   운영 MLflow 에 접속할 수 있을 때 (MLFLOW_TRACKING_URI 와 저장소 키 필요)
-  --from-dir <폴더>                      Object Storage 에서 모델 폴더를 직접 내려받았을 때
-
-사용 예:
-  python containers/app/assets/pack_model.py --name Zero-Defects --prod-version 5 --from-dir ./zero-defects-v5 \
-      --tag ui_selectable=true --tag classifier_version=1
-  (classifier_version 은 로컬 번호. 짝이 되는 분류 모델도 로컬에서는 v1)
-출력: <이름>-prod-v<운영 버전>.tar.gz 와 containers/app/assets/assets.json 의 models 목록에 넣을 항목
+사용: python containers/app/assets/pack_model.py --name Zero-Defects --prod-version 5 --from-dir ./zero-defects-v5 \
+          --tag ui_selectable=true --tag classifier_version=1
+      (--from-dir 대신 --from-mlflow models:/Zero-Defects/8)
+출력된 항목을 assets.json 의 models 목록에 넣는다.
 """
 import argparse
 import hashlib

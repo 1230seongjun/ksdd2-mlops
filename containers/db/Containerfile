@@ -1,8 +1,4 @@
-# db 계층: PostgreSQL 16 + 불량제로 스키마
-# 빌드 (저장소 맨 위에서): podman build -f containers/db/Containerfile -t localhost/ksdd2/db:v1 .
-#
-# 운영 당시 mlops 서버의 PostgreSQL(docker.io/library/postgres:16)과 같은 버전을 쓴다.
-# 스키마는 운영과 같은 파일(infra/mlops/db/*.sql)을 그대로 넣어, 로컬과 운영의 테이블 구조가 달라지지 않게 한다.
+# db 계층: PostgreSQL 16 + 운영과 같은 스키마 SQL
 FROM docker.io/library/postgres:16
 
 COPY infra/mlops/db/001_inference_schema.sql \
@@ -12,5 +8,5 @@ COPY infra/mlops/db/001_inference_schema.sql \
      infra/mlops/db/005_detector_threshold.sql \
      /schema/
 
-# 빈 데이터 폴더로 처음 뜰 때 공식 이미지가 /docker-entrypoint-initdb.d 의 스크립트를 한 번 실행한다
+# 빈 볼륨으로 처음 뜰 때 한 번 실행된다
 COPY containers/db/10-inference.sh /docker-entrypoint-initdb.d/10-inference.sh

@@ -1,12 +1,8 @@
-# app 계층: 추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana
-# 실행: infra/local/up.sh  (ksdd2-app-db 네트워크로 DB 에, ksdd2-web-app 네트워크로 web 계층에 연결된다)
-#
-# 한 Pod 안의 컨테이너는 localhost(127.0.0.1)를 공유한다. 그래서 학습 서버(8100)와 Prometheus(9090)는
-# 127.0.0.1 에만 열어 같은 Pod 밖(web 계층)에서는 닿지 않게 하고, web 계층이 부르는 API(8000)와 Grafana(3000)만 모든 주소에 연다.
+# app 계층: 추론 API · MLflow · 학습 서버 · 실험 대시보드 · Prometheus · Grafana (학습 서버 · Prometheus 는 127.0.0.1 에만 엶)
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: ksdd2-mlartifacts        # MLflow 모델 파일 (운영의 Object Storage 역할)
+  name: ksdd2-mlartifacts
 spec:
   accessModes: [ReadWriteOnce]
   resources:
@@ -16,7 +12,7 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: ksdd2-inference-images   # 검사 이미지 (재학습 데이터, serving/api/image_store.py)
+  name: ksdd2-inference-images
 spec:
   accessModes: [ReadWriteOnce]
   resources:
@@ -27,7 +23,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: ksdd2-prometheus
-  annotations:                   # Prometheus 는 nobody(65534)로 실행되어, 볼륨 소유자를 맞추지 않으면 쓰기 권한 오류로 재시작을 반복한다
+  annotations:   # Prometheus 는 65534 로 실행 → 볼륨 소유자 맞춤
     volume.podman.io/uid: "65534"
     volume.podman.io/gid: "65534"
 spec:
@@ -40,7 +36,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: ksdd2-grafana
-  annotations:                   # Grafana 는 472 사용자로 실행된다 (위와 같은 이유)
+  annotations:   # Grafana 는 472 로 실행
     volume.podman.io/uid: "472"
     volume.podman.io/gid: "0"
 spec:
@@ -52,13 +48,11 @@ spec:
 apiVersion: v1
 kind: Pod
 metadata:
-  name: ksdd2-app          # web 계층은 이 이름(ksdd2-app)으로 API 와 Grafana 에 접속한다
+  name: ksdd2-app
   labels:
     app: ksdd2
     tier: app
 spec:
-  # Prometheus · Grafana 는 공식 이미지를 쓰므로, 저장소에서 관리하는 설정 파일을 app 이미지에서 꺼내 공유 볼륨에 복사한다
-  # (빌드를 3번으로 유지하면서 설정은 저장소 파일 그대로 쓰기 위해)
   initContainers:
     - name: monitoring-config
       image: localhost/ksdd2/app:v1
@@ -72,9 +66,6 @@ spec:
     - name: mlflow
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
-      # 메타데이터는 운영과 같이 DB. DB 드라이버는 운영과 같은 psycopg2. psycopg(v3)로 바꾸면 모델 버전 조회가 실패한다 (app 이미지 Containerfile 참고)
-      # 로컬에서 새로 정한 인자(모델 파일 위치 /mlartifacts, --no-serve-artifacts, --workers 1)와 그 이유는 start.sh(mlflow 모드)에 있고,
-      # 여기에는 운영(mlops 스택)에서 온 인자만 넘긴다
       command:
         - sh
         - -c
@@ -88,14 +79,14 @@ spec:
         - name: DB_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
       ports:
-        - {containerPort: 5000, hostPort: 5000, hostIP: 127.0.0.1}   # MLflow 화면 (이 컴퓨터에서만)
+        - {containerPort: 5000, hostPort: 5000, hostIP: 127.0.0.1}
       volumeMounts:
         - {name: mlartifacts, mountPath: /mlartifacts}
 
     - name: api
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
-      command: [/app/local/start.sh, api]   # 운영 모델 등록 · 데모 관리자 생성 · 기본 모델 선택 후 API 실행
+      command: [/app/local/start.sh, api]
       env:
         - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
         - {name: INFERENCE_DB_HOST, value: ksdd2-db}
@@ -105,29 +96,23 @@ spec:
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
         - name: INFERENCE_DB_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
-        - {name: GPU_TRAINING_URL, value: "http://127.0.0.1:8100"}   # 재학습 버튼 → 같은 Pod 의 학습 서버
+        - {name: GPU_TRAINING_URL, value: "http://127.0.0.1:8100"}
         - name: GPU_TRAINING_TOKEN
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
-        # 검사 이미지 저장(INFERENCE_IMAGE_STORE=local)과 크래시 위치 기록(PYTHONFAULTHANDLER)은 이미지 기본값 (app 이미지 Containerfile 의 ENV),
-        # 저장 폴더 /data/inference 는 코드 기본값 (serving/api/image_store.py)
-        - name: ADMIN_PASSWORD   # 데모 관리자 admin@example.com (이메일은 bootstrap.py 기본값)
+        - name: ADMIN_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-password}}
       volumeMounts:
         - {name: inference-images, mountPath: /data/inference}
-        - {name: mlartifacts, mountPath: /mlartifacts}   # 모델 파일을 직접 읽음 + 처음 실행 때 운영 모델 등록(쓰기)
+        - {name: mlartifacts, mountPath: /mlartifacts}
 
-    # 학습 서버: 운영 GPU 서버의 코드(model/gpu_training_api.py · run_training.sh)를 그대로 CPU 로 실행한다
     - name: trainer
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
-      command: [/app/local/start.sh, trainer]   # 구형 CPU 설정 후 학습 서버를 127.0.0.1:8100 에 띄운다
+      command: [/app/local/start.sh, trainer]
       env:
         - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
         - name: GPU_TRAINING_TOKEN
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
-        # 학습 직전에 기본 데이터 + 작업자가 확정한 검사 이미지로 학습 폴더를 만든다 (model/run_training.sh → build_dataset.py).
-        # 학습 폴더 · 준비 명령은 이미지 기본값(app 이미지 Containerfile 의 ENV), 데이터 폴더 · DB 주소 · 이름 · 포트는 build_dataset.py 기본값.
-        # DB 계정 · 비밀번호는 db 계층과 같은 ConfigMap 값을 받는다
         - name: INFERENCE_DB_USER
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
         - name: INFERENCE_DB_PASSWORD
@@ -135,23 +120,22 @@ spec:
       volumeMounts:
         - {name: inference-images, mountPath: /data/inference, readOnly: true}
         - {name: train-work, mountPath: /work}
-        - {name: mlartifacts, mountPath: /mlartifacts}   # 학습한 모델을 직접 저장
+        - {name: mlartifacts, mountPath: /mlartifacts}
 
-    # 실험 비교 대시보드 (운영 mlops 서버의 experiments-ui 와 같은 코드)
     - name: experiments-ui
       image: localhost/ksdd2/app:v1
       imagePullPolicy: IfNotPresent
-      workingDir: /app/experiments-ui   # .streamlit/config.toml 을 이 폴더에서 읽는다
+      workingDir: /app/experiments-ui
       command: [streamlit, run, app.py, --server.port, "8501", --server.address, 0.0.0.0]
       env:
         - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
       ports:
-        - {containerPort: 8501, hostPort: 8502, hostIP: 127.0.0.1}   # 운영과 같은 8502 (이 컴퓨터에서만)
+        - {containerPort: 8501, hostPort: 8502, hostIP: 127.0.0.1}
       volumeMounts:
-        - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}   # 실험 결과 파일(scores.csv 등)을 직접 읽음
+        - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
 
     - name: prometheus
-      image: docker.io/prom/prometheus:v3.15.1   # 운영 당시 실행 버전
+      image: docker.io/prom/prometheus:v3.15.1
       imagePullPolicy: IfNotPresent
       args:
         - --config.file=/etc/prometheus/config/prometheus.yml
@@ -162,11 +146,10 @@ spec:
         - {name: prometheus-data, mountPath: /prometheus}
 
     - name: grafana
-      image: docker.io/grafana/grafana:13.3.0   # 운영 당시 실행 버전
+      image: docker.io/grafana/grafana:13.3.0
       imagePullPolicy: IfNotPresent
       env:
-        # 운영과 같은 인증 방식: 검사 화면에 로그인한 사용자를 nginx 가 X-WEBAUTH-USER 헤더로 넘기고,
-        # Grafana 는 그 헤더를 web 계층 nginx 주소(infra/local/up.sh 가 고정하는 192.168.220.10)에서 온 것만 믿는다
+        # nginx(192.168.220.10)에서 온 X-WEBAUTH-USER 헤더만 믿는다
         - {name: GF_SERVER_ROOT_URL, value: "http://localhost:8080/grafana/"}
         - {name: GF_SERVER_SERVE_FROM_SUB_PATH, value: "true"}
         - {name: GF_SECURITY_ALLOW_EMBEDDING, value: "true"}
@@ -178,7 +161,7 @@ spec:
         - {name: GF_AUTH_PROXY_WHITELIST, value: 192.168.220.10}
         - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
         - {name: GF_USERS_AUTO_ASSIGN_ORG_ROLE, value: Viewer}
-        - name: GRAFANA_READER_PASSWORD   # 데이터 소스 설정(datasources.yaml)이 읽는 값
+        - name: GRAFANA_READER_PASSWORD
           valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: grafana-reader-password}}
       volumeMounts:
         - {name: grafana-provisioning, mountPath: /etc/grafana/provisioning}
@@ -191,4 +174,4 @@ spec:
     - {name: grafana-data, persistentVolumeClaim: {claimName: ksdd2-grafana}}
     - {name: prometheus-config, emptyDir: {}}
     - {name: grafana-provisioning, emptyDir: {}}
-    - {name: train-work, emptyDir: {}}       # 학습할 때마다 새로 만드는 학습 폴더
+    - {name: train-work, emptyDir: {}}

@@ -1,15 +1,6 @@
-"""app 이미지를 빌드할 때 GitHub Release 에서 데이터셋과 모델 파일을 받는다.
-
-왜 빌드할 때 받는가
-  - NHN Object Storage 는 부트캠프 계정이 끝나면 사라지므로, 지원 시점에도 동작하도록 GitHub Release 에 둔다.
-  - 빌드할 때 받아 이미지에 넣으면, 빌드한 뒤에는 인터넷 없이 실행된다.
-  - sha256 을 확인해, 누가 빌드해도 같은 데이터 · 모델로 실행된다.
-
-목록은 containers/app/assets/assets.json 하나에서 관리한다. sha256 이 비어 있으면 아직 올리지 않은 것으로 보고 건너뛴다.
+"""빌드할 때 GitHub Release 에서 데이터셋 · 모델을 받아 sha256 을 확인하고 푼다 (sha256 이 빈 항목은 건너뜀).
 
 사용: python fetch_assets.py <assets.json> <저장 폴더>
-  <저장 폴더>/dataset/정상, 유형 폴더 4개, coco.json   데이터셋 (압축을 푼 상태, containers/app/assets/pack_dataset.py 구조)
-  <저장 폴더>/models/<파일 이름>          모델 묶음 (처음 실행할 때 containers/app/bootstrap.py 가 MLflow 에 등록)
 """
 import hashlib
 import json

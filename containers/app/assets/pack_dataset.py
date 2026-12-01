@@ -1,20 +1,7 @@
-"""로컬 실행용 데이터셋을 GitHub Release 에 올릴 압축 파일로 만든다. (팀이 한 번만 실행)
-
-이상 탐지와 결함 분류는 같은 이미지를 쓰므로 데이터셋을 한 벌만 둔다 (분류 모델 데이터셋 구조).
-이상 탐지용 normal/ · anomaly/ 는 학습 직전에 containers/app/build_dataset.py 가 여기서 만든다.
-
-입력
-  <분류 데이터셋 폴더>/정상, 갈적색결함, 청색 결함, 표면 결함, 흑색 결함   (184×597 png)
-  <coco.json>   WISE 에서 그린 바운딩 박스와 박스별 결함 유형
-  결함마스크(_GT)는 학습에 쓰지 않아 넣지 않는다 (정답은 박스, 섞인 이미지의 유형도 박스의 유형으로 정함)
-
-출력: ksdd2-dataset.tar.gz 와 sha256 → containers/app/assets/assets.json 의 dataset 항목에 적는다.
-  정상/ · 유형 폴더 4개 · coco.json(고른 이미지의 박스만) · LICENSE-DATASET.txt(출처 · 라이선스)
-
-크기: 전체를 넣으면 Release 와 CPU 학습에 무거워, 정상은 --normal 장 수만큼 시드 42 로 고른다.
-      결함은 기본으로 모두 넣는다 (유형별 장 수가 적어 줄이면 분류 학습이 안 됨). 줄이려면 --defect.
+"""로컬용 데이터셋(정상 일부 + 결함 전부 + coco.json + 라이선스)을 Release 용 tar.gz 로 묶는다 (팀이 한 번 실행, 이미지에 안 들어감).
 
 사용: python containers/app/assets/pack_dataset.py <분류 데이터셋 폴더> <coco.json> [--normal 300] [--defect N] [--out ksdd2-dataset.tar.gz]
+출력의 sha256 을 assets.json 의 dataset 항목에 적는다.
 """
 import argparse
 import hashlib

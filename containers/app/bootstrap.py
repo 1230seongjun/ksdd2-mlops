@@ -1,16 +1,6 @@
-"""추론 API 를 띄우기 전에 한 번 실행하는 준비 단계 (containers/app/start.sh api 가 호출).
+"""추론 API 시작 전 준비 (start.sh api 가 호출): DB · MLflow 대기 → 운영 모델 v1 등록 → 데모 관리자 생성 → 기본 모델 선택.
 
-1. DB 와 MLflow 가 응답할 때까지 기다린다 (계층마다 Pod 가 따로 떠서 순서가 보장되지 않기 때문).
-2. 이미지에 들어 있는 운영 모델(GitHub Release)을 로컬 MLflow 에 v1 로 등록한다.
-   - 로컬에는 모델마다 운영 모델 하나만 넣으므로 운영 번호(예: v5)를 맞추지 않고 v1 부터 시작한다.
-     운영에서 몇 번이었는지는 버전 태그 prod_version 에 남는다. 로컬에서 재학습한 모델은 v2, v3 … 가 된다.
-   - 이미 버전이 하나라도 있으면 건너뛴다 (API 를 다시 시작해도 중복 등록되지 않음).
-3. 데모 관리자 계정을 만든다 (이미 있으면 비밀번호만 데모 값으로 맞춤).
-   ADMIN_PASSWORD 가 있을 때만 만든다. 이메일은 ADMIN_EMAIL, 없으면 admin@example.com (README 의 데모 계정).
-4. 기본으로 쓸 모델을 고른다: 이상 탐지는 가장 최근 버전, 분류는 그 버전의 classifier_version 태그(없으면 가장 최근 버전).
-   추론 API 는 MODEL_URI 를 숫자 버전으로만 받으므로(db.model_version) 여기서 숫자로 정해 넘긴다.
-
-마지막 줄에 셸에서 eval 할 export 문을 출력한다. 진행 상황은 표준 오류로 출력한다.
+표준 출력 마지막 줄은 셸에서 eval 할 export 문이고, 진행 로그는 표준 오류로 낸다.
 """
 import contextlib
 import json
@@ -38,7 +28,7 @@ def wait(name: str, check, seconds: int = 180) -> None:
             check()
             log(f"{name} 준비됨")
             return
-        except Exception as error:   # 아직 뜨는 중
+        except Exception as error:
             if time.monotonic() > deadline:
                 raise RuntimeError(f"{name} 에 연결하지 못했습니다: {error}") from error
             time.sleep(2)
@@ -112,10 +102,7 @@ def default_models(client: MlflowClient) -> tuple[str, str]:
 
 
 def main() -> None:
-    # 표준 출력은 start.sh(api 모드)가 eval 하는 export 한 줄만 내보내야 한다.
-    # MLflow 가 run 을 끝낼 때 표준 출력에 "🏃 View run … at: …" 를 찍어서, 처음 실행(운영 모델 등록)에서
-    # eval 이 실패해 API 컨테이너가 한 번 죽었다가 다시 떴다(CI 에서 확인). 그래서 작업하는 동안의
-    # 표준 출력은 모두 표준 오류(로그)로 돌리고, 마지막 export 만 원래 표준 출력으로 내보낸다.
+    # MLflow 가 표준 출력에 찍는 로그가 eval 을 깨뜨리지 않게, export 줄 외에는 표준 오류로 돌린다
     with contextlib.redirect_stdout(sys.stderr):
         import db
         client = MlflowClient(os.environ["MLFLOW_TRACKING_URI"])

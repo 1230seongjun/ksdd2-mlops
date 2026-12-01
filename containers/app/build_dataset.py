@@ -1,28 +1,7 @@
-"""재학습 직전에 학습 폴더를 새로 만든다: 기본 데이터셋 + 작업자가 확정한 검사 이미지.
+"""재학습 직전 학습 폴더 생성: 기본 데이터셋 + 작업자가 확정(finalized)한 검사 이미지.
 
-model/run_training.sh 가 PREPARE_DATASET_CMD 로 호출한다 (로컬 실행에서만 설정됨).
-
-기본 데이터셋은 한 벌(분류 모델 구조: 정상 · 유형 폴더 · coco.json)이고, 모델마다 필요한 모양을 여기서 만든다.
-  anomaly     → $DATASET_ROOT/anomaly/normal   = 정상
-                $DATASET_ROOT/anomaly/anomaly  = 유형 폴더 4개를 합친 것 (같은 이미지는 한 장)
-  classifier  → $DATASET_ROOT/classifier/      = 기본 데이터셋 그대로 (+ coco.json)
-
-왜 작업자가 확정한 이미지만 쓰는가
-  모델이 혼자 판정한 이미지까지 학습에 넣으면, 모델이 자신의 오판을 정답으로 다시 배운다.
-  그래서 재검토에서 작업자가 확정한(review_status = 'finalized') 이미지만 쓴다.
-    - 정상으로 확정 → 정상 (모델이 불량으로 잘못 본 정상: 학습에 가장 도움이 되는 이미지)
-    - 결함으로 확정 → 결함. 분류 학습에는 작업자가 고른 유형 폴더에 넣고, 작업자가 그린 박스를 그 유형으로 coco.json 에 더한다
-      (박스가 없으면 분류 학습에는 넣지 않는다: 학습 코드가 결함 이미지마다 박스를 요구함)
-
-학습 폴더는 매번 지우고 다시 만들어, 어떤 데이터로 학습했는지가 이 실행의 학습 로그 한 곳에 남게 한다.
-
-사용: python build_dataset.py <anomaly|classifier>
-환경변수
-  DATASET_ROOT         학습 폴더 (학습 코드 config.py 도 같은 값을 읽어서 이미지 ENV 하나로 둔다, containers/app/Containerfile)
-  BASE_DATASET_DIR     기본 데이터셋 (기본값 /opt/ksdd2/dataset: 빌드할 때 fetch_assets.py 가 푼 곳)
-  INFERENCE_IMAGE_DIR  추론 API 가 저장한 검사 이미지 (기본값 /data/inference: 추론 API image_store.py 와 같음)
-  INFERENCE_DB_*       검사 이력 DB. 주소 · 이름 · 포트는 기본값(ksdd2-db · inference · 5432: 3계층의 db Pod 이름과 DB),
-                       계정 · 비밀번호는 실행할 때 받는다 (db 계층과 같은 ConfigMap 값)
+model/run_training.sh 가 PREPARE_DATASET_CMD 로 호출한다.  사용: python build_dataset.py <anomaly|classifier>
+모델이 혼자 판정한 이미지는 넣지 않는다 (자기 오판을 정답으로 다시 배우지 않게).
 """
 import json
 import os
@@ -35,7 +14,7 @@ from PIL import Image
 
 NORMAL = "정상"
 CLASSES = ["갈적색결함", "청색 결함", "표면 결함", "흑색 결함"]   # model/분류 모델/config.yaml 의 LABEL_DIR_NAMES
-# 검사 이력 DB 의 결함 유형 코드(serving/api/model_service.py DEFECT_TYPES 의 반대 방향) → 유형 폴더
+# 검사 이력 DB 의 결함 유형 코드 → 유형 폴더
 TYPE_FOLDERS = {"brown": "갈적색결함", "blue": "청색 결함", "surface": "표면 결함", "black": "흑색 결함"}
 
 
