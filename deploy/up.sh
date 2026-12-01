@@ -6,9 +6,10 @@
 #
 # --build 는 아래 세 명령을 하나씩 차례로 실행하는 것과 같다 (동시에 빌드하면 디스크 · 메모리를 한꺼번에 써서
 # 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
-#   podman build -f Containerfile.db  -t localhost/ksdd2/db:v1  .
-#   podman build -f Containerfile.app -t localhost/ksdd2/app:v1 .
-#   podman build -f Containerfile.web -t localhost/ksdd2/web:v1 .
+#   git clone --depth 1 --branch <ref> <repo> deploy/app/.assets
+#   podman build --network host --secret id=netrc,src=$HOME/.netrc -f Containerfile.db  -t localhost/ksdd2/db:v1  .
+#   podman build --network host --secret id=netrc,src=$HOME/.netrc -f Containerfile.app -t localhost/ksdd2/app:v1 .
+#   podman build --network host --secret id=netrc,src=$HOME/.netrc -f Containerfile.web -t localhost/ksdd2/web:v1 .
 #
 # 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그)는
 # 팀원 local-3tier 브랜치의 scripts/local.sh 방식을 가져와 이 구성(kube play, Pod 3개)에 맞춘 것이다.
@@ -33,7 +34,7 @@ for arg in "$@"; do
         *) echo "알 수 없는 옵션: $arg (deploy/up.sh --help)" >&2; exit 2 ;;
     esac
 done
-PORTS=(8080 5000 8502) # 검사 화면 · MLflow · 실험 대시보드 (모두 127.0.0.1 에만 열림)
+PORTS=(8080 5001 8502) # 검사 화면 · MLflow · 실험 대시보드 (모두 127.0.0.1 에만 열림)
 
 # ---------- 출력 ----------
 ok()      { printf '  ✓ %s\n' "$*"; }
@@ -202,13 +203,31 @@ fi
 # 빌드 전 이미지 ID 를 기억해 두었다가, 새 이미지로 Pod 를 다시 띄운 뒤 이 구성의 옛 이미지만 지운다
 OLD_IMAGES=()
 if [ "$BUILD" -eq 1 ]; then
+    # 데이터셋 · 모델 받기
+    ASSETS_DIR="$ROOT/deploy/app/.assets"
+    ASSETS_REPO="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["repo"])' "$ROOT/deploy/app/assets.json")"
+    ASSETS_REF="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["ref"])' "$ROOT/deploy/app/assets.json")"
+    if [ "$(git -C "$ASSETS_DIR" describe --tags 2>/dev/null || true)" != "$ASSETS_REF" ]; then
+        rm -rf "$ASSETS_DIR"
+        run_step "데이터셋 · 모델 받기 ($ASSETS_REF)" assets.log \
+            git clone --quiet --depth 1 --branch "$ASSETS_REF" "$ASSETS_REPO" "$ASSETS_DIR"
+    fi
+    # LFS 본문 확인
+    if grep -rlI '^version https://git-lfs' --exclude-dir=.git "$ASSETS_DIR" >/dev/null; then
+        rm -rf "$ASSETS_DIR"
+        die "LFS 파일 본문을 받지 못했습니다 → git-lfs 설치 후 'git lfs install' 하고 다시 실행"
+    fi
+    # Nexus 인증 확인
+    [ -f "$HOME/.netrc" ] || die "~/.netrc(Nexus pip-reader)가 없습니다 → platform 저장소 README 참고"
+
     section "빌드" "이미지 3개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
     for tier in "${TIERS[@]}"; do
         old="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
         hint=""
         [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch · 데이터셋 · 모델을 받느라 오래 걸립니다"
         run_long "$tier 이미지$hint" "build-$tier.log" \
-            podman build -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:v1" "$ROOT"
+            podman build --network host --secret id=netrc,src="$HOME/.netrc" \
+                -f "$ROOT/Containerfile.$tier" -t "localhost/ksdd2/$tier:v1" "$ROOT"
         new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1")"
         [ -n "$old" ] && [ "$old" != "$new" ] && OLD_IMAGES+=("$old")
     done

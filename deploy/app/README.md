@@ -6,8 +6,7 @@ app 이미지(`Containerfile.app`)에 `/app/local/`로 들어가는 파일입니
 
 | 파일 | 내용 |
 |---|---|
-| `assets.json` | GitHub Release `assets-v1`에서 받을 데이터셋 · 모델 목록과 sha256 |
-| `fetch_assets.py` | 빌드할 때 위 목록을 받아 sha256을 확인하고 `/opt/ksdd2`에 풉니다 |
+| `assets.json` | 데이터셋 · 모델 · 가중치를 받을 Gitea 저장소(`ksdd2-assets`)와 태그, 모델 목록 |
 
 ## 실행할 때
 

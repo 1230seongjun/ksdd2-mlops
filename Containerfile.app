@@ -5,9 +5,13 @@
 # 서비스마다 이미지를 나누면 빌드가 여러 번 필요하고 버전이 어긋날 수 있어, 한 이미지에 넣고 실행 명령만 다르게 한다(deploy/app.yaml).
 FROM docker.io/library/python:3.11-slim
 
-# 운영 추론 API(serving/api/Dockerfile)와 같은 CPU 버전의 PyTorch
-RUN pip install --no-cache-dir torch==2.11.0 torchvision==0.26.0 \
-    --index-url https://download.pytorch.org/whl/cpu
+# 라이브러리 저장소: Nexus
+ARG PIP_INDEX_URL=http://nexus.zerodefect.internal:8081/repository/pypi-group/simple
+ARG PIP_TRUSTED_HOST=nexus.zerodefect.internal
+
+# PyTorch (CPU)
+RUN --mount=type=secret,id=netrc,target=/root/.netrc \
+    pip install --no-cache-dir torch==2.11.0+cpu torchvision==0.26.0+cpu
 
 # 각 서비스의 의존성 목록을 운영과 같은 파일에서 그대로 설치한다 (목록을 새로 만들지 않아 운영과 어긋나지 않게)
 COPY serving/api/requirements.txt /tmp/requirements/api.txt
@@ -19,21 +23,25 @@ COPY infra/mlops/experiments-ui/requirements.txt /tmp/requirements/experiments-u
 #                                   (학습 코드 storage.py 도 버킷을 쓸 때만 boto3 를 불러온다)
 #   (psycopg2-binary 는 남긴다: MLflow 를 psycopg(v3)로 붙이면 모델 버전 조회가
 #    'integer = character varying' 오류로 실패해 추론 API 가 모델을 못 불러온다(확인함). 운영과 같은 psycopg2 를 쓴다)
-RUN pip install --no-cache-dir \
+RUN --mount=type=secret,id=netrc,target=/root/.netrc \
+    pip install --no-cache-dir \
       -r /tmp/requirements/api.txt -r /tmp/requirements/model.txt \
       -r /tmp/requirements/mlflow.txt -r /tmp/requirements/experiments-ui.txt \
  && pip uninstall -y boto3 botocore s3transfer \
  && rm -rf /tmp/requirements
 
-# 사전학습 가중치를 미리 받아 둔다 → 재학습할 때 인터넷이 없어도 시작
-#   이상 탐지 백본: Wide ResNet50-2 (ImageNet V1)  /  결함 분류 U-Net 인코더: ResNet34 (ImageNet, model/분류 모델/config.yaml 의 ENCODER)
+# 데이터셋 · 모델 · 사전학습 가중치: Gitea ksdd2-assets (ADD 는 tar.gz 를 풀어서 넣는다)
+ENV TORCH_HOME=/opt/cache/torch \
+    HF_HOME=/opt/cache/huggingface \
+    HF_HUB_OFFLINE=1
+ADD deploy/app/.assets/dataset/ksdd2-dataset.tar.gz /opt/ksdd2/dataset/
+ADD deploy/app/.assets/weights/pretrained-weights.tar.gz /opt/cache/
+COPY deploy/app/.assets/models/*/*.tar.gz /opt/ksdd2/models/
+COPY deploy/app/assets.json /opt/ksdd2/assets.json
+
+# 사전학습 가중치: 캐시에서 불러오는지 확인
 RUN python -c "from torchvision.models import wide_resnet50_2, Wide_ResNet50_2_Weights as W; wide_resnet50_2(weights=W.IMAGENET1K_V1)" \
  && python -c "import segmentation_models_pytorch as smp; smp.Unet('resnet34', encoder_weights='imagenet', classes=5)"
-
-# 데이터셋과 운영 모델을 GitHub Release 에서 받아 sha256 을 확인한다 (목록: deploy/app/assets.json)
-# 코드보다 먼저 받아서, 코드만 고쳤을 때는 이 단계를 다시 하지 않게 한다
-COPY deploy/app/assets.json deploy/app/fetch_assets.py /tmp/assets/
-RUN python /tmp/assets/fetch_assets.py /tmp/assets/assets.json /opt/ksdd2 && rm -rf /tmp/assets
 
 # 서비스 코드: 운영과 같은 파일을 그대로 쓴다
 COPY serving/api/ /app/api/

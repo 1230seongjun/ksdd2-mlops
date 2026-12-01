@@ -1,4 +1,5 @@
 # 데이터셋 (CC BY-NC-SA, 저장소에 올리지 않음)
+deploy/app/.assets/
 data/
 datasets/
 *.zip
