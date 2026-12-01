@@ -5,6 +5,7 @@
 - 구성: db · app · web 컨테이너를 Podman Pod 하나(`ksdd2`)에 넣습니다. 컨테이너끼리는 `127.0.0.1`로 부릅니다.
 - 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋은 이미지에 넣지 않습니다. Pod가 시작할 때 SeaweedFS에서 받아 오므로 실행 직후 바로 검사할 수 있습니다.
 - 왜 이렇게 구성했는지는 [로컬 실행 설계](docs/local-run-design.md), 프로젝트 전체 소개는 [README](README.md)에 있습니다.
+- 같은 이미지를 Kubernetes(kind)에 올려 계층마다 Pod를 나누는 방법(0.7)은 [11절](#11-kuberneteskind로-실행-07)에 있습니다.
 
 ---
 
@@ -292,3 +293,22 @@ deploy/up.sh --build        # 바뀐 이미지만 실제로 다시 빌드되고(
 | 빌드 중 디스크 부족 | `podman system df`로 확인하고 `podman image prune`으로 안 쓰는 이미지를 지웁니다 |
 | 모니터링 탭에 "Dashboard not found" | 대시보드를 넣기 전에 만든 app 이미지입니다. `git pull` 후 `deploy/up.sh --build` |
 | 브라우저에서 접속이 안 됨(가상머신) | 포트가 `127.0.0.1`에만 열려 있습니다. 5단계의 SSH 터널로 접속합니다 |
+
+---
+
+## 11. Kubernetes(kind)로 실행 (0.7)
+
+위 1~10절은 podman Pod 하나 구성입니다. 같은 기능을 Kubernetes에 올려 db · app · web을 각각 다른 Pod로 나눠 띄울 수도 있습니다. 클러스터는 kind로 podman 위에 만들고, 노드는 관리용 1개와 일꾼 2개입니다.
+
+준비물은 이 문서 2절의 SeaweedFS와 비밀값 파일에 kind · kubectl이 더해집니다. 처음 한 번 서버 설정(프로세스 수 제한, `kind` 네트워크 대역)을 하고 나면 아래 순서로 올립니다.
+
+```bash
+kind create cluster --config deploy/k8s/kind-config.yaml      # 클러스터
+# 이미지 3개를 :0.7 로 빌드해 kind load image-archive 로 노드에 넣기
+podman network connect --ip 172.30.0.100 kind seaweedfs       # SeaweedFS를 클러스터에서 보이게
+kubectl apply -f deploy/k8s/namespace.yaml
+K8S_NAMESPACE=ksdd2 deploy/secrets.sh                         # 같은 비밀값을 Secret으로
+kubectl apply -k deploy/k8s
+```
+
+검사 화면은 `http://localhost:8081`입니다. 8080은 podman Pod 하나 구성이 쓰므로 두 구성을 한 서버에서 함께 띄울 수 있습니다. 서버 설정, 이미지 넣는 명령, 접속, 다시 반영, 종료, 알고 쓰는 한계는 [deploy/k8s/README.md](deploy/k8s/README.md)에 있습니다.

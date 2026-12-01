@@ -134,6 +134,10 @@ deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → Pod 실행
 - 포트는 모두 `127.0.0.1`에만 열립니다. 가상머신에서 실행했다면 SSH 터널(`ssh -L 8080:127.0.0.1:8080 …`)로 접속합니다.
 - 비밀값(DB 비밀번호, 관리자 계정, 학습 서버 토큰, S3 키)은 저장소에 두지 않습니다. 필요한 키 목록은 [`deploy/secrets.env.example`](deploy/secrets.env.example)에 있습니다.
 
+### 4. Kubernetes(kind)로 실행하기 (0.7)
+
+같은 이미지를 Kubernetes에 올리면 db · app · web이 각각 다른 Pod로 뜨고, 계층끼리는 Service 이름으로 부릅니다. 클러스터는 kind로 podman 위에 만듭니다(노드 3개). 스키마 적용과 데이터 받기는 init 컨테이너가 하므로 스크립트 없이 `kubectl apply -k deploy/k8s`로 올라갑니다. 검사 화면은 `localhost:8081`이고, 순서와 한계는 [deploy/k8s/README.md](deploy/k8s/README.md)에 있습니다.
+
 <br>
 
 ---
@@ -419,6 +423,7 @@ flowchart LR
 ```
 Containerfile.db · .app · .web   로컬 실행 이미지 3개 (db · app · web 계층)
 deploy/               로컬 실행: Pod 매니페스트(kube play) · 실행/종료 스크립트 · 계층별 설정
+└── k8s/              Kubernetes(kind) 구성 (0.7): 계층별 매니페스트 · kind 클러스터 설정
 serving/
 ├── api/              추론 API (FastAPI)
 ├── web/              검사 화면
@@ -491,6 +496,8 @@ python summary.py
 - [x] 검사 이미지 저장 · 작업자가 확정한 이미지로 재학습 (로컬 실행. 운영은 저장 비용 때문에 저장하지 않음)
 - [x] 노트북 한 대에서 실행하는 3계층 로컬 구성 (데이터셋 · 모델은 GitHub Release)
 - [x] 온프레미스 v0.6: Pod 하나 구성, 데이터셋 · 모델은 SeaweedFS, 비밀값은 podman secret
+- [x] 온프레미스 v0.7: kind 클러스터에 db · app · web을 Pod별로 배포, 스키마 적용은 init 컨테이너로
+- [ ] 온프레미스: NetworkPolicy로 계층 사이 접근 막기, 이미지 레지스트리
 - [ ] 폐기한 0.88 기준의 Grafana 패널 · 변수 · iframe URL · 관련 알림 정리
 - [ ] 재검사 후 이전 재검토 대기 기록 처리 검증
 - [x] GPU 서버 재학습 (cron 주 1회 · 관리자 버튼) → MLflow 등록 → 자동 배포
