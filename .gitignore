@@ -8,6 +8,7 @@ datasets/
 .env
 .env.*
 !.env.example
+deploy/site.env
 *.pem
 *.key
 

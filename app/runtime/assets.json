@@ -1,6 +1,6 @@
 {
-  "_설명": "app 이미지에 넣는 파일 목록. repo 의 ref(태그)에서 받는다.",
-  "repo": "ssh://git@git.zerodefect.internal:2222/zerodefect/ksdd2-assets.git",
+  "_설명": "app 이미지에 넣는 파일 목록. repo 의 ref(태그)에서 받는다. 사내 Gitea 는 ZD_ASSETS_REPO 로 덮어씀",
+  "repo": "https://kch-gitea.lab.terminal-lab.kr/zerodefect/ksdd2-assets.git",
   "ref": "assets-v2",
   "dataset": {
     "file": "ksdd2-dataset.tar.gz",

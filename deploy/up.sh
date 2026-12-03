@@ -18,6 +18,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ROOT="$(cd .. && pwd)"
+# 사내 저장소 주소 (없으면 공개 주소: PyPI · 공개 Gitea)
+[ -f "$ROOT/deploy/site.env" ] && . "$ROOT/deploy/site.env"
 LOG_DIR="$ROOT/logs"
 TIERS=(db app web)
 MIN_PODMAN="4.9"
@@ -205,7 +207,7 @@ OLD_IMAGES=()
 if [ "$BUILD" -eq 1 ]; then
     # 데이터셋 · 모델 받기
     ASSETS_DIR="$ROOT/app/.assets"
-    ASSETS_REPO="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["repo"])' "$ROOT/app/runtime/assets.json")"
+    ASSETS_REPO="${ZD_ASSETS_REPO:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["repo"])' "$ROOT/app/runtime/assets.json")}"
     ASSETS_REF="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["ref"])' "$ROOT/app/runtime/assets.json")"
     if [ "$(git -C "$ASSETS_DIR" describe --tags 2>/dev/null || true)" != "$ASSETS_REF" ]; then
         rm -rf "$ASSETS_DIR"
@@ -218,13 +220,22 @@ if [ "$BUILD" -eq 1 ]; then
         die "LFS 파일 본문을 받지 못했습니다 → git-lfs 설치 후 'git lfs install' 하고 다시 실행"
     fi
 
+    # 사내 devpi 를 쓰면 PyPI · PyTorch 대신 그곳에서만 받는다
+    APP_ARGS=()
+    if [ -n "${ZD_PIP_INDEX_URL:-}" ]; then
+        pip_host="$(python3 -c 'import sys,urllib.parse;print(urllib.parse.urlparse(sys.argv[1]).hostname)' "$ZD_PIP_INDEX_URL")"
+        APP_ARGS=(--build-arg "PIP_INDEX_URL=$ZD_PIP_INDEX_URL" --build-arg "PIP_TRUSTED_HOST=$pip_host" --build-arg "PIP_EXTRA_INDEX_URL=")
+    fi
+
     section "빌드" "이미지 3개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
     for tier in "${TIERS[@]}"; do
         old="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
         hint=""
         [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch · 데이터셋 · 모델을 받느라 오래 걸립니다"
+        extra=()
+        [ "$tier" = app ] && extra=("${APP_ARGS[@]}")
         run_long "$tier 이미지$hint" "build-$tier.log" \
-            podman build --network host \
+            podman build --network host "${extra[@]}" \
                 -f "$ROOT/$tier/Containerfile" -t "localhost/ksdd2/$tier:v1" "$ROOT"
         new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1")"
         [ -n "$old" ] && [ "$old" != "$new" ] && OLD_IMAGES+=("$old")

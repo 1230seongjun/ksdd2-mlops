@@ -1,0 +1,16 @@
+# Jenkins 빌드 에이전트: buildah 로 이미지 빌드 · push (Jenkinsfile 의 agent label 'buildah')
+FROM docker.io/jenkins/inbound-agent:jdk21
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        buildah \
+        crun \
+        netavark \
+        aardvark-dns \
+        git-lfs \
+        python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV STORAGE_DRIVER=vfs \
+    BUILDAH_RUNTIME=/usr/bin/crun
+USER jenkins

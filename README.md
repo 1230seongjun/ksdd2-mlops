@@ -80,18 +80,18 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 
 운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 3계층으로 다시 구성했습니다. 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 함께 들어가서, 실행하면 바로 검사할 수 있습니다. 자세한 순서 · 확인 명령 · 문제 해결은 [실행 가이드(docs/build.md)](docs/build.md)에, 바꾼 이유와 구성, 실행해 보며 고친 문제는 [로컬 실행 설계](docs/local-run-design.md)에 정리했습니다.
 
-**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상 · 디스크 여유 15GB 정도(app 이미지에 PyTorch가 들어갑니다) · 메모리 4GB 이상(결함 분류 재학습은 8GB 권장) · 사내 저장소 서버(Gitea · zot · devpi, `zerodefect/platform` 저장소) — 외부 인터넷은 쓰지 않음
+**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상 · 디스크 여유 15GB 정도(app 이미지에 PyTorch가 들어갑니다) · 메모리 4GB 이상(결함 분류 재학습은 8GB 권장) · git-lfs · 인터넷(PyPI · Docker Hub · 공개 Gitea). 사내 저장소(Gitea · zot · devpi)를 쓰려면 [ci/README.md](ci/README.md)
 
 ### 1. 빌드하고 실행하기
 
 ```bash
-git clone ssh://git@git.zerodefect.internal:2222/zerodefect/ksdd2-mlops.git
+git clone https://kch-gitea.lab.terminal-lab.kr/zerodefect/ksdd2-mlops.git
 cd ksdd2-mlops
 deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`db/` · `app/` · `web/`의 `Containerfile`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. 빌드 전에 데이터셋 · 모델 · 사전학습 가중치를 Gitea `ksdd2-assets`(LFS)에서 받고, 라이브러리는 devpi, 베이스 이미지는 zot에서 받습니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
+- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`db/` · `app/` · `web/`의 `Containerfile`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. 빌드 전에 데이터셋 · 모델 · 사전학습 가중치를 Gitea `ksdd2-assets`(LFS)에서 받습니다. 라이브러리 · 베이스 이미지는 기본으로 PyPI · Docker Hub에서, 사내 저장소가 있으면 `deploy/site.env`로 바꿉니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
 - 이미 빌드했으면 `deploy/up.sh`(빌드 없이 실행), 점검만 하려면 `deploy/up.sh --check`. 빌드를 따로 하는 방법은 [docs/build.md](docs/build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
 
 | 주소 | 내용 |
@@ -387,7 +387,7 @@ flowchart LR
 
 ## 🔄 CI/CD
 
-운영 당시에는 GitHub Actions + NHN 셀프 호스티드 러너로 빌드 · 배포했습니다. 온프렘 전환(0.6)에서 GitHub Actions는 제거했고, 이후 Gitea webhook → Tekton → zot → Argo CD로 구성할 예정입니다(릴리즈 1.0).
+운영 당시에는 GitHub Actions + NHN 셀프 호스티드 러너로 빌드 · 배포했습니다. 지금은 Gitea webhook → Jenkins(buildah 에이전트) → zot으로 이미지 3개를 빌드 · push합니다(`Jenkinsfile`, 구성 방법은 [ci/README.md](ci/README.md)). 쿠버네티스 단계에서 Tekton → Argo CD로 옮길 예정입니다(릴리즈 1.0).
 
 <br>
 
@@ -406,6 +406,7 @@ app/            app 계층 이미지 — Containerfile, requirements.txt
 └── tests/        스모크 테스트
 db/             db 계층 이미지 — Containerfile, schema/*.sql, init/
 deploy/         실행 정의 — Pod 매니페스트(kube play), up.sh · down.sh, 데모 설정
+ci/             Jenkins 에이전트(Containerfile) · 다른 환경에서 빌드하는 방법 (Jenkinsfile 은 최상위)
 tools/          개발자 도구 — 데이터셋 · 모델 묶기(pack_dataset, pack_model)
 docs/           실행 가이드 · 로컬 실행 설계 · 그림
 ```
