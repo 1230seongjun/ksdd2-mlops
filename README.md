@@ -87,12 +87,12 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 ```bash
 git clone https://kch-gitea.lab.terminal-lab.kr/zerodefect/ksdd2-mlops.git
 cd ksdd2-mlops
-deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
+infra/local/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`db/` · `app/` · `web/`의 `Containerfile`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. 데이터셋 · 모델 · 사전학습 가중치는 이미지에 넣지 않고, Gitea `ksdd2-assets`(LFS)에서 받아 볼륨 `ksdd2-assets`에 한 번 풀어 둡니다(버전이 바뀌면 다시). 라이브러리 · 베이스 이미지는 기본으로 PyPI · Docker Hub에서, 사내 저장소가 있으면 `deploy/site.env`로 바꿉니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
-- 이미 빌드했으면 `deploy/up.sh`(빌드 없이 실행), 점검만 하려면 `deploy/up.sh --check`. 빌드를 따로 하는 방법은 [docs/build.md](docs/build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
+- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`containers/` 아래 `db` · `app` · `web`의 `Containerfile`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. 데이터셋 · 모델 · 사전학습 가중치는 이미지에 넣지 않고, Gitea `ksdd2-assets`(LFS)에서 받아 볼륨 `ksdd2-assets`에 한 번 풀어 둡니다(버전이 바뀌면 다시). 라이브러리 · 베이스 이미지는 기본으로 PyPI · Docker Hub에서, 사내 저장소가 있으면 `infra/local/site.env`로 바꿉니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
+- 이미 빌드했으면 `infra/local/up.sh`(빌드 없이 실행), 점검만 하려면 `infra/local/up.sh --check`. 빌드를 따로 하는 방법은 [docs/build.md](docs/build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
 
 | 주소 | 내용 |
 |---|---|
@@ -124,10 +124,10 @@ Pod 하나(`ksdd2`)에 계층별 컨테이너를 넣고, 컨테이너끼리 loca
 
 - **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 app 이미지를 빌드할 때 Gitea `ksdd2-assets`(LFS, 태그 `assets-v2`)에서 받아 넣습니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
 - **CPU 학습:** GPU 없이 돌도록 이상 탐지는 파인튜닝을 끄고 coreset 후보 수를 줄였습니다. 결함 분류는 운영과 같은 설정(최대 60에폭 · 조기 종료 15 · 배치 8)이라 CPU에서는 오래 걸립니다(2코어 기준 에폭당 약 12분).
-- **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`app/runtime/cpu-env.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
-- **종료:** `deploy/down.sh` (데이터 유지) · `deploy/down.sh --volumes` (처음 상태로)
+- **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`containers/app/runtime/cpu-env.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
+- **종료:** `infra/local/down.sh` (데이터 유지) · `infra/local/down.sh --volumes` (처음 상태로)
 - 포트는 모두 `127.0.0.1`에만 열립니다. 가상머신에서 실행했다면 SSH 터널(`ssh -L 8080:127.0.0.1:8080 …`)로 접속합니다.
-- 데모 계정 · 비밀번호는 로컬 전용 값이며 [`deploy/demo-config.yaml`](deploy/demo-config.yaml)에 있습니다.
+- 데모 계정 · 비밀번호는 로컬 전용 값이며 [`infra/local/demo-config.yaml`](infra/local/demo-config.yaml)에 있습니다.
 
 <br>
 
@@ -375,7 +375,7 @@ flowchart LR
 | **작업자** | 검사, 재검토 라벨링, 내 검사 이력 조회, 작업자 대시보드 조회 |
 | **관리자** | 작업자 기능 + 작업자 계정 초대, 모든 검사 이력 조회, 작업자 · 관리자 대시보드 조회, 재학습 실행 |
 
-서비스 로그인 세션을 Nginx · FastAPI가 검증한 뒤 사용자 식별자를 Grafana 인증 헤더로 전달합니다. Grafana 내부 권한과 UI 역할 분기로 대시보드 접근을 구분합니다. 인증 · 주소 · 검증 범위는 [서비스 문서](infra/service/README.md), 검사 · 저장 계약은 [API 문서](app/api/README.md), 화면 구조는 [웹 문서](web/static/README.md)에 정리했습니다.
+서비스 로그인 세션을 Nginx · FastAPI가 검증한 뒤 사용자 식별자를 Grafana 인증 헤더로 전달합니다. Grafana 내부 권한과 UI 역할 분기로 대시보드 접근을 구분합니다. 인증 · 주소 · 검증 범위는 [서비스 문서](infra/service/README.md), 검사 · 저장 계약은 [API 문서](serving/api/README.md), 화면 구조는 [웹 문서](serving/web/README.md)에 정리했습니다.
 
 > 운영 작업자 패널에는 폐기한 0.88 기준이 남아 있습니다. 패널 담당자와 집계 의미를 맞춘 뒤 정리할 후속 항목이며, 현재 패널 수치를 웹 재검토 대기 건수와 동일하다고 보장하지 않습니다.
 
@@ -396,25 +396,32 @@ flowchart LR
 ## 📁 저장소 구조
 
 ```
-web/            web 계층 이미지 — Containerfile, nginx 설정, 검사 화면(static)
-app/            app 계층 이미지 — Containerfile, requirements.txt
-├── api/          추론 API (FastAPI)
-├── training/     학습 코드 (anomaly: PatchCore · classifier: U-Net) · 재학습 API
-├── experiments-ui/  실험 비교 대시보드
-├── runtime/      실행 스크립트 (start-api, bootstrap, build_dataset, assets.json)
-├── monitoring/   Prometheus · Grafana 설정과 대시보드
-└── tests/        스모크 테스트
-db/             db 계층 이미지 — Containerfile, schema/*.sql, init/
-deploy/         실행 정의 — Pod 매니페스트(kube play), up.sh · down.sh, 데모 설정
-ci/             Jenkins 에이전트(Containerfile) · 다른 환경에서 빌드하는 방법 (Jenkinsfile 은 최상위)
-tools/          개발자 도구 — 데이터셋 · 모델 묶기(pack_dataset, pack_model)
-docs/           실행 가이드 · 로컬 실행 설계 · 그림
+model/                학습 코드 (anomaly: PatchCore · classifier: U-Net) · 재학습 API
+serving/
+├── api/                추론 API (FastAPI)
+├── web/                검사 화면 (정적 파일)
+└── tests/              스모크 테스트
+infra/
+├── mlops/
+│   ├── db/             검사 이력 DB 스키마 (*.sql)
+│   └── experiments-ui/ 실험 비교 대시보드
+├── service/
+│   ├── monitoring/     Prometheus · Grafana 설정과 대시보드
+│   └── nginx/          nginx 설정 템플릿
+└── local/              실행 정의 — Pod 매니페스트(kube play), up.sh · down.sh, 데모 설정
+containers/           이미지 정의 — 계층마다 Containerfile
+├── app/                Containerfile, requirements.txt, runtime/(실행 스크립트 · assets.json), assets/(데이터셋 · 모델 묶기)
+├── db/                 Containerfile, 초기화 스크립트
+└── web/                Containerfile
+ci/                   Jenkins 에이전트(Containerfile) · 다른 환경에서 빌드하는 방법 (Jenkinsfile 은 최상위)
+docs/                 실행 가이드 · 로컬 실행 설계 · 그림
 ```
 
 **폴더 규칙**
-- 최상위 폴더 하나 = 이미지 하나 (`web/`, `app/`, `db/`). 새 서비스(예: LLM)는 새 최상위 폴더로 추가합니다.
+- 팀 저장소와 같은 구조입니다: 코드는 `model/` · `serving/`, 설정은 `infra/`, 이미지를 만드는 방법은 `containers/`.
+- 이미지 안 경로(`/app/api`, `/app/model`, `/app/local` …)는 저장소 위치와 상관없이 그대로입니다.
 - 폴더 · 파일 이름은 영어 소문자와 하이픈(공백 · 한글 없음).
-- 빌드 기준 폴더(context)는 저장소 최상위: `podman build -f app/Containerfile .`
+- 빌드 기준 폴더(context)는 저장소 최상위: `podman build -f containers/app/Containerfile .`
 
 <br>
 

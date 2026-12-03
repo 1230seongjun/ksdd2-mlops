@@ -26,7 +26,7 @@ pipeline {
               set -- --build-arg "PIP_INDEX_URL=$ZD_PIP_INDEX_URL" --build-arg "PIP_TRUSTED_HOST=$host" --build-arg "PIP_EXTRA_INDEX_URL="
             fi
             buildah build --format oci --network host "$@" \
-              -f "$c/Containerfile" -t "localhost/ksdd2/$c:$IMAGE_TAG" .
+              -f "containers/$c/Containerfile" -t "localhost/ksdd2/$c:$IMAGE_TAG" .
           done
         '''
       }

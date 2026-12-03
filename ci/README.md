@@ -7,7 +7,7 @@
 ```bash
 git clone https://kch-gitea.lab.terminal-lab.kr/zerodefect/ksdd2-mlops.git
 cd ksdd2-mlops
-deploy/up.sh --build
+infra/local/up.sh --build
 ```
 
 - 필요한 것: Podman 4.9+, git-lfs(`git lfs install`), 디스크 15GB, 메모리 4GB
@@ -16,14 +16,14 @@ deploy/up.sh --build
 ## 2. 사내 저장소(Gitea · zot · devpi)를 쓸 때
 
 ```bash
-cp deploy/site.env.example deploy/site.env   # 주소를 자기 서버로 고침 (커밋하지 않음)
-deploy/up.sh --build
+cp infra/local/site.env.example infra/local/site.env   # 주소를 자기 서버로 고침 (커밋하지 않음)
+infra/local/up.sh --build
 ```
 
 | 값 | 뜻 | 비우면 |
 |---|---|---|
 | `ZD_PIP_INDEX_URL` | devpi 인덱스 | PyPI + PyTorch CPU |
-| `ZD_ASSETS_REPO` | 데이터셋 · 모델 저장소(LFS). 실행할 때 볼륨 `ksdd2-assets`에 풀어 둠 | `app/runtime/assets.json` 의 공개 주소 |
+| `ZD_ASSETS_REPO` | 데이터셋 · 모델 저장소(LFS). 실행할 때 볼륨 `ksdd2-assets`에 풀어 둠 | `containers/app/runtime/assets.json` 의 공개 주소 |
 
 베이스 이미지를 zot에서 받으려면 서버의 `/etc/containers/registries.conf.d/`에 미러를 설정합니다(저장소와 무관).
 
