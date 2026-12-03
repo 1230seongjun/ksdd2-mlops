@@ -220,7 +220,7 @@ spec:
       image: localhost/ksdd2/web:v1
       imagePullPolicy: IfNotPresent
       ports:
-        - {containerPort: 80, hostPort: 8080, hostIP: 127.0.0.1}
+        - {containerPort: 80, hostPort: 8080}
 
   volumes:
     - {name: pgdata, persistentVolumeClaim: {claimName: ksdd2-pgdata}}
