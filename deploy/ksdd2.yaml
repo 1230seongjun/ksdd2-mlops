@@ -48,6 +48,14 @@ spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 1Gi}}
 ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-assets
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 5Gi}}
+---
 # ---------- Pod ----------
 apiVersion: v1
 kind: Pod
@@ -132,6 +140,7 @@ spec:
       volumeMounts:
         - {name: inference-images, mountPath: /data/inference}
         - {name: mlartifacts, mountPath: /mlartifacts}
+        - {name: assets, mountPath: /opt/ksdd2}
 
     # ---------- app: 학습 서버 ----------
     - name: trainer
@@ -158,6 +167,7 @@ spec:
         - {name: inference-images, mountPath: /data/inference, readOnly: true}
         - {name: train-work, mountPath: /work}
         - {name: mlartifacts, mountPath: /mlartifacts}
+        - {name: assets, mountPath: /opt/ksdd2}
 
     # ---------- app: 실험 대시보드 ----------
     - name: experiments-ui
@@ -218,6 +228,7 @@ spec:
     - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
     - {name: prometheus-data, persistentVolumeClaim: {claimName: ksdd2-prometheus}}
     - {name: grafana-data, persistentVolumeClaim: {claimName: ksdd2-grafana}}
+    - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets}}
     - {name: prometheus-config, emptyDir: {}}
     - {name: grafana-provisioning, emptyDir: {}}
     - {name: train-work, emptyDir: {}}

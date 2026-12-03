@@ -1,7 +1,6 @@
 // 이미지 3개(db · app · web) 빌드 → zot push
 // 서버 주소는 Jenkins 관리 → System → Global properties → Environment variables 에서 정한다 (없으면 공개 주소)
 //   ZD_REGISTRY       zot 주소 (예: registry.zerodefect.internal:5000). 비우면 push 하지 않음
-//   ZD_ASSETS_REPO    데이터셋 · 모델 저장소. 비우면 app/runtime/assets.json 의 공개 주소
 //   ZD_PIP_INDEX_URL  사내 devpi. 비우면 PyPI + PyTorch CPU
 pipeline {
   agent { label 'buildah' }
@@ -14,21 +13,6 @@ pipeline {
       steps {
         script { env.IMAGE_TAG = sh(returnStdout: true, script: 'git rev-parse --short=12 HEAD').trim() }
         echo "IMAGE_TAG=${env.IMAGE_TAG}"
-      }
-    }
-    stage('Assets') {
-      steps {
-        sh '''
-          set -eu
-          repo="${ZD_ASSETS_REPO:-$(python3 -c 'import json; print(json.load(open("app/runtime/assets.json"))["repo"])')}"
-          ref=$(python3 -c 'import json; print(json.load(open("app/runtime/assets.json"))["ref"])')
-          rm -rf app/.assets
-          GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch "$ref" "$repo" app/.assets
-          git -C app/.assets lfs pull
-          if grep -rlI --exclude-dir=.git '^version https://git-lfs' app/.assets; then
-            echo 'LFS 본문을 받지 못함' >&2; exit 1
-          fi
-        '''
       }
     }
     stage('Build') {

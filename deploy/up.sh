@@ -205,21 +205,6 @@ fi
 # 빌드 전 이미지 ID 를 기억해 두었다가, 새 이미지로 Pod 를 다시 띄운 뒤 이 구성의 옛 이미지만 지운다
 OLD_IMAGES=()
 if [ "$BUILD" -eq 1 ]; then
-    # 데이터셋 · 모델 받기
-    ASSETS_DIR="$ROOT/app/.assets"
-    ASSETS_REPO="${ZD_ASSETS_REPO:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["repo"])' "$ROOT/app/runtime/assets.json")}"
-    ASSETS_REF="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["ref"])' "$ROOT/app/runtime/assets.json")"
-    if [ "$(git -C "$ASSETS_DIR" describe --tags 2>/dev/null || true)" != "$ASSETS_REF" ]; then
-        rm -rf "$ASSETS_DIR"
-        run_step "데이터셋 · 모델 받기 ($ASSETS_REF)" assets.log \
-            git clone --quiet --depth 1 --branch "$ASSETS_REF" "$ASSETS_REPO" "$ASSETS_DIR"
-    fi
-    # LFS 본문 확인
-    if grep -rlI '^version https://git-lfs' --exclude-dir=.git "$ASSETS_DIR" >/dev/null; then
-        rm -rf "$ASSETS_DIR"
-        die "LFS 파일 본문을 받지 못했습니다 → git-lfs 설치 후 'git lfs install' 하고 다시 실행"
-    fi
-
     # 사내 devpi 를 쓰면 PyPI · PyTorch 대신 그곳에서만 받는다
     APP_ARGS=()
     if [ -n "${ZD_PIP_INDEX_URL:-}" ]; then
@@ -231,7 +216,7 @@ if [ "$BUILD" -eq 1 ]; then
     for tier in "${TIERS[@]}"; do
         old="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
         hint=""
-        [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch · 데이터셋 · 모델을 받느라 오래 걸립니다"
+        [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch 를 받느라 오래 걸립니다"
         extra=()
         [ "$tier" = app ] && extra=("${APP_ARGS[@]}")
         run_long "$tier 이미지$hint" "build-$tier.log" \
@@ -240,6 +225,34 @@ if [ "$BUILD" -eq 1 ]; then
         new="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1")"
         [ -n "$old" ] && [ "$old" != "$new" ] && OLD_IMAGES+=("$old")
     done
+fi
+
+# 데이터셋 · 모델 · 사전학습 가중치: 이미지 밖 볼륨(ksdd2-assets)에 한 번 풀어 둔다 (ref 가 바뀌면 다시)
+ASSETS_DIR="$ROOT/app/.assets"
+ASSETS_REPO="${ZD_ASSETS_REPO:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["repo"])' "$ROOT/app/runtime/assets.json")}"
+ASSETS_REF="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["ref"])' "$ROOT/app/runtime/assets.json")"
+podman volume exists ksdd2-assets || podman volume create ksdd2-assets >/dev/null
+if [ "$(podman run --rm -v ksdd2-assets:/a:ro localhost/ksdd2/app:v1 cat /a/.ref 2>/dev/null || true)" != "$ASSETS_REF" ]; then
+    section "데이터" "데이터셋 · 모델 · 가중치 ($ASSETS_REF)"
+    if [ "$(git -C "$ASSETS_DIR" describe --tags 2>/dev/null || true)" != "$ASSETS_REF" ]; then
+        rm -rf "$ASSETS_DIR"
+        run_step "받기" assets.log \
+            git clone --quiet --depth 1 --branch "$ASSETS_REF" "$ASSETS_REPO" "$ASSETS_DIR"
+    fi
+    if grep -rlI '^version https://git-lfs' --exclude-dir=.git "$ASSETS_DIR" >/dev/null; then
+        rm -rf "$ASSETS_DIR"
+        die "LFS 파일 본문을 받지 못했습니다 → git-lfs 설치 후 'git lfs install' 하고 다시 실행"
+    fi
+    run_step "볼륨에 풀기" assets-volume.log \
+        podman run --rm -e "REF=$ASSETS_REF" \
+            -v ksdd2-assets:/a -v "$ASSETS_DIR:/src:ro,Z" localhost/ksdd2/app:v1 sh -euc '
+                rm -rf /a/dataset /a/models /a/cache /a/.ref
+                mkdir -p /a/dataset /a/models /a/cache
+                tar -xzf /src/dataset/ksdd2-dataset.tar.gz -C /a/dataset
+                tar -xzf /src/weights/pretrained-weights.tar.gz -C /a/cache
+                cp /src/models/*/*.tar.gz /a/models/
+                cp /app/local/assets.json /a/assets.json
+                printf "%s" "$REF" > /a/.ref'
 fi
 
 section "1/2" "Pod 실행 (ksdd2)"

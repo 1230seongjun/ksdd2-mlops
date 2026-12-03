@@ -14,18 +14,10 @@ RUN pip install --no-cache-dir torch==2.11.0+cpu torchvision==0.26.0+cpu
 COPY app/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
 
-# 데이터셋 · 모델 · 사전학습 가중치: Gitea ksdd2-assets (ADD 는 tar.gz 를 풀어서 넣는다)
-ENV TORCH_HOME=/opt/cache/torch \
-    HF_HOME=/opt/cache/huggingface \
+# 데이터셋 · 모델 · 사전학습 가중치: 이미지 밖 볼륨 ksdd2-assets 를 /opt/ksdd2 에 연결 (deploy/up.sh 가 채움)
+ENV TORCH_HOME=/opt/ksdd2/cache/torch \
+    HF_HOME=/opt/ksdd2/cache/huggingface \
     HF_HUB_OFFLINE=1
-ADD app/.assets/dataset/ksdd2-dataset.tar.gz /opt/ksdd2/dataset/
-ADD app/.assets/weights/pretrained-weights.tar.gz /opt/cache/
-COPY app/.assets/models/*/*.tar.gz /opt/ksdd2/models/
-COPY app/runtime/assets.json /opt/ksdd2/assets.json
-
-# 사전학습 가중치: 캐시에서 불러오는지 확인
-RUN python -c "from torchvision.models import wide_resnet50_2, Wide_ResNet50_2_Weights as W; wide_resnet50_2(weights=W.IMAGENET1K_V1)" \
- && python -c "import segmentation_models_pytorch as smp; smp.Unet('resnet34', encoder_weights='imagenet', classes=5)"
 
 # 코드 · 실행 스크립트 · 모니터링 설정
 COPY app/api/ /app/api/

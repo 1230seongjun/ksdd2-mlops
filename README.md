@@ -91,7 +91,7 @@ deploy/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · we
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`db/` · `app/` · `web/`의 `Containerfile`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. 빌드 전에 데이터셋 · 모델 · 사전학습 가중치를 Gitea `ksdd2-assets`(LFS)에서 받습니다. 라이브러리 · 베이스 이미지는 기본으로 PyPI · Docker Hub에서, 사내 저장소가 있으면 `deploy/site.env`로 바꿉니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
+- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`db/` · `app/` · `web/`의 `Containerfile`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. 데이터셋 · 모델 · 사전학습 가중치는 이미지에 넣지 않고, Gitea `ksdd2-assets`(LFS)에서 받아 볼륨 `ksdd2-assets`에 한 번 풀어 둡니다(버전이 바뀌면 다시). 라이브러리 · 베이스 이미지는 기본으로 PyPI · Docker Hub에서, 사내 저장소가 있으면 `deploy/site.env`로 바꿉니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
 - 이미 빌드했으면 `deploy/up.sh`(빌드 없이 실행), 점검만 하려면 `deploy/up.sh --check`. 빌드를 따로 하는 방법은 [docs/build.md](docs/build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
 
 | 주소 | 내용 |
