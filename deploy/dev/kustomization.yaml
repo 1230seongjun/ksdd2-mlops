@@ -9,8 +9,8 @@ resources:
   - web.yaml
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: 852db37026df
+    newTag: d729c36743f0
   - name: registry.zerodefect.internal:5000/ksdd2/db
-    newTag: 852db37026df
+    newTag: d729c36743f0
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: 852db37026df
+    newTag: d729c36743f0
