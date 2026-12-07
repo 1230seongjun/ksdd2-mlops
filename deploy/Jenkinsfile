@@ -1,0 +1,38 @@
+// dev 배포(CD): deploy/ 가 바뀌면 kind 클러스터 dev 네임스페이스에 적용
+// Credentials: kubeconfig-dev (Secret file, kind get kubeconfig --name ksdd2)
+pipeline {
+  agent { label 'buildah' }
+  options {
+    disableConcurrentBuilds()
+    timeout(time: 20, unit: 'MINUTES')
+  }
+  triggers { pollSCM('H/2 * * * *') }
+  stages {
+    stage('Check') {
+      when { anyOf { changeset 'deploy/**'; triggeredBy 'UserIdCause' } }
+      steps {
+        withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
+          sh '''
+            set -eu
+            kubectl version
+            kubectl kustomize deploy/dev | grep -E '^ *image:' | sort -u
+            kubectl apply -k deploy/dev --dry-run=server
+          '''
+        }
+      }
+    }
+    stage('Deploy') {
+      when { anyOf { changeset 'deploy/**'; triggeredBy 'UserIdCause' } }
+      steps {
+        withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
+          sh '''
+            set -eu
+            kubectl apply -k deploy/dev
+            kubectl -n dev rollout status deployment/ksdd2 --timeout=15m
+            kubectl -n dev get deploy,pod,svc,ingress
+          '''
+        }
+      }
+    }
+  }
+}

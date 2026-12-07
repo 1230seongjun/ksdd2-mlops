@@ -1,0 +1,16 @@
+# dev 배포 묶음: 이미지 태그는 여기 한 곳에서만 바꾼다 (바꿔서 push → Jenkins CD 가 적용)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dev
+resources:
+  - namespace.yaml
+  - config.yaml
+  - ksdd2.yaml
+  - web.yaml
+images:
+  - name: registry.zerodefect.internal:5000/ksdd2/app
+    newTag: 852db37026df
+  - name: registry.zerodefect.internal:5000/ksdd2/db
+    newTag: 852db37026df
+  - name: registry.zerodefect.internal:5000/ksdd2/web
+    newTag: 852db37026df

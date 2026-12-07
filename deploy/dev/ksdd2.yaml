@@ -1,0 +1,230 @@
+# 불량제로 dev: Pod 하나(infra/local/ksdd2.yaml)를 Deployment 로 감쌈. 컨테이너끼리 127.0.0.1 로 통신
+
+# ---------- 볼륨 ----------
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-pgdata
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-mlartifacts
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-inference-images
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-prometheus
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-grafana
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-assets
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 5Gi}}
+---
+# ---------- Deployment ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ksdd2
+  labels: {app: ksdd2}
+spec:
+  replicas: 1
+  # 공유 볼륨이 RWO 라서 옛 Pod 를 먼저 내리고 새 Pod 를 올린다
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: ksdd2}
+  template:
+    metadata:
+      labels: {app: ksdd2}
+    spec:
+      # 모니터링 설정 복사 (app 이미지 → 공유 볼륨)
+      initContainers:
+        - name: monitoring-config
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          command: [sh, -c, "cp /app/local/prometheus.yml /prometheus-config/ && cp -r /app/local/grafana/. /grafana-provisioning/"]
+          volumeMounts:
+            - {name: prometheus-config, mountPath: /prometheus-config}
+            - {name: grafana-provisioning, mountPath: /grafana-provisioning}
+
+      containers:
+        # ---------- db ----------
+        - name: db
+          image: registry.zerodefect.internal:5000/ksdd2/db
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: POSTGRES_DB, value: mlflow}
+            - name: POSTGRES_USER
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+            - name: GRAFANA_READER_PASSWORD
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: grafana-reader-password}}
+          volumeMounts:
+            - {name: pgdata, mountPath: /var/lib/postgresql/data}
+
+        # ---------- app: MLflow ----------
+        - name: mlflow
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - >-
+              until python -c "import socket; socket.create_connection(('127.0.0.1', 5432), 2)" 2>/dev/null; do sleep 2; done;
+              exec mlflow server --host 0.0.0.0 --port 5000
+              --backend-store-uri "postgresql+psycopg2://$DB_USER:$DB_PASSWORD@127.0.0.1:5432/mlflow"
+              --default-artifact-root /mlartifacts --no-serve-artifacts
+              --allowed-hosts "localhost:5000,127.0.0.1:5000,localhost:5001,127.0.0.1:5001"
+              --workers 1
+          env:
+            - name: DB_USER
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+            - name: DB_PASSWORD
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+          volumeMounts:
+            - {name: mlartifacts, mountPath: /mlartifacts}
+
+        # ---------- app: 추론 API ----------
+        - name: api
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          command: [/app/local/start-api.sh]
+          env:
+            - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
+            - {name: PYTHONFAULTHANDLER, value: "1"}
+            - {name: INFERENCE_DB_HOST, value: 127.0.0.1}
+            - {name: INFERENCE_DB_PORT, value: "5432"}
+            - {name: INFERENCE_DB_NAME, value: inference}
+            - name: INFERENCE_DB_USER
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+            - name: INFERENCE_DB_PASSWORD
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+            - {name: GPU_TRAINING_URL, value: "http://127.0.0.1:8100"}
+            - name: GPU_TRAINING_TOKEN
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
+            - {name: INFERENCE_IMAGE_STORE, value: local}
+            - {name: INFERENCE_IMAGE_DIR, value: /data/inference}
+            - name: ADMIN_EMAIL
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-email}}
+            - name: ADMIN_PASSWORD
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-password}}
+          volumeMounts:
+            - {name: inference-images, mountPath: /data/inference}
+            - {name: mlartifacts, mountPath: /mlartifacts}
+            - {name: assets, mountPath: /opt/ksdd2}
+
+        # ---------- app: 학습 서버 ----------
+        - name: trainer
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/model
+          command: [sh, -c, ". /app/local/cpu-env.sh && exec uvicorn gpu_training_api:app --host 127.0.0.1 --port 8100"]
+          env:
+            - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
+            - name: GPU_TRAINING_TOKEN
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
+            - {name: PREPARE_DATASET_CMD, value: "python /app/local/build_dataset.py"}
+            - {name: DATASET_ROOT, value: /work/dataset}
+            - {name: BASE_DATASET_DIR, value: /opt/ksdd2/dataset}
+            - {name: INFERENCE_IMAGE_DIR, value: /data/inference}
+            - {name: INFERENCE_DB_HOST, value: 127.0.0.1}
+            - {name: INFERENCE_DB_PORT, value: "5432"}
+            - {name: INFERENCE_DB_NAME, value: inference}
+            - name: INFERENCE_DB_USER
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+            - name: INFERENCE_DB_PASSWORD
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+          volumeMounts:
+            - {name: inference-images, mountPath: /data/inference, readOnly: true}
+            - {name: train-work, mountPath: /work}
+            - {name: mlartifacts, mountPath: /mlartifacts}
+            - {name: assets, mountPath: /opt/ksdd2}
+
+        # ---------- app: 실험 대시보드 ----------
+        - name: experiments-ui
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/experiments-ui
+          command: [streamlit, run, app.py, --server.port, "8501", --server.address, 0.0.0.0]
+          env:
+            - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
+          volumeMounts:
+            - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
+
+        # ---------- app: 모니터링 ----------
+        - name: prometheus
+          image: docker.io/prom/prometheus:v3.15.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config.file=/etc/prometheus/config/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --web.listen-address=127.0.0.1:9090
+          volumeMounts:
+            - {name: prometheus-config, mountPath: /etc/prometheus/config}
+            - {name: prometheus-data, mountPath: /prometheus}
+
+        - name: grafana
+          image: docker.io/grafana/grafana:13.3.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: GF_SERVER_ROOT_URL, value: "http://localhost:8080/grafana/"}
+            - {name: GF_SERVER_SERVE_FROM_SUB_PATH, value: "true"}
+            - {name: GF_SECURITY_ALLOW_EMBEDDING, value: "true"}
+            - {name: GF_AUTH_PROXY_ENABLED, value: "true"}
+            - {name: GF_AUTH_PROXY_HEADER_NAME, value: X-WEBAUTH-USER}
+            - {name: GF_AUTH_PROXY_HEADER_PROPERTY, value: username}
+            - {name: GF_AUTH_PROXY_AUTO_SIGN_UP, value: "true"}
+            - {name: GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN, value: "false"}
+            - {name: GF_AUTH_PROXY_WHITELIST, value: 127.0.0.1}
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
+            - {name: GF_USERS_AUTO_ASSIGN_ORG_ROLE, value: Viewer}
+            - name: GRAFANA_READER_PASSWORD
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: grafana-reader-password}}
+          volumeMounts:
+            - {name: grafana-provisioning, mountPath: /etc/grafana/provisioning}
+            - {name: grafana-data, mountPath: /var/lib/grafana}
+
+        # ---------- web ----------
+        - name: web
+          image: registry.zerodefect.internal:5000/ksdd2/web
+          imagePullPolicy: IfNotPresent
+
+      volumes:
+        - {name: pgdata, persistentVolumeClaim: {claimName: ksdd2-pgdata}}
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}
+        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
+        - {name: prometheus-data, persistentVolumeClaim: {claimName: ksdd2-prometheus}}
+        - {name: grafana-data, persistentVolumeClaim: {claimName: ksdd2-grafana}}
+        - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets}}
+        - {name: prometheus-config, emptyDir: {}}
+        - {name: grafana-provisioning, emptyDir: {}}
+        - {name: train-work, emptyDir: {}}

@@ -1,4 +1,4 @@
-# Jenkins 빌드 에이전트: buildah 로 이미지 빌드 · push (Jenkinsfile 의 agent label 'buildah')
+# Jenkins 빌드 에이전트: buildah 로 이미지 빌드 · push, kubectl 로 dev 배포 (agent label 'buildah')
 FROM docker.io/jenkins/inbound-agent:jdk21
 USER root
 RUN apt-get update \
@@ -10,6 +10,12 @@ RUN apt-get update \
         git-lfs \
         python3 \
     && rm -rf /var/lib/apt/lists/*
+
+# kubectl: dev 배포(deploy/Jenkinsfile)용, 버전은 클러스터와 맞춤
+ARG KUBECTL_VERSION=v1.37.0
+RUN curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" \
+    && echo "$(curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256")  /usr/local/bin/kubectl" | sha256sum -c - \
+    && chmod +x /usr/local/bin/kubectl
 
 ENV STORAGE_DRIVER=vfs \
     BUILDAH_RUNTIME=/usr/bin/crun
