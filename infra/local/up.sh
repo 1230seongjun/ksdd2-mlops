@@ -8,6 +8,7 @@
 # 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
 #   git clone --depth 1 --branch <ref> <repo> .assets
 #   podman build --network host -f containers/db/Containerfile  -t localhost/ksdd2/db:v1  .
+#   podman build --network host -f containers/app-base/Containerfile -t localhost/ksdd2/app-base:v1 .
 #   podman build --network host -f containers/app/Containerfile -t localhost/ksdd2/app:v1 .
 #   podman build --network host -f containers/web/Containerfile -t localhost/ksdd2/web:v1 .
 #
@@ -206,19 +207,19 @@ fi
 OLD_IMAGES=()
 if [ "$BUILD" -eq 1 ]; then
     # 사내 devpi 를 쓰면 PyPI · PyTorch 대신 그곳에서만 받는다
-    APP_ARGS=()
+    BASE_ARGS=()
     if [ -n "${ZD_PIP_INDEX_URL:-}" ]; then
         pip_host="$(python3 -c 'import sys,urllib.parse;print(urllib.parse.urlparse(sys.argv[1]).hostname)' "$ZD_PIP_INDEX_URL")"
-        APP_ARGS=(--build-arg "PIP_INDEX_URL=$ZD_PIP_INDEX_URL" --build-arg "PIP_TRUSTED_HOST=$pip_host" --build-arg "PIP_EXTRA_INDEX_URL=")
+        BASE_ARGS=(--build-arg "PIP_INDEX_URL=$ZD_PIP_INDEX_URL" --build-arg "PIP_TRUSTED_HOST=$pip_host" --build-arg "PIP_EXTRA_INDEX_URL=")
     fi
 
-    section "빌드" "이미지 3개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
-    for tier in "${TIERS[@]}"; do
+    section "빌드" "이미지 4개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
+    for tier in db app-base app web; do
         old="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
         hint=""
-        [ "$tier" = app ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch 를 받느라 오래 걸립니다"
+        [ "$tier" = app-base ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch 를 받느라 오래 걸립니다"
         extra=()
-        [ "$tier" = app ] && extra=("${APP_ARGS[@]}")
+        [ "$tier" = app-base ] && extra=("${BASE_ARGS[@]}")
         run_long "$tier 이미지$hint" "build-$tier.log" \
             podman build --network host "${extra[@]}" \
                 -f "$ROOT/containers/$tier/Containerfile" -t "localhost/ksdd2/$tier:v1" "$ROOT"

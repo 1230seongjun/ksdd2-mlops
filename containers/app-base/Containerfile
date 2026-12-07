@@ -1,0 +1,15 @@
+# app 기반 이미지: Python 3.11 + CPU PyTorch + 라이브러리 (Containerfile · requirements 가 바뀔 때만 다시 빌드)
+FROM docker.io/library/python:3.11-slim
+
+# 라이브러리 저장소: 기본 PyPI + PyTorch CPU (사내 devpi 는 빌드 인자로 덮어씀)
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/cpu
+ARG PIP_TRUSTED_HOST
+ARG PIP_DEFAULT_TIMEOUT=120
+
+# PyTorch (CPU)
+RUN pip install --no-cache-dir torch==2.11.0+cpu torchvision==0.26.0+cpu
+
+# 라이브러리
+COPY containers/app/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt

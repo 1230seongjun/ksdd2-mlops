@@ -1,18 +1,6 @@
 # app 계층: 추론 API · MLflow · 학습 서버 · 실험 대시보드 (실행 명령만 다르게, infra/local/ksdd2.yaml)
-FROM docker.io/library/python:3.11-slim
-
-# 라이브러리 저장소: 기본 PyPI + PyTorch CPU (사내 devpi 는 빌드 인자로 덮어씀)
-ARG PIP_INDEX_URL=https://pypi.org/simple
-ARG PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/cpu
-ARG PIP_TRUSTED_HOST
-ARG PIP_DEFAULT_TIMEOUT=120
-
-# PyTorch (CPU)
-RUN pip install --no-cache-dir torch==2.11.0+cpu torchvision==0.26.0+cpu
-
-# 라이브러리
-COPY containers/app/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
+ARG BASE_IMAGE=localhost/ksdd2/app-base:v1
+FROM ${BASE_IMAGE}
 
 # 데이터셋 · 모델 · 사전학습 가중치: 이미지 밖 볼륨 ksdd2-assets 를 /opt/ksdd2 에 연결 (infra/local/up.sh 가 채움)
 ENV TORCH_HOME=/opt/ksdd2/cache/torch \
