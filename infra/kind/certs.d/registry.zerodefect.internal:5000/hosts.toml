@@ -1,0 +1,5 @@
+# zot (http): 노드 안에서 이름 대신 IP 로 접속
+server = "http://registry.zerodefect.internal:5000"
+
+[host."http://10.250.251.169:5000"]
+  capabilities = ["pull", "resolve"]

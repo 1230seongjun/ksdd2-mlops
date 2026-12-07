@@ -1,9 +1,25 @@
 # kind 클러스터: control-plane 1 + worker 1, NodePort 30080(web)·30081(Traefik)을 127.0.0.1 로만 꺼냄
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
+
+# API 를 10번 내부 IP 로 열어 Jenkins 가 배포 (보안그룹: 16443 은 Jenkins IP 만)
+networking:
+  apiServerAddress: "10.250.254.185"
+  apiServerPort: 16443
+
+# 노드의 containerd 가 /etc/containerd/certs.d 의 hosts.toml 로 zot 를 찾음
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
+
 nodes:
   - role: control-plane
     extraPortMappings:
       - {containerPort: 30080, hostPort: 18080, listenAddress: "127.0.0.1"}
       - {containerPort: 30081, hostPort: 18081, listenAddress: "127.0.0.1"}
+    extraMounts:
+      - {hostPath: /data/kind/certs.d, containerPath: /etc/containerd/certs.d, readOnly: true, selinuxRelabel: true}
   - role: worker
+    extraMounts:
+      - {hostPath: /data/kind/certs.d, containerPath: /etc/containerd/certs.d, readOnly: true, selinuxRelabel: true}
