@@ -1,0 +1,13 @@
+# Traefik helm 값 (차트 43.x 기준: service.type 이 아니라 service.spec.type)
+service:
+  spec:
+    type: NodePort
+ports:
+  web:
+    nodePort: 30081
+ingressClass:
+  name: traefik
+  isDefaultClass: false
+providers:
+  kubernetesIngress:
+    enabled: true
