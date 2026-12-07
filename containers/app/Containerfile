@@ -1,5 +1,5 @@
 # app 계층: 추론 API · MLflow · 학습 서버 · 실험 대시보드 (실행 명령만 다르게, infra/local/ksdd2.yaml)
-ARG BASE_IMAGE=localhost/ksdd2/app-base:v1
+ARG BASE_IMAGE=localhost/ksdd2/zd-torch-base-cpu:v1
 FROM ${BASE_IMAGE}
 
 # 데이터셋 · 모델 · 사전학습 가중치: 이미지 밖 볼륨 ksdd2-assets 를 /opt/ksdd2 에 연결 (infra/local/up.sh 가 채움)

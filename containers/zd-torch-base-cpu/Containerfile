@@ -1,4 +1,4 @@
-# app 기반 이미지: Python 3.11 + CPU PyTorch + 라이브러리 (Containerfile · requirements 가 바뀔 때만 다시 빌드)
+# torch 기반 이미지 (CPU): Python 3.11 + CPU PyTorch + 라이브러리 (Containerfile · requirements 가 바뀔 때만 다시 빌드)
 FROM docker.io/library/python:3.11-slim
 
 # 라이브러리 저장소: 기본 PyPI + PyTorch CPU (사내 devpi 는 빌드 인자로 덮어씀)

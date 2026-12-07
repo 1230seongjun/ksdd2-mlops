@@ -8,7 +8,7 @@
 # 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
 #   git clone --depth 1 --branch <ref> <repo> .assets
 #   podman build --network host -f containers/db/Containerfile  -t localhost/ksdd2/db:v1  .
-#   podman build --network host -f containers/app-base/Containerfile -t localhost/ksdd2/app-base:v1 .
+#   podman build --network host -f containers/zd-torch-base-cpu/Containerfile -t localhost/ksdd2/zd-torch-base-cpu:v1 .
 #   podman build --network host -f containers/app/Containerfile -t localhost/ksdd2/app:v1 .
 #   podman build --network host -f containers/web/Containerfile -t localhost/ksdd2/web:v1 .
 #
@@ -214,12 +214,12 @@ if [ "$BUILD" -eq 1 ]; then
     fi
 
     section "빌드" "이미지 4개 (하나씩 차례로, 자세한 출력: logs/build-*.log)"
-    for tier in db app-base app web; do
+    for tier in db zd-torch-base-cpu app web; do
         old="$(podman image inspect -f '{{.Id}}' "localhost/ksdd2/$tier:v1" 2>/dev/null || true)"
         hint=""
-        [ "$tier" = app-base ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch 를 받느라 오래 걸립니다"
+        [ "$tier" = zd-torch-base-cpu ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch 를 받느라 오래 걸립니다"
         extra=()
-        [ "$tier" = app-base ] && extra=("${BASE_ARGS[@]}")
+        [ "$tier" = zd-torch-base-cpu ] && extra=("${BASE_ARGS[@]}")
         run_long "$tier 이미지$hint" "build-$tier.log" \
             podman build --network host "${extra[@]}" \
                 -f "$ROOT/containers/$tier/Containerfile" -t "localhost/ksdd2/$tier:v1" "$ROOT"
