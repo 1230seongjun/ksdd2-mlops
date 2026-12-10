@@ -1,0 +1,61 @@
+# 학습 서버 계층 (Deployment 1개, 나중에 Job / GPU 노드), api 가 http://trainer:8100 으로 호출
+apiVersion: v1
+kind: Service
+metadata:
+  name: trainer
+spec:
+  selector:
+    app: trainer
+  ports:
+    - port: 8100
+      targetPort: 8100
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trainer
+  labels: {app: trainer}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: trainer}
+  template:
+    metadata:
+      labels: {app: trainer}
+    spec:
+      containers:
+        - name: trainer
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/model
+          command: [sh, -c, ". /app/local/cpu-env.sh && exec uvicorn gpu_training_api:app --host 0.0.0.0 --port 8100"]
+          ports:
+            - containerPort: 8100
+          env:
+            - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
+            - name: GPU_TRAINING_TOKEN
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
+            - {name: PREPARE_DATASET_CMD, value: "python /app/local/build_dataset.py"}
+            - {name: DATASET_ROOT, value: /work/dataset}
+            - {name: BASE_DATASET_DIR, value: /opt/ksdd2/dataset}
+            - {name: INFERENCE_IMAGE_DIR, value: /data/inference}
+            - {name: INFERENCE_DB_HOST, value: db}
+            - {name: INFERENCE_DB_PORT, value: "5432"}
+            - {name: INFERENCE_DB_NAME, value: inference}
+            - name: INFERENCE_DB_USER
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+            - name: INFERENCE_DB_PASSWORD
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+          readinessProbe:
+            httpGet: {path: /health, port: 8100}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: inference-images, mountPath: /data/inference, readOnly: true}
+            - {name: train-work, mountPath: /work}
+            - {name: mlartifacts, mountPath: /mlartifacts}
+            - {name: assets, mountPath: /opt/ksdd2}
+      volumes:
+        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
+        - {name: train-work, emptyDir: {}}
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}
+        - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets}}

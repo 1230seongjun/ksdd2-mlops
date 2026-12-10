@@ -7,6 +7,10 @@ resources:
   - config.yaml
   - db.yaml
   - mlflow.yaml
+  - api.yaml
+  - trainer.yaml
+  - web-config.yaml
+  - prometheus-config.yaml
   - grafana-datasources.yaml
   - ksdd2.yaml
   - web.yaml
