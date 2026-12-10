@@ -1,16 +1,15 @@
-# web Service: ksdd2 Pod 의 nginx(80)를 NodePort 30080 으로
+# web Service: ksdd2 Pod 의 nginx(80)
 apiVersion: v1
 kind: Service
 metadata:
   name: web
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app: ksdd2
   ports:
     - port: 80
       targetPort: 80
-      nodePort: 30080
 ---
 # web Ingress: Traefik 이 Host ksdd2.lab.test 를 web:80 으로
 apiVersion: networking.k8s.io/v1

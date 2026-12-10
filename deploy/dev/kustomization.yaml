@@ -5,6 +5,9 @@ namespace: dev
 resources:
   - namespace.yaml
   - config.yaml
+  - db.yaml
+  - mlflow.yaml
+  - grafana-datasources.yaml
   - ksdd2.yaml
   - web.yaml
 images:

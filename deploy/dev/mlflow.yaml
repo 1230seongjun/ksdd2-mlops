@@ -1,0 +1,57 @@
+# MLflow 계층: 실험 기록 · 모델 레지스트리 (Deployment 1개), 다른 티어는 http://mlflow:5000
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+spec:
+  selector:
+    app: mlflow
+  ports:
+    - port: 5000
+      targetPort: 5000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  labels: {app: mlflow}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: mlflow}
+  template:
+    metadata:
+      labels: {app: mlflow}
+    spec:
+      containers:
+        - name: mlflow
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - >-
+              until python -c "import socket; socket.create_connection(('db', 5432), 2)" 2>/dev/null; do sleep 2; done;
+              exec mlflow server --host 0.0.0.0 --port 5000
+              --backend-store-uri "postgresql+psycopg2://$DB_USER:$DB_PASSWORD@db:5432/mlflow"
+              --default-artifact-root /mlartifacts --no-serve-artifacts
+              --allowed-hosts "mlflow:5000,localhost:5000,127.0.0.1:5000,localhost:5001,127.0.0.1:5001"
+              --workers 1
+          ports:
+            - containerPort: 5000
+          env:
+            - name: DB_USER
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+            - name: DB_PASSWORD
+              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+              httpHeaders:
+                - {name: Host, value: "localhost:5000"}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: mlartifacts, mountPath: /mlartifacts}
+      volumes:
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}

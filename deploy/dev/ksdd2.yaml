@@ -1,4 +1,4 @@
-# 불량제로 dev: Pod 하나(infra/local/ksdd2.yaml)를 Deployment 로 감쌈. 컨테이너끼리 127.0.0.1 로 통신
+# 불량제로 dev: Pod 하나(infra/local/ksdd2.yaml)를 Deployment 로 감쌈. db는 Service db:5432
 
 # ---------- 볼륨 ----------
 apiVersion: v1
@@ -76,52 +76,15 @@ spec:
             - {name: grafana-provisioning, mountPath: /grafana-provisioning}
 
       containers:
-        # ---------- db ----------
-        - name: db
-          image: registry.zerodefect.internal:5000/ksdd2/db
-          imagePullPolicy: IfNotPresent
-          env:
-            - {name: POSTGRES_DB, value: mlflow}
-            - name: POSTGRES_USER
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
-            - name: POSTGRES_PASSWORD
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
-            - name: GRAFANA_READER_PASSWORD
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: grafana-reader-password}}
-          volumeMounts:
-            - {name: pgdata, mountPath: /var/lib/postgresql/data}
-
-        # ---------- app: MLflow ----------
-        - name: mlflow
-          image: registry.zerodefect.internal:5000/ksdd2/app
-          imagePullPolicy: IfNotPresent
-          command:
-            - sh
-            - -c
-            - >-
-              until python -c "import socket; socket.create_connection(('127.0.0.1', 5432), 2)" 2>/dev/null; do sleep 2; done;
-              exec mlflow server --host 0.0.0.0 --port 5000
-              --backend-store-uri "postgresql+psycopg2://$DB_USER:$DB_PASSWORD@127.0.0.1:5432/mlflow"
-              --default-artifact-root /mlartifacts --no-serve-artifacts
-              --allowed-hosts "localhost:5000,127.0.0.1:5000,localhost:5001,127.0.0.1:5001"
-              --workers 1
-          env:
-            - name: DB_USER
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
-            - name: DB_PASSWORD
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
-          volumeMounts:
-            - {name: mlartifacts, mountPath: /mlartifacts}
-
         # ---------- app: 추론 API ----------
         - name: api
           image: registry.zerodefect.internal:5000/ksdd2/app
           imagePullPolicy: IfNotPresent
           command: [/app/local/start-api.sh]
           env:
-            - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
+            - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
             - {name: PYTHONFAULTHANDLER, value: "1"}
-            - {name: INFERENCE_DB_HOST, value: 127.0.0.1}
+            - {name: INFERENCE_DB_HOST, value: db}
             - {name: INFERENCE_DB_PORT, value: "5432"}
             - {name: INFERENCE_DB_NAME, value: inference}
             - name: INFERENCE_DB_USER
@@ -149,14 +112,14 @@ spec:
           workingDir: /app/model
           command: [sh, -c, ". /app/local/cpu-env.sh && exec uvicorn gpu_training_api:app --host 127.0.0.1 --port 8100"]
           env:
-            - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
+            - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
             - name: GPU_TRAINING_TOKEN
               valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
             - {name: PREPARE_DATASET_CMD, value: "python /app/local/build_dataset.py"}
             - {name: DATASET_ROOT, value: /work/dataset}
             - {name: BASE_DATASET_DIR, value: /opt/ksdd2/dataset}
             - {name: INFERENCE_IMAGE_DIR, value: /data/inference}
-            - {name: INFERENCE_DB_HOST, value: 127.0.0.1}
+            - {name: INFERENCE_DB_HOST, value: db}
             - {name: INFERENCE_DB_PORT, value: "5432"}
             - {name: INFERENCE_DB_NAME, value: inference}
             - name: INFERENCE_DB_USER
@@ -176,7 +139,7 @@ spec:
           workingDir: /app/experiments-ui
           command: [streamlit, run, app.py, --server.port, "8501", --server.address, 0.0.0.0]
           env:
-            - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
+            - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
           volumeMounts:
             - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
 
@@ -212,14 +175,17 @@ spec:
           volumeMounts:
             - {name: grafana-provisioning, mountPath: /etc/grafana/provisioning}
             - {name: grafana-data, mountPath: /var/lib/grafana}
-
+            - {name: grafana-datasources, mountPath: /etc/grafana/provisioning/datasources}
         # ---------- web ----------
         - name: web
           image: registry.zerodefect.internal:5000/ksdd2/web
           imagePullPolicy: IfNotPresent
 
+      nodeSelector:
+        kubernetes.io/hostname: zd-k8s-worker-1.novalocal
+
       volumes:
-        - {name: pgdata, persistentVolumeClaim: {claimName: ksdd2-pgdata}}
+        - {name: grafana-datasources, configMap: {name: grafana-datasources}}
         - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}
         - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
         - {name: prometheus-data, persistentVolumeClaim: {claimName: ksdd2-prometheus}}
