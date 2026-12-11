@@ -1,0 +1,10 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: ksdd2-dev, namespace: argocd}
+spec:
+  project: default
+  source:
+    repoURL: ssh://git@git.zerodefect.internal:2222/zerodefect/ksdd2-mlops.git
+    targetRevision: main
+    path: deploy/dev
+  destination: {server: https://kubernetes.default.svc, namespace: dev}
