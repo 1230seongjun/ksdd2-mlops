@@ -37,18 +37,18 @@ spec:
             - {name: INFERENCE_DB_PORT, value: "5432"}
             - {name: INFERENCE_DB_NAME, value: inference}
             - name: INFERENCE_DB_USER
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
             - name: INFERENCE_DB_PASSWORD
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
             - {name: GPU_TRAINING_URL, value: "http://trainer:8100"}
             - name: GPU_TRAINING_TOKEN
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: training-token}}
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: training-token}}
             - {name: INFERENCE_IMAGE_STORE, value: local}
             - {name: INFERENCE_IMAGE_DIR, value: /data/inference}
             - name: ADMIN_EMAIL
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-email}}
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: admin-email}}
             - name: ADMIN_PASSWORD
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-password}}
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: admin-password}}
           readinessProbe:
             httpGet: {path: /ready, port: 8000}
             periodSeconds: 5

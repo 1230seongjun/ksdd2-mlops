@@ -91,7 +91,7 @@ spec:
             - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
             - {name: GF_USERS_AUTO_ASSIGN_ORG_ROLE, value: Viewer}
             - name: GRAFANA_READER_PASSWORD
-              valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: grafana-reader-password}}
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: grafana-reader-password}}
           readinessProbe:
             httpGet: {path: /api/health, port: 3000}
             periodSeconds: 5
