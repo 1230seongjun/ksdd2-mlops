@@ -1,0 +1,40 @@
+# 실험 대시보드(Streamlit): MLflow 실험 비교 화면, port-forward 로 접속
+apiVersion: v1
+kind: Service
+metadata:
+  name: experiments-ui
+spec:
+  selector: {app: experiments-ui}
+  ports:
+    - {port: 8501, targetPort: 8501}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: experiments-ui
+  labels: {app: experiments-ui}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: experiments-ui}
+  template:
+    metadata:
+      labels: {app: experiments-ui}
+    spec:
+      containers:
+        - name: experiments-ui
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/experiments-ui
+          command: [streamlit, run, app.py, --server.port, "8501", --server.address, 0.0.0.0]
+          ports:
+            - containerPort: 8501
+          env:
+            - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
+          readinessProbe:
+            httpGet: {path: /_stcore/health, port: 8501}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
+      volumes:
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}
