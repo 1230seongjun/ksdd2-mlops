@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: dev
 resources:
   - namespace.yaml
+  - ksdd2-secret.sealed.yaml
   - storage.yaml
   - db.yaml
   - mlflow.yaml
@@ -15,9 +16,6 @@ resources:
   - grafana-datasources.yaml
   - monitoring.yaml
   - experiments-ui.yaml
-secretGenerator:
-  - name: ksdd2-secret
-    envs: [secrets.env]
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
     newTag: d729c36743f0
