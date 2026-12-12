@@ -8,3 +8,5 @@ spec:
     targetRevision: main
     path: deploy/dev
   destination: {server: https://kubernetes.default.svc, namespace: dev}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
