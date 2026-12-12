@@ -16,7 +16,6 @@ metadata:
   name: api
   labels: {app: api}
 spec:
-  replicas: 1
   selector:
     matchLabels: {app: api}
   template:
@@ -33,6 +32,8 @@ spec:
           env:
             - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
             - {name: PYTHONFAULTHANDLER, value: "1"}
+            - {name: OMP_NUM_THREADS, value: "2"}
+            - {name: MKL_NUM_THREADS, value: "2"}
             - {name: INFERENCE_DB_HOST, value: db}
             - {name: INFERENCE_DB_PORT, value: "5432"}
             - {name: INFERENCE_DB_NAME, value: inference}
@@ -49,6 +50,9 @@ spec:
               valueFrom: {secretKeyRef: {name: ksdd2-secret, key: admin-email}}
             - name: ADMIN_PASSWORD
               valueFrom: {secretKeyRef: {name: ksdd2-secret, key: admin-password}}
+          resources:
+            requests: {cpu: "1", memory: 1536Mi}
+            limits: {cpu: "2", memory: 4Gi}
           readinessProbe:
             httpGet: {path: /ready, port: 8000}
             periodSeconds: 5
@@ -61,3 +65,24 @@ spec:
         - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
         - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}
         - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: api-pods}
+spec:
+  clusterIP: None
+  selector: {app: api}
+  ports: [{port: 8000}]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: api}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: api}
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+  behavior:
+    scaleDown: {stabilizationWindowSeconds: 120}

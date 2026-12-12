@@ -8,5 +8,8 @@ spec:
     targetRevision: main
     path: deploy/dev
   destination: {server: https://kubernetes.default.svc, namespace: dev}
+  ignoreDifferences:
+    - {group: apps, kind: StatefulSet, name: line, jsonPointers: [/spec/replicas]}
   syncPolicy:
     automated: {prune: true, selfHeal: true}
+    syncOptions: [RespectIgnoreDifferences=true]
