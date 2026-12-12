@@ -1,7 +1,9 @@
 import json
 import os
 import random
+import signal
 import socket
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -65,6 +67,7 @@ def predict(cookie, path):
 
 
 def main():
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
     folders = load_images()
     print(f"[{LINE}] " + ", ".join(f"{name}={len(files)}" for name, files in folders.items()), flush=True)
     cookie = None

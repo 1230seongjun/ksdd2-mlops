@@ -1,0 +1,38 @@
+# 검사 원본 이미지 보관 정리: 재검토 대상은 남기고 RETENTION_MINUTES 지난 이미지 삭제
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: inference-retention}
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: retention
+              image: registry.zerodefect.internal:5000/ksdd2/app
+              imagePullPolicy: IfNotPresent
+              command: [python, -u, /etc/retention/retention.py]
+              env:
+                - {name: RETENTION_MINUTES, value: "10"}
+                - {name: INFERENCE_DB_HOST, value: db}
+                - {name: INFERENCE_DB_PORT, value: "5432"}
+                - {name: INFERENCE_DB_NAME, value: inference}
+                - name: INFERENCE_DB_USER
+                  valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
+                - name: INFERENCE_DB_PASSWORD
+                  valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+              volumeMounts:
+                - {name: inference-images, mountPath: /data/inference}
+                - {name: config, mountPath: /etc/retention, readOnly: true}
+          volumes:
+            - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
+            - name: config
+              configMap: {name: inference-retention}
