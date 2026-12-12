@@ -1,0 +1,44 @@
+# 라인 시뮬레이터: 파드 이름(line-0, line-1 …)이 라인 이름, api 로 이미지를 주기적으로 보냄
+apiVersion: v1
+kind: Service
+metadata: {name: line}
+spec:
+  clusterIP: None
+  selector: {app: line}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: line
+  labels: {app: line}
+spec:
+  serviceName: line
+  replicas: 1
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {app: line}
+  template:
+    metadata:
+      labels: {app: line}
+    spec:
+      containers:
+        - name: simulator
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          command: [python, -u, /etc/line/simulator.py]
+          env:
+            - name: LINE_EMAIL
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: line-email}}
+            - name: LINE_PASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: line-password}}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/line, readOnly: true}
+            - {name: assets, mountPath: /opt/ksdd2, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: line-simulator}
+        - name: assets
+          persistentVolumeClaim: {claimName: ksdd2-assets, readOnly: true}

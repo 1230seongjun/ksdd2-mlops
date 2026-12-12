@@ -1,0 +1,3 @@
+{
+  "default": {"interval": 2, "defect_ratio": 0.1, "weights": {}}
+}

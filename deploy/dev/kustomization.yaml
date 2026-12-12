@@ -16,6 +16,11 @@ resources:
   - grafana-datasources.yaml
   - monitoring.yaml
   - experiments-ui.yaml
+  - line-simulator.yaml
+configMapGenerator:
+  - name: line-simulator
+    files: [line-simulator/simulator.py, line-simulator/lines.json]
+    options: {disableNameSuffixHash: true}
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
     newTag: d729c36743f0
