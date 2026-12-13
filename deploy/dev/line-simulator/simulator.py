@@ -51,6 +51,12 @@ def choose_image(folders, settings):
     return random.choice(folders[folder])
 
 
+def is_stopped(cookie):
+    request = urllib.request.Request(f"{API_URL}/lines/{LINE}/state", headers={"Cookie": cookie})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.load(response)["stopped"]
+
+
 def predict(cookie, path):
     boundary = uuid.uuid4().hex
     content_type = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
@@ -71,15 +77,20 @@ def main():
     folders = load_images()
     print(f"[{LINE}] " + ", ".join(f"{name}={len(files)}" for name, files in folders.items()), flush=True)
     cookie = None
+    stopped = False
     while True:
         settings = load_settings()
         started = time.monotonic()
         try:
             if cookie is None:
                 cookie = login()
-            path = choose_image(folders, settings)
-            result = predict(cookie, path)
-            print(f"[{LINE}] {path.parent.name}/{path.name} -> {result['prediction']} {result.get('defect_type') or ''}", flush=True)
+            if is_stopped(cookie) != stopped:
+                stopped = not stopped
+                print(f"[{LINE}] {'stopped' if stopped else 'resumed'}", flush=True)
+            if not stopped:
+                path = choose_image(folders, settings)
+                result = predict(cookie, path)
+                print(f"[{LINE}] {path.parent.name}/{path.name} -> {result['prediction']} {result.get('defect_type') or ''}", flush=True)
         except urllib.error.HTTPError as error:
             if error.code == 401:
                 cookie = None

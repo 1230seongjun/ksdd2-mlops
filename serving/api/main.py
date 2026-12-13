@@ -29,7 +29,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
@@ -551,6 +551,74 @@ def save_final_review(
     if not (cancelled or finalized):
         raise HTTPException(409, "이미 처리된 판정이거나 재검토 대상이 아닙니다.")
     return {"id": request_id, **record}
+
+
+LINE_NAME = re.compile(r"line-[0-9]{1,3}")
+LINE_WINDOW_MINUTES = 10
+LINE_FEED_ROWS = 100
+
+
+def require_admin(user: tuple[int, str] = Depends(get_current_user)) -> tuple[int, str]:
+    if user[1] != "admin":
+        raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다.")
+    return user
+
+
+def check_line_name(line: str) -> None:
+    if not LINE_NAME.fullmatch(line):
+        raise HTTPException(404, "라인을 찾을 수 없습니다.")
+
+
+class LineState(BaseModel):
+    stopped: bool
+
+
+@app.get("/lines", dependencies=[Depends(require_admin)])
+def read_lines(response: Response):
+    with db.connect_db() as conn:
+        lines = db.list_line_summary(conn, LINE_WINDOW_MINUTES)
+    response.headers["Cache-Control"] = "no-store"
+    return {"window_minutes": LINE_WINDOW_MINUTES, "lines": lines}
+
+
+@app.get("/lines/feed", dependencies=[Depends(require_admin)])
+def read_line_feed(response: Response, after: datetime | None = None):
+    after = after or datetime.now(ZoneInfo("UTC")) - timedelta(minutes=LINE_WINDOW_MINUTES)
+    with db.connect_db() as conn:
+        records = db.list_line_feed(conn, after, LINE_FEED_ROWS)
+    response.headers["Cache-Control"] = "no-store"
+    return {"records": records}
+
+
+@app.get("/lines/reviews", dependencies=[Depends(require_admin)])
+def read_line_reviews(response: Response):
+    with db.connect_db() as conn:
+        records = db.list_line_reviews(conn, LINE_FEED_ROWS)
+    response.headers["Cache-Control"] = "no-store"
+    return {"records": records}
+
+
+@app.get("/lines/{line}/state")
+def read_line_state(line: str, user: tuple[int, str] = Depends(get_current_user)):
+    check_line_name(line)
+    with db.connect_db() as conn:
+        return {"line": line, "stopped": db.read_line_stopped(conn, line)}
+
+
+@app.put("/lines/{line}/state")
+def update_line_state(line: str, state: LineState, user: tuple[int, str] = Depends(require_admin)):
+    check_line_name(line)
+    with db.connect_db() as conn:
+        db.set_line_stopped(conn, line, state.stopped, user[0])
+    return {"line": line, "stopped": state.stopped}
+
+
+@app.get("/inference/{request_id}/image", dependencies=[Depends(require_admin)])
+def read_inference_image(request_id: UUID):
+    path = image_store.find_image(str(request_id))
+    if path is None:
+        raise HTTPException(404, "이미지가 없습니다. 보관 기간이 지나 삭제됐을 수 있습니다.")
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=300"})
 
 
 predict_requests = Counter(

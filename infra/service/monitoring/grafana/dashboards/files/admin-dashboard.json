@@ -9267,6 +9267,114 @@
           "show": false
         }
       }
+    },
+    {
+      "type": "timeseries",
+      "title": "라인별 검사 수 (5분 단위, 최근 1시간)",
+      "id": 11,
+      "description": "라인 시뮬레이터가 보낸 검사를 라인별로 셉니다. 재검토 대기 중인 건은 확정 전이라 빠집니다.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 39
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "inference"
+      },
+      "timeFrom": "1h",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "inference"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT\n  $__timeGroupAlias(r.created_at, '5m'),\n  split_part(r.filename, '/', 1) AS metric,\n  count(*) AS value\nFROM inference_requests r\nWHERE $__timeFilter(r.created_at)\n  AND r.filename ~ '^line-[0-9]+/'\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "auto"
+          },
+          "unit": "suffix: 건",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "라인별 불량률 (5분 단위, 최근 1시간)",
+      "id": 12,
+      "description": "5분마다 라인별 불량 판정 비율입니다. 특정 라인만 오르면 그 라인 설비를 먼저 봅니다. 재검토 대기 중인 건은 빠집니다.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 39
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "inference"
+      },
+      "timeFrom": "1h",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "inference"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT\n  $__timeGroupAlias(r.created_at, '5m'),\n  split_part(r.filename, '/', 1) AS metric,\n  round(100.0 * count(*) FILTER (WHERE r.prediction = 'defect') / count(*), 1) AS value\nFROM inference_requests r\nWHERE $__timeFilter(r.created_at)\n  AND r.filename ~ '^line-[0-9]+/'\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "auto"
+          },
+          "unit": "percent",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     }
   ]
 }

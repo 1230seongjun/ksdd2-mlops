@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 from prometheus_client import Counter
@@ -268,3 +269,90 @@ def list_inference_requests(conn, user_id, role, *, filename=None, prediction=No
 
 
 
+
+LINE_FILENAME = r"^line-[0-9]+/"
+
+LINE_EVENTS = """
+    SELECT r.id, split_part(r.filename, '/', 1) AS line, r.filename, r.prediction, r.created_at,
+           d.anomaly_score, c.defect_type, false AS review_required
+      FROM inference_requests AS r
+      LEFT JOIN detector_results AS d ON d.request_id = r.id
+      LEFT JOIN classifier_results AS c ON c.request_id = r.id
+     WHERE r.filename ~ %(pattern)s AND r.created_at > %(after)s
+    UNION ALL
+    SELECT q.request_id, split_part(q.payload->>'filename', '/', 1), q.payload->>'filename',
+           q.payload->>'prediction', q.created_at,
+           (q.payload->'detector'->>'anomaly_score')::double precision,
+           q.payload->'classifier'->>'defect_type', true
+      FROM inference_review_queue AS q
+     WHERE q.payload IS NOT NULL AND q.payload->>'filename' ~ %(pattern)s AND q.created_at > %(after)s
+"""
+
+
+def list_line_summary(conn, minutes):
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            WITH events AS (""" + LINE_EVENTS + """),
+                 lines AS (SELECT line FROM events UNION SELECT line FROM line_controls)
+            SELECT l.line,
+                   COALESCE(lc.stopped, false) AS stopped,
+                   max(e.created_at) AS last_seen,
+                   count(e.created_at) FILTER (WHERE e.created_at >= %(window)s) AS processed,
+                   count(e.created_at) FILTER (WHERE e.created_at >= %(window)s AND e.prediction = 'defect') AS defects,
+                   count(e.created_at) FILTER (WHERE e.created_at >= %(window)s AND e.review_required) AS reviews
+              FROM lines AS l
+              LEFT JOIN events AS e ON e.line = l.line
+              LEFT JOIN line_controls AS lc ON lc.line = l.line
+             GROUP BY l.line, lc.stopped
+             ORDER BY length(l.line), l.line
+            """,
+            {
+                "pattern": LINE_FILENAME,
+                "after": datetime.now(timezone.utc) - timedelta(days=1),
+                "window": datetime.now(timezone.utc) - timedelta(minutes=minutes),
+            },
+        )
+        return cur.fetchall()
+
+
+def list_line_feed(conn, after, limit):
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT * FROM (" + LINE_EVENTS + ") AS feed ORDER BY created_at DESC LIMIT %(limit)s",
+            {"pattern": LINE_FILENAME, "after": after, "limit": limit},
+        )
+        return cur.fetchall()
+
+
+def list_line_reviews(conn, limit):
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT q.request_id AS id, split_part(q.payload->>'filename', '/', 1) AS line,
+                   q.payload->>'filename' AS filename, q.created_at,
+                   (q.payload->'detector'->>'anomaly_score')::double precision AS anomaly_score
+              FROM inference_review_queue AS q
+             WHERE q.payload IS NOT NULL AND q.payload->>'filename' ~ %(pattern)s
+             ORDER BY q.created_at DESC
+             LIMIT %(limit)s
+            """,
+            {"pattern": LINE_FILENAME, "limit": limit},
+        )
+        return cur.fetchall()
+
+
+def read_line_stopped(conn, line):
+    row = conn.execute("SELECT stopped FROM line_controls WHERE line = %s", (line,)).fetchone()
+    return bool(row and row[0])
+
+
+def set_line_stopped(conn, line, stopped, user_id):
+    conn.execute(
+        """
+        INSERT INTO line_controls (line, stopped, updated_by) VALUES (%s, %s, %s)
+        ON CONFLICT (line) DO UPDATE
+           SET stopped = EXCLUDED.stopped, updated_by = EXCLUDED.updated_by, updated_at = CURRENT_TIMESTAMP
+        """,
+        (line, stopped, user_id),
+    )

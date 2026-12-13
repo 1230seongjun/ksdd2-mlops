@@ -49,3 +49,11 @@ def save_image(request_id: str, data: bytes, content_type: str) -> None:
     except Exception:
         store_total.labels("error").inc()
         logger.exception("Inference image save failed: %s", request_id)
+
+
+def find_image(request_id: str) -> Path | None:
+    for extension in EXTENSIONS.values():
+        path = ROOT / "requests" / f"{UUID(str(request_id))}{extension}"
+        if path.is_file():
+            return path
+    return None

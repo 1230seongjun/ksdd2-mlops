@@ -45,6 +45,7 @@
 <p id="login-status" role="status"></p>
 </form>
 <main id="inspection-screen" style="display: none"><nav aria-label="서비스 메뉴" class="tabs"><button aria-pressed="true" data-tab="inspect" type="button">이미지 검사</button><button aria-pressed="false" data-tab="history" type="button">검사 이력</button><button aria-pressed="false" data-tab="monitor" hidden="" type="button">모니터링</button>
+<button aria-pressed="false" data-tab="lines" hidden type="button">라인 모니터</button>
 <button aria-pressed="false" data-tab="training" hidden type="button">재학습</button>
 <button aria-pressed="false" data-tab="invite" hidden="" type="button">작업자 초대</button></nav>
 <div class="layout" id="panel-inspect">
@@ -238,6 +239,39 @@
 </div>
 <p class="hint">대시보드가 보이지 않으면 조회 권한이 있는 계정으로 <a href="/grafana/" target="_blank" rel="noopener">Grafana</a>에 로그인한 뒤 이 페이지를 새로고침하세요.</p>
 </section>
+<section class="card line-monitor" hidden id="panel-lines" aria-labelledby="lines-title">
+  <h2 id="lines-title">라인 모니터</h2>
+  <div class="row line-refresh">
+    <label for="lines-refresh">갱신</label>
+    <select id="lines-refresh">
+      <option value="3000">3초</option>
+      <option value="10000">10초</option>
+      <option value="30000">30초</option>
+      <option value="0">자동 갱신 안 함</option>
+    </select>
+    <button class="secondary" id="lines-refresh-now" type="button">지금 갱신</button>
+    <p class="hint" id="lines-status" role="status"></p>
+  </div>
+  <div class="line-cards" id="line-cards"></div>
+  <div class="line-columns">
+    <section aria-labelledby="line-feed-title">
+      <h3 id="line-feed-title">실시간 검사</h3>
+      <table>
+        <thead><tr><th>시각</th><th>라인</th><th>파일</th><th>판정</th><th>이상 점수</th><th>유형</th></tr></thead>
+        <tbody id="line-feed"></tbody>
+      </table>
+    </section>
+    <section aria-labelledby="line-reviews-title">
+      <h3 id="line-reviews-title">미분류</h3>
+      <ul class="line-reviews" id="line-reviews"></ul>
+    </section>
+  </div>
+</section>
+<dialog id="line-image-dialog" aria-labelledby="line-image-title">
+  <h2 id="line-image-title"></h2>
+  <img id="line-image" alt="">
+  <form method="dialog" class="row"><button class="secondary">닫기</button></form>
+</dialog>
 <section id="panel-training" hidden aria-labelledby="training-title">
   <h2 id="training-title">재학습</h2>
   <form id="training-form" class="card">
@@ -341,6 +375,7 @@
 </dialog>
 <script src="./assets/zerodefect-ui/inspection.js"></script>
 <script src="./assets/zerodefect-ui/session.js"></script>
+<script src="./assets/zerodefect-ui/line-monitor.js"></script>
 <script src="./assets/zerodefect-ui/text-size.js"></script>
 </body>
 </html>
