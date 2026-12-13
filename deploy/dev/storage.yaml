@@ -49,3 +49,30 @@ spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 5Gi}}
 ---
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-assets-shared
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: seaweedfs
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-mlartifacts-shared
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: seaweedfs
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ksdd2-inference-images-shared
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: seaweedfs
+  resources: {requests: {storage: 2Gi}}
