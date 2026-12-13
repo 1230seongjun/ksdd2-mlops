@@ -16,10 +16,12 @@ spec:
     topologyKey: kubernetes.io/hostname
   bootstrap:
     initdb:
+      postInitSQL:
+        - CREATE ROLE mlflow LOGIN CREATEDB
+        - CREATE ROLE grafana_reader LOGIN
       import:
         type: monolith
         databases: [inference, mlflow]
-        roles: [mlflow, grafana_reader]
         source: {externalCluster: old-db}
   externalClusters:
     - name: old-db
