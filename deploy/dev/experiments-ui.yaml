@@ -37,4 +37,4 @@ spec:
           volumeMounts:
             - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
       volumes:
-        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts-shared}}

@@ -62,9 +62,9 @@ spec:
             - {name: mlartifacts, mountPath: /mlartifacts}
             - {name: assets, mountPath: /opt/ksdd2}
       volumes:
-        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
-        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}
-        - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets}}
+        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images-shared}}
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts-shared}}
+        - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets-shared}}
 ---
 apiVersion: v1
 kind: Service

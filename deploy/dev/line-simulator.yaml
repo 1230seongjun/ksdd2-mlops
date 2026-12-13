@@ -41,4 +41,4 @@ spec:
         - name: config
           configMap: {name: line-simulator}
         - name: assets
-          persistentVolumeClaim: {claimName: ksdd2-assets, readOnly: true}
+          persistentVolumeClaim: {claimName: ksdd2-assets-shared, readOnly: true}

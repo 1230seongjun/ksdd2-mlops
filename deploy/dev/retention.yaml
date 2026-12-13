@@ -33,6 +33,6 @@ spec:
                 - {name: inference-images, mountPath: /data/inference}
                 - {name: config, mountPath: /etc/retention, readOnly: true}
           volumes:
-            - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
+            - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images-shared}}
             - name: config
               configMap: {name: inference-retention}

@@ -55,7 +55,7 @@ spec:
             - {name: mlartifacts, mountPath: /mlartifacts}
             - {name: assets, mountPath: /opt/ksdd2}
       volumes:
-        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images}}
+        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images-shared}}
         - {name: train-work, emptyDir: {}}
-        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts}}
-        - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets}}
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts-shared}}
+        - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets-shared}}
