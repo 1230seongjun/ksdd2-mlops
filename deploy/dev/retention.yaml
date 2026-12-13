@@ -20,7 +20,7 @@ spec:
               command: [python, -u, /etc/retention/retention.py]
               env:
                 - {name: RETENTION_MINUTES, value: "10"}
-                - {name: INFERENCE_DB_HOST, value: db}
+                - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
                 - {name: INFERENCE_DB_PORT, value: "5432"}
                 - {name: INFERENCE_DB_NAME, value: inference}
                 - name: INFERENCE_DB_USER

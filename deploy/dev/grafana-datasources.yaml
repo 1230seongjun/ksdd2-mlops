@@ -16,7 +16,7 @@ data:
       - name: inference
         uid: inference
         type: grafana-postgresql-datasource
-        url: db:5432
+        url: zd-pg-rw:5432
         user: grafana_reader
         jsonData:
           database: inference

@@ -41,7 +41,7 @@ spec:
             - {name: PYTHONFAULTHANDLER, value: "1"}
             - {name: OMP_NUM_THREADS, value: "2"}
             - {name: MKL_NUM_THREADS, value: "2"}
-            - {name: INFERENCE_DB_HOST, value: db}
+            - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
             - {name: INFERENCE_DB_PORT, value: "5432"}
             - {name: INFERENCE_DB_NAME, value: inference}
             - name: INFERENCE_DB_USER

@@ -39,7 +39,7 @@ spec:
             - {name: DATASET_ROOT, value: /work/dataset}
             - {name: BASE_DATASET_DIR, value: /opt/ksdd2/dataset}
             - {name: INFERENCE_IMAGE_DIR, value: /data/inference}
-            - {name: INFERENCE_DB_HOST, value: db}
+            - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
             - {name: INFERENCE_DB_PORT, value: "5432"}
             - {name: INFERENCE_DB_NAME, value: inference}
             - name: INFERENCE_DB_USER
