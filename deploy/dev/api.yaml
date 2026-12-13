@@ -22,6 +22,13 @@ spec:
     metadata:
       labels: {app: api}
     spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels: {app: api}
       containers:
         - name: api
           image: registry.zerodefect.internal:5000/ksdd2/app
@@ -79,7 +86,7 @@ kind: HorizontalPodAutoscaler
 metadata: {name: api}
 spec:
   scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: api}
-  minReplicas: 1
+  minReplicas: 2
   maxReplicas: 3
   metrics:
     - type: Resource
@@ -89,3 +96,11 @@ spec:
       stabilizationWindowSeconds: 60
       policies: [{type: Pods, value: 1, periodSeconds: 60}]
     scaleDown: {stabilizationWindowSeconds: 120}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: api}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: api}
