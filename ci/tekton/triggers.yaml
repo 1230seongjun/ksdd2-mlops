@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: tekton-triggers}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: tekton-triggers-eventlistener}
+subjects: [{kind: ServiceAccount, name: tekton-triggers, namespace: ksdd2-ci}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: tekton-triggers-eventlistener-roles}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: ksdd2-ci-tekton-triggers}
+subjects: [{kind: ServiceAccount, name: tekton-triggers, namespace: ksdd2-ci}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: tekton-triggers-eventlistener-clusterroles}
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerBinding
+metadata: {name: gitea-push}
+spec:
+  params:
+    - {name: revision, value: $(body.after)}
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata: {name: ksdd2-build}
+spec:
+  params:
+    - {name: revision}
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1
+      kind: PipelineRun
+      metadata: {generateName: ksdd2-build-}
+      spec:
+        pipelineRef: {name: ksdd2-build}
+        params: [{name: revision, value: $(tt.params.revision)}]
+        workspaces:
+          - name: source
+            volumeClaimTemplate:
+              spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+          - {name: git-read, secret: {secretName: git-read}}
+          - {name: git-write, secret: {secretName: git-write}}
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: EventListener
+metadata: {name: ksdd2}
+spec:
+  serviceAccountName: tekton-triggers
+  triggers:
+    - name: main-push
+      interceptors:
+        - ref: {name: github}
+          params:
+            - {name: secretRef, value: {secretName: gitea-webhook, secretKey: token}}
+            - {name: eventTypes, value: [push]}
+        - ref: {name: cel}
+          params:
+            - name: filter
+              value: >-
+                body.ref == 'refs/heads/main' &&
+                !body.commits.all(c, c.added.all(f, f.startsWith('deploy/')) && c.removed.all(f, f.startsWith('deploy/')) && c.modified.all(f, f.startsWith('deploy/')))
+      bindings: [{ref: gitea-push}]
+      template: {ref: ksdd2-build}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: el-ksdd2}
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - {path: /hooks/ksdd2, pathType: Exact, backend: {service: {name: el-ksdd2, port: {number: 8080}}}}
