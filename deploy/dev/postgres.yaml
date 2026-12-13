@@ -1,0 +1,27 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: zd-pg
+spec:
+  instances: 2
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.11
+  storage: {storageClass: local-path, size: 5Gi}
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  affinity:
+    nodeSelector: {zerodefect/storage: "true"}
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+  bootstrap:
+    initdb:
+      import:
+        type: monolith
+        databases: [inference, mlflow]
+        roles: [mlflow, grafana_reader]
+        source: {externalCluster: old-db}
+  externalClusters:
+    - name: old-db
+      connectionParameters: {host: db, user: mlflow, dbname: postgres, sslmode: disable}
+      password: {name: ksdd2-secret, key: db-password}
