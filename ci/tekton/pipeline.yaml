@@ -1,0 +1,167 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata: {name: git-clone}
+spec:
+  params:
+    - {name: url, type: string}
+    - {name: revision, type: string}
+  workspaces:
+    - {name: source}
+    - {name: ssh, readOnly: true}
+  results:
+    - {name: tag, description: first 12 characters of the commit}
+  steps:
+    - name: clone
+      image: docker.io/alpine/git:v2.56.1
+      workingDir: $(workspaces.source.path)
+      env:
+        - {name: GIT_SSH_COMMAND, value: "ssh -i /tmp/key -o UserKnownHostsFile=$(workspaces.ssh.path)/known_hosts"}
+      script: |
+        #!/bin/sh
+        set -eu
+        install -m 600 "$(workspaces.ssh.path)/ssh-privatekey" /tmp/key
+        git init -q .
+        git remote add origin "$(params.url)"
+        git fetch -q --depth 1 origin "$(params.revision)"
+        git checkout -q FETCH_HEAD
+    - name: tag
+      image: docker.io/alpine/git:v2.56.1
+      workingDir: $(workspaces.source.path)
+      script: |
+        #!/bin/sh
+        git rev-parse HEAD | cut -c1-12 | tr -d '\n' > "$(results.tag.path)"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata: {name: base-image}
+spec:
+  params:
+    - {name: registry, type: string}
+  workspaces:
+    - {name: source}
+  results:
+    - {name: image, description: base image with tag}
+  volumes:
+    - {name: storage, emptyDir: {}}
+  steps:
+    - name: name
+      image: quay.io/buildah/stable:v1.46.1
+      workingDir: $(workspaces.source.path)
+      script: |
+        #!/bin/sh
+        set -eu
+        tag=$(cat containers/zd-torch-base-cpu/Containerfile containers/app/requirements.txt | sha256sum | cut -c1-12)
+        printf %s "$(params.registry)/ksdd2/zd-torch-base-cpu:$tag" > "$(results.image.path)"
+    - name: build-if-missing
+      image: quay.io/buildah/stable:v1.46.1
+      workingDir: $(workspaces.source.path)
+      securityContext: {privileged: true}
+      volumeMounts:
+        - {name: storage, mountPath: /var/lib/containers}
+      script: |
+        #!/bin/sh
+        set -eu
+        base=$(cat "$(results.image.path)")
+        buildah pull -q --tls-verify=false "docker://$base" && exit 0
+        buildah build --format oci --network host --tls-verify=false -f containers/zd-torch-base-cpu/Containerfile -t "$base" .
+        buildah push --retry 3 --tls-verify=false "$base" "docker://$base"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata: {name: build-image}
+spec:
+  params:
+    - {name: registry, type: string}
+    - {name: tag, type: string}
+    - {name: image, type: string}
+    - {name: base, type: string}
+  workspaces:
+    - {name: source}
+  volumes:
+    - {name: storage, emptyDir: {}}
+  stepTemplate:
+    image: quay.io/buildah/stable:v1.46.1
+    workingDir: $(workspaces.source.path)
+    securityContext: {privileged: true}
+    volumeMounts:
+      - {name: storage, mountPath: /var/lib/containers}
+    env:
+      - {name: TARGET, value: "$(params.registry)/ksdd2/$(params.image):$(params.tag)"}
+  steps:
+    - name: build
+      script: |
+        #!/bin/sh
+        buildah build --format oci --network host --tls-verify=false --build-arg BASE_IMAGE="$(params.base)" -f "containers/$(params.image)/Containerfile" -t "$TARGET" .
+    - name: push
+      script: |
+        #!/bin/sh
+        buildah push --retry 3 --compression-format zstd --tls-verify=false "$TARGET" "docker://$TARGET"
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata: {name: propose-deploy}
+spec:
+  params:
+    - {name: tag, type: string}
+  workspaces:
+    - {name: source}
+    - {name: ssh, readOnly: true}
+  stepTemplate:
+    image: docker.io/alpine/git:v2.56.1
+    workingDir: $(workspaces.source.path)
+    env:
+      - {name: TAG, value: $(params.tag)}
+      - {name: GIT_SSH_COMMAND, value: "ssh -i /tmp/key -o UserKnownHostsFile=$(workspaces.ssh.path)/known_hosts"}
+  steps:
+    - name: bump-tag
+      script: |
+        #!/bin/sh
+        set -eu
+        git checkout -q -b "ci/$TAG"
+        sed -i -E "s/^(    newTag: )[0-9a-f]{12}$/\1$TAG/" deploy/dev/kustomization.yaml
+        git -c user.name=tekton -c user.email=tekton@zerodefect.internal commit -q -am "deploy: dev images $TAG"
+    - name: push-branch
+      script: |
+        #!/bin/sh
+        set -eu
+        install -m 600 "$(workspaces.ssh.path)/ssh-privatekey" /tmp/key
+        git push -q origin "ci/$TAG"
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata: {name: ksdd2-build}
+spec:
+  params:
+    - {name: url, type: string, default: "ssh://git@git.zerodefect.internal:2222/zerodefect/ksdd2-mlops.git"}
+    - {name: revision, type: string, default: main}
+    - {name: registry, type: string, default: "registry.zerodefect.internal:5000"}
+  workspaces:
+    - {name: source}
+    - {name: git-read}
+    - {name: git-write}
+  tasks:
+    - name: clone
+      taskRef: {name: git-clone}
+      params: [{name: url, value: $(params.url)}, {name: revision, value: $(params.revision)}]
+      workspaces: [{name: source, workspace: source}, {name: ssh, workspace: git-read}]
+    - name: base
+      runAfter: [clone]
+      taskRef: {name: base-image}
+      params: [{name: registry, value: $(params.registry)}]
+      workspaces: [{name: source, workspace: source}]
+    - name: build
+      runAfter: [base]
+      taskRef: {name: build-image}
+      matrix:
+        params:
+          - {name: image, value: [db, app, web]}
+      params:
+        - {name: registry, value: $(params.registry)}
+        - {name: tag, value: $(tasks.clone.results.tag)}
+        - {name: base, value: $(tasks.base.results.image)}
+      workspaces: [{name: source, workspace: source}]
+    - name: propose
+      runAfter: [build]
+      taskRef: {name: propose-deploy}
+      params: [{name: tag, value: $(tasks.clone.results.tag)}]
+      workspaces: [{name: source, workspace: source}, {name: ssh, workspace: git-write}]
