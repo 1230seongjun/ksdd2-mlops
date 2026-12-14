@@ -12,22 +12,6 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: ksdd2-mlartifacts
-spec:
-  accessModes: [ReadWriteOnce]
-  resources: {requests: {storage: 5Gi}}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: ksdd2-inference-images
-spec:
-  accessModes: [ReadWriteOnce]
-  resources: {requests: {storage: 2Gi}}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
   name: ksdd2-prometheus
 spec:
   accessModes: [ReadWriteOnce]
@@ -40,15 +24,6 @@ metadata:
 spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 1Gi}}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: ksdd2-assets
-spec:
-  accessModes: [ReadWriteOnce]
-  resources: {requests: {storage: 5Gi}}
----
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
