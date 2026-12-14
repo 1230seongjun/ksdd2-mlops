@@ -1,0 +1,51 @@
+/* 야간 모드 (3교대 야간 작업용 어두운 화면). night-mode.js 가 <html data-theme="night"> 를 붙이면 켜진다.
+   console.css 는 그대로 두고, 밝은 색을 직접 적은 곳만 여기서 덮어쓴다.
+   조절 포인트: 아래 :root 변수 (바탕 --bg, 카드 --surface, 글자 --ink, 강조 --blue 등). 검사 이미지(canvas)는 색을 바꾸지 않는다. */
+:root[data-theme="night"]{
+  color-scheme:dark;
+  --bg:#0f141b;--surface:#18202a;--surface-2:#202a36;--soft:#1d2c47;
+  --ink:#e2e8f0;--muted:#9aa7b8;--line:#334155;--blue:#6b9bff;
+  --normal-ink:#6fdca6;--defect-ink:#ff8f84;--untyped-ink:#f6b860;
+  --normal-bg:#143326;--defect-bg:#3d1b1a;--untyped-bg:#3a2a12;--error-ink:#c9a7f5;--error-bg:#2c2040
+}
+/* 카드·입력·보조 버튼: 흰색 → 어두운 면 */
+:root[data-theme="night"] :is(header,.card,dialog,#login-form,#register-form,#invite-form,.model-dropdown,
+  #inspection-center>.inspection-list-panel,#history-pagination,#history-period summary,#history-period-fields,
+  .history-detail-card,#history-detail-data){background:var(--surface);color:var(--ink)}
+:root[data-theme="night"] :is(input,select,.thumb,.categories button,.text-size-controls button,
+  button.secondary,#logout-button,#clear-button){background:var(--surface-2);color:var(--ink);border-color:var(--line)}
+:root[data-theme="night"] :is(pre,#status,#inspection-control,#history-detail,#viewer-empty,th,.badge){background:var(--surface-2)}
+:root[data-theme="night"] .viewer{background:#0b0f14}
+:root[data-theme="night"] :is(.thumb.active,.categories button[aria-pressed="true"],.download-option:has(input:checked),
+  .model-options label:has(input:checked),.selection-tools label:has(input:checked),
+  #panel-training .training-table tbody tr[data-selected="true"],#history-rows tr:has(.history-view-button[aria-pressed="true"])){background:var(--soft)}
+:root[data-theme="night"] :is(tbody tr:hover,#history-rows tr:hover,#panel-training .training-table tbody tr:hover,
+  .model-options label:has(input:enabled):hover){background:#1a2533}
+:root[data-theme="night"] :is(#drop-zone,.side #swap-inspection-panels,#drop-zone #pick-files){background:var(--soft);border-color:#3f5f9c;color:#bcd0ff}
+:root[data-theme="night"] :is(#drop-zone.drag-over,#drop-zone #pick-files:not(:disabled):is(:hover,[aria-expanded="true"])){background:#26406e;color:#e2e8f0}
+:root[data-theme="night"] #drop-zone #added-image-count{color:#bcd0ff}
+:root[data-theme="night"] .history-view-button{color:#9dbcff}
+:root[data-theme="night"] .history-view-button[aria-pressed="true"]{color:#c8d9ff}
+:root[data-theme="night"] :is(.side #inspection-action,.side #clear-button){color:var(--defect-ink);border-color:#7a3a35}
+:root[data-theme="night"] :is(#inspection-service-label[data-tone="ready"],#history-pagination [aria-current="page"]){color:var(--normal-ink)}
+:root[data-theme="night"] :is(#inspection-service-label[data-tone="error"],#inspection-service-label[data-tone="connection"],.error){color:var(--defect-ink)!important}
+:root[data-theme="night"] .history-score-track::before{
+  background:linear-gradient(to right,var(--line) var(--range-start),var(--blue) var(--range-start),
+    var(--blue) var(--range-end),var(--line) var(--range-end))}
+/* 판정 색: 글자는 밝게, 바탕은 어둡게 (색 의미는 그대로) */
+:root[data-theme="night"] #verdict-message{background:var(--surface-2);color:var(--ink)}
+:root[data-theme="night"] :is(#verdict-message[data-tone="normal"],.thumb[data-tone="normal"] .badge,.categories button[data-category="normal"],.thumb[data-result="normal"] .badge){color:var(--normal-ink);background:var(--normal-bg)}
+:root[data-theme="night"] :is(#verdict-message,.thumb .badge,.categories button):is([data-tone="blue"],[data-tone="brown"],[data-tone="black"],[data-tone="surface"],[data-category="blue"],[data-category="brown"],[data-category="black"],[data-category="surface"]),
+:root[data-theme="night"] .thumb:is([data-tone="blue"],[data-tone="brown"],[data-tone="black"],[data-tone="surface"],[data-result="defect"]) .badge{color:var(--defect-ink);background:var(--defect-bg)}
+:root[data-theme="night"] :is(#verdict-message[data-tone="untyped"],.thumb[data-tone="untyped"] .badge,.categories button[data-category="untyped"]){color:var(--untyped-ink);background:var(--untyped-bg)}
+:root[data-theme="night"] :is(#verdict-message[data-tone="error"],.thumb[data-tone="error"] .badge,.categories button[data-category="error"]){color:var(--error-ink);background:var(--error-bg)}
+:root[data-theme="night"] .categories button[data-category="pending"]{color:var(--muted);background:var(--surface-2)}
+:root[data-theme="night"] .inspection-gauge{background:var(--line)}
+/* 라인 모니터 (line-monitor.js): 미분류 목록 버튼은 console.css 에 흰 바탕이 적혀 있어 덮어쓴다 */
+:root[data-theme="night"] .line-reviews button{background:var(--surface-2);color:var(--ink);border-color:var(--line)}
+:root[data-theme="night"] .line-reviews button:hover{background:#1a2533}
+/* 전환 버튼 (머리말). 언어 버튼(i18n.js)도 같은 모양 */
+.language-toggle{background:white;color:var(--ink);border-color:var(--line);padding:3px 10px;min-height:32px;font-weight:600}
+:root[data-theme="night"] .language-toggle{background:var(--surface-2);color:var(--ink);border-color:var(--line)}
+.theme-toggle{background:white;color:var(--ink);border-color:var(--line);padding:3px 10px;min-height:32px;font-weight:600}
+:root[data-theme="night"] .theme-toggle{background:var(--soft);color:#ffd27a;border-color:#3f5f9c}
