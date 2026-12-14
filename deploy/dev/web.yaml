@@ -55,7 +55,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: zd-ksdd2-dev.lab.terminal-lab.kr
+    - host: zd-ksdd2-dev.127.0.0.1.nip.io
       http:
         paths:
           - path: /
