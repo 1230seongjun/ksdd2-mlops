@@ -27,8 +27,8 @@ configMapGenerator:
     files: [retention/retention.py]
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: 5668f8e0abab
+    newTag: a07940dadb49
   - name: registry.zerodefect.internal:5000/ksdd2/db
-    newTag: 5668f8e0abab
+    newTag: a07940dadb49
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: 5668f8e0abab
+    newTag: a07940dadb49
