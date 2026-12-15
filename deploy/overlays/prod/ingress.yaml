@@ -1,4 +1,4 @@
-# prod 입구: HTTPS(websecure)로 zerodefect.bond → web:80, HTTP는 HTTPS로 돌려보냄
+# prod 입구: HTTPS(websecure)로 prod.zerodefect.bond → web:80, HTTP는 HTTPS로 돌려보냄
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -9,10 +9,10 @@ metadata:
 spec:
   ingressClassName: traefik
   tls:
-    - hosts: [zerodefect.bond]
+    - hosts: [prod.zerodefect.bond]
       secretName: web-tls
   rules:
-    - host: zerodefect.bond
+    - host: prod.zerodefect.bond
       http:
         paths:
           - {path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 80}}}}
@@ -27,7 +27,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: zerodefect.bond
+    - host: prod.zerodefect.bond
       http:
         paths:
           - {path: /, pathType: Prefix, backend: {service: {name: web, port: {number: 80}}}}
