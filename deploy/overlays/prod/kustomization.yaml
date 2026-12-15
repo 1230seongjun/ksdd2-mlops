@@ -1,0 +1,14 @@
+# prod: 관리자가 stage 에서 확인한 태그를 PR 로 올린다
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: prod
+resources:
+  - namespace.yaml
+  - ../../base
+  - ingress.yaml
+  - ksdd2-secret.sealed.yaml
+images:
+  - name: registry.zerodefect.internal:5000/ksdd2/app
+    newTag: 35e26f757294
+  - name: registry.zerodefect.internal:5000/ksdd2/web
+    newTag: 35e26f757294
