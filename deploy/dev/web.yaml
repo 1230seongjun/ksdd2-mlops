@@ -43,19 +43,22 @@ spec:
             - {name: web-nginx, mountPath: /etc/nginx/templates}
       volumes:
         - {name: web-nginx, configMap: {name: web-nginx}}
-
 ---
-# web Ingress: Traefik 이 Host ksdd2.lab.test 를 web:80 으로
+# web: HTTPS(websecure)로 dev.zerodefect.bond → web:80, 인증서는 cert-manager
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: web
   annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
 spec:
   ingressClassName: traefik
+  tls:
+    - hosts: [dev.zerodefect.bond]
+      secretName: web-tls
   rules:
-    - host: zd-ksdd2-dev.localhost
+    - host: dev.zerodefect.bond
       http:
         paths:
           - path: /
@@ -65,3 +68,32 @@ spec:
                 name: web
                 port:
                   number: 80
+---
+# web-http: HTTP로 오면 HTTPS로 돌려보냄
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-http
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: dev-redirect-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: dev.zerodefect.bond
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+spec:
+  redirectScheme: {scheme: https, permanent: true}
