@@ -24,5 +24,22 @@ RUN sed -i \
 ENV GPU_TRAINING_PYTHON=/usr/local/bin/python \
     PYTHONIOENCODING=utf-8
 
+# APP 서비스 실행용 non-root 사용자 생성
+RUN groupadd --gid 10001 appuser \
+    && useradd --uid 10001 --gid 10001 \
+       --create-home --shell /bin/sh appuser \
+    && mkdir -p /work /opt/ksdd2 /mlartifacts /data/inference \
+       /app/model/runs/api \
+    && chown -R appuser:appuser \
+       /work /opt/ksdd2 /mlartifacts /data/inference \
+       /app/model/runs \
+    && chown appuser:appuser \
+       /app/model/anomaly /app/model/classifier
+ENV HOME=/home/appuser \
+    PYTHONDONTWRITEBYTECODE=1
+
 WORKDIR /app
+
+USER 10001:10001
+
 CMD ["/app/local/start-api.sh"]

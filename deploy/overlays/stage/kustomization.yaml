@@ -7,6 +7,8 @@ resources:
   - ../../base
   - ingress.yaml
   - ksdd2-secret.sealed.yaml
+components:
+  - ../../features/security
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
     newTag: 1ed00478048b
