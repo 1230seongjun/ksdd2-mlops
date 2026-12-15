@@ -61,6 +61,20 @@ spec:
                 !body.commits.all(c, c.added.all(f, f.startsWith('deploy/')) && c.removed.all(f, f.startsWith('deploy/')) && c.modified.all(f, f.startsWith('deploy/')))
       bindings: [{ref: gitea-push}]
       template: {ref: ksdd2-build}
+    - name: pr-test
+      interceptors:
+        - ref: {name: github}
+          params:
+            - {name: secretRef, value: {secretName: gitea-webhook, secretKey: token}}
+            - {name: eventTypes, value: [pull_request]}
+        - ref: {name: cel}
+          params:
+            - name: filter
+              value: >-
+                body.pull_request.base.ref == 'main' &&
+                body.action in ['opened', 'reopened', 'synchronized']
+      bindings: [{ref: gitea-pr}]
+      template: {ref: ksdd2-pr}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
