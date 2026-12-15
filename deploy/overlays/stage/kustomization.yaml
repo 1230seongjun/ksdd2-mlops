@@ -14,6 +14,3 @@ images:
     newTag: 4786bf709a3d
   - name: registry.zerodefect.internal:5000/ksdd2/web
     newTag: 4786bf709a3d
-
-patches:
-  - path: web-config.yaml
