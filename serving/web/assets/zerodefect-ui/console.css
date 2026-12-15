@@ -336,3 +336,17 @@
 #history-rows tr:hover{background:#f8faff}
 #history-rows tr:has(.history-view-button[aria-pressed="true"]){background:#eaf2ff}
 .line-monitor{margin-top:18px}.line-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin:12px 0 20px}.line-card{border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:6px;padding:14px}.line-card[data-state="running"]{border-left-color:var(--normal-ink)}.line-card[data-state="stopped"]{border-left-color:var(--defect-ink)}.line-card h3{display:flex;justify-content:space-between;align-items:center}.line-card dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0 0 12px;font-size:calc(12px * var(--text-scale, 1))}.line-card dt{color:var(--muted)}.line-card dd{margin:0;text-align:right}.line-card button{width:100%}.line-columns{display:grid;grid-template-columns:minmax(0,3fr) minmax(220px,1fr);gap:16px;align-items:start}.line-columns>section{max-height:60vh;overflow:auto}#line-feed tr[data-result="defect"] td:nth-child(4){color:var(--defect-ink);font-weight:600}.line-reviews{list-style:none;margin:0;padding:0}.line-reviews button{width:100%;margin-bottom:6px;text-align:left;background:white;color:var(--ink);border-color:var(--line);font-weight:400}#line-image{display:block;max-height:70vh;margin:12px auto}@media(max-width:900px){.line-columns{grid-template-columns:1fr}}.line-refresh label{margin:0}.line-refresh button{flex:0 0 auto}.line-refresh select{width:auto}.line-refresh #lines-status{margin:0 0 0 8px}
+/* 라인 모니터 카드: 최근 사진 · 비율 바 · 상태 색 (line-monitor.js) */
+.line-card[data-state="running"] .badge{color:var(--normal-ink);background:var(--normal-bg,#eaf7ef)}
+.line-card[data-state="stopped"] .badge{color:var(--defect-ink);background:var(--defect-bg,#fff0ed)}
+.line-last{display:flex;gap:12px;min-height:132px;margin:10px 0}
+.line-photo{width:40px;height:132px;object-fit:contain;flex:none;cursor:pointer}
+.line-last>div{display:grid;align-content:start;gap:3px;min-width:0;overflow-wrap:anywhere;font-size:calc(13px * var(--text-scale, 1))}
+.line-last small{color:var(--muted);font-size:calc(12px * var(--text-scale, 1))}
+.line-last strong{font-size:calc(18px * var(--text-scale, 1))}
+.line-last strong[data-tone="normal"],#line-feed tr[data-result="normal"] td:nth-child(4){color:var(--normal-ink)}
+.line-last strong[data-tone="defect"]{color:var(--defect-ink)}
+.line-last strong[data-tone="untyped"],#line-feed tr[data-result="untyped"] td:nth-child(4){color:var(--untyped-ink);font-weight:600}
+#line-feed .history-view-button{width:auto}
+#line-feed.defects-only tr[data-result="normal"]{display:none}
+.line-filter{display:flex;align-items:center;gap:6px;width:max-content;margin:0 0 8px}.line-filter input{width:auto;margin:0}
