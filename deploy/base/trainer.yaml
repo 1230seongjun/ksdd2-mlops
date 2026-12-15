@@ -29,6 +29,9 @@ spec:
           imagePullPolicy: IfNotPresent
           workingDir: /app/model
           command: [sh, -c, ". /app/local/cpu-env.sh && exec uvicorn gpu_training_api:app --host 0.0.0.0 --port 8100"]
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "4", memory: 8Gi}
           ports:
             - containerPort: 8100
           env:

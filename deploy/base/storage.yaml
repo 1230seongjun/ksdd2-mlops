@@ -1,14 +1,4 @@
-# 불량제로 dev: Pod 하나(infra/local/ksdd2.yaml)를 Deployment 로 감쌈. db는 Service db:5432
-
 # ---------- 볼륨 ----------
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: ksdd2-pgdata
-spec:
-  accessModes: [ReadWriteOnce]
-  resources: {requests: {storage: 2Gi}}
----
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

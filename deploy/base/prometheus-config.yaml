@@ -11,6 +11,6 @@ data:
       - job_name: "defectcatch-api"
         metrics_path: /metrics
         dns_sd_configs:
-          - names: ["api-pods.dev.svc.cluster.local"]
+          - names: ["api-pods"]
             type: A
             port: 8000

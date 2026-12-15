@@ -27,6 +27,9 @@ spec:
           imagePullPolicy: IfNotPresent
           workingDir: /app/experiments-ui
           command: [streamlit, run, app.py, --server.port, "8501", --server.address, 0.0.0.0]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
           ports:
             - containerPort: 8501
           env:

@@ -1,0 +1,21 @@
+# 네임스페이스 자원 제약: stage·prod 같은 크기, 값을 안 적은 컨테이너는 LimitRange 기본값
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: ksdd2}
+spec:
+  hard:
+    requests.cpu: "8"
+    requests.memory: 16Gi
+    limits.cpu: "24"
+    limits.memory: 40Gi
+    persistentvolumeclaims: "12"
+    requests.storage: 60Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: ksdd2-defaults}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 100m, memory: 128Mi}
+      default: {cpu: 500m, memory: 512Mi}

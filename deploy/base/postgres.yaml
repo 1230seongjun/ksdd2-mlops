@@ -1,0 +1,39 @@
+# DB 계층: CloudNativePG 2 인스턴스, 앱은 zd-pg-rw:5432, 처음 만들 때 스키마를 직접 적용
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: zd-pg
+spec:
+  instances: 2
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.16-standard-trixie
+  storage: {storageClass: local-path, size: 5Gi}
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  affinity:
+    nodeSelector: {zerodefect/storage: "true"}
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+  managed:
+    roles:
+      - name: grafana_reader
+        ensure: present
+        login: true
+        passwordSecret: {name: zd-pg-grafana}
+  bootstrap:
+    initdb:
+      database: inference
+      owner: mlflow
+      secret: {name: zd-pg-app}
+      postInitSQL:
+        - CREATE DATABASE mlflow OWNER mlflow
+      postInitApplicationSQLRefs:
+        configMapRefs:
+          - {name: inference-schema, key: 001_inference_schema.sql}
+          - {name: inference-schema, key: 002_accounts.sql}
+          - {name: inference-schema, key: 004_inference_review.sql}
+          - {name: inference-schema, key: 005_detector_threshold.sql}
+          - {name: inference-schema, key: 006_line_controls.sql}
+          - {name: inference-schema, key: 003_grafana_reader.sql}
+          - {name: inference-schema, key: 900_owner.sql}

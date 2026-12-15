@@ -1,12 +1,9 @@
-# dev 배포 묶음: 이미지 태그는 여기 한 곳에서만 바꾼다
+# 공통 배포 묶음: 환경(stage·prod)별 값은 deploy/overlays 에서 덮어쓴다
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: dev
 resources:
-  - namespace.yaml
-  - ksdd2-secret.sealed.yaml
+  - quota.yaml
   - storage.yaml
-  - db.yaml
   - postgres.yaml
   - mlflow.yaml
   - api.yaml
@@ -25,10 +22,13 @@ configMapGenerator:
     options: {disableNameSuffixHash: true}
   - name: inference-retention
     files: [retention/retention.py]
-images:
-  - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: 35e26f757294
-  - name: registry.zerodefect.internal:5000/ksdd2/db
-    newTag: 35e26f757294
-  - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: 35e26f757294
+  - name: inference-schema
+    files:
+      - ../../infra/mlops/db/001_inference_schema.sql
+      - ../../infra/mlops/db/002_accounts.sql
+      - ../../infra/mlops/db/003_grafana_reader.sql
+      - ../../infra/mlops/db/004_inference_review.sql
+      - ../../infra/mlops/db/005_detector_threshold.sql
+      - ../../infra/mlops/db/006_line_controls.sql
+      - db/900_owner.sql
+    options: {disableNameSuffixHash: true}
