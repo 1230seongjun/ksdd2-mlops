@@ -30,6 +30,9 @@ spec:
             - --config.file=/etc/prometheus/config/prometheus.yml
             - --storage.tsdb.path=/prometheus
             - --web.listen-address=0.0.0.0:9090
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
           ports:
             - containerPort: 9090
           readinessProbe:
@@ -76,6 +79,9 @@ spec:
         - name: grafana
           image: docker.io/grafana/grafana:13.3.0
           imagePullPolicy: IfNotPresent
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
           ports:
             - containerPort: 3000
           env:
