@@ -99,7 +99,7 @@ spec:
 ---
 apiVersion: tekton.dev/v1
 kind: Task
-metadata: {name: propose-deploy}
+metadata: {name: deploy-stage}
 spec:
   params:
     - {name: tag, type: string}
@@ -113,19 +113,21 @@ spec:
       - {name: TAG, value: $(params.tag)}
       - {name: GIT_SSH_COMMAND, value: "ssh -i /tmp/key -o UserKnownHostsFile=$(workspaces.ssh.path)/known_hosts"}
   steps:
-    - name: bump-tag
-      script: |
-        #!/bin/sh
-        set -eu
-        git checkout -q -b "ci/$TAG"
-        sed -i -E "s/^(    newTag: )[0-9a-f]{12}$/\1$TAG/" deploy/dev/kustomization.yaml
-        git -c user.name=tekton -c user.email=tekton@zerodefect.internal commit -q -am "deploy: dev images $TAG"
-    - name: push-branch
+    - name: commit-and-push
       script: |
         #!/bin/sh
         set -eu
         install -m 600 "$(workspaces.ssh.path)/ssh-privatekey" /tmp/key
-        git push -q origin "ci/$TAG"
+        for try in 1 2 3; do
+          git fetch -q --depth 1 origin main
+          git checkout -q -B deploy FETCH_HEAD
+          sed -i -E "s/^(    newTag: )[0-9a-f]{12}$/\1$TAG/" deploy/overlays/stage/kustomization.yaml
+          if git diff --quiet; then echo "stage already at $TAG"; exit 0; fi
+          git -c user.name=tekton -c user.email=tekton@zerodefect.internal commit -q -am "deploy: stage images $TAG"
+          git push -q origin HEAD:main && exit 0
+          sleep 5
+        done
+        exit 1
 ---
 apiVersion: tekton.dev/v1
 kind: Pipeline
@@ -154,14 +156,14 @@ spec:
       taskRef: {name: build-image}
       matrix:
         params:
-          - {name: image, value: [db, app, web]}
+          - {name: image, value: [app, web]}
       params:
         - {name: registry, value: $(params.registry)}
         - {name: tag, value: $(tasks.clone.results.tag)}
         - {name: base, value: $(tasks.base.results.image)}
       workspaces: [{name: source, workspace: source}]
-    - name: propose
+    - name: stage
       runAfter: [build]
-      taskRef: {name: propose-deploy}
+      taskRef: {name: deploy-stage}
       params: [{name: tag, value: $(tasks.clone.results.tag)}]
       workspaces: [{name: source, workspace: source}, {name: ssh, workspace: git-write}]
