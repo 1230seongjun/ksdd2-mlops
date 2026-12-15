@@ -9,6 +9,6 @@ resources:
   - ksdd2-secret.sealed.yaml
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: 38efdb7bfa08
+    newTag: 1ed00478048b
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: 38efdb7bfa08
+    newTag: 1ed00478048b
