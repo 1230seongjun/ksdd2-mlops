@@ -39,8 +39,8 @@ spec:
           env:
             - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
             - {name: PYTHONFAULTHANDLER, value: "1"}
-            - {name: OMP_NUM_THREADS, value: "2"}
-            - {name: MKL_NUM_THREADS, value: "2"}
+            - {name: OMP_NUM_THREADS, value: "6"}
+            - {name: MKL_NUM_THREADS, value: "6"}
             - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
             - {name: INFERENCE_DB_PORT, value: "5432"}
             - {name: INFERENCE_DB_NAME, value: inference}
@@ -58,8 +58,8 @@ spec:
             - name: ADMIN_PASSWORD
               valueFrom: {secretKeyRef: {name: ksdd2-secret, key: admin-password}}
           resources:
-            requests: {cpu: "1", memory: 1536Mi}
-            limits: {cpu: "2", memory: 4Gi}
+            requests: {cpu: "4", memory: 1536Mi}
+            limits: {cpu: "6", memory: 4Gi}
           readinessProbe:
             httpGet: {path: /ready, port: 8000}
             periodSeconds: 5
