@@ -146,8 +146,12 @@ spec:
       taskRef: {name: git-clone}
       params: [{name: url, value: $(params.url)}, {name: revision, value: $(params.revision)}]
       workspaces: [{name: source, workspace: source}, {name: ssh, workspace: git-read}]
-    - name: base
+    - name: test
       runAfter: [clone]
+      taskRef: {name: test}
+      workspaces: [{name: source, workspace: source}]
+    - name: base
+      runAfter: [test]
       taskRef: {name: base-image}
       params: [{name: registry, value: $(params.registry)}]
       workspaces: [{name: source, workspace: source}]

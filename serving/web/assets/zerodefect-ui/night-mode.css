@@ -45,7 +45,8 @@
 :root[data-theme="night"] .line-reviews button{background:var(--surface-2);color:var(--ink);border-color:var(--line)}
 :root[data-theme="night"] .line-reviews button:hover{background:#1a2533}
 /* 전환 버튼 (머리말). 언어 버튼(i18n.js)도 같은 모양 */
-.language-toggle{background:white;color:var(--ink);border-color:var(--line);padding:3px 10px;min-height:32px;font-weight:600}
+/* 언어·야간 버튼은 글자가 바뀌어도 폭이 그대로이게 가장 긴 문구(English, ☾ Night mode)에 맞춘 최소 폭을 준다. em 이라 글자 크기 조절을 따라간다 */
+.language-toggle{background:white;color:var(--ink);border-color:var(--line);padding:3px 10px;min-height:32px;font-weight:600;min-width:5.4em;text-align:center}
 :root[data-theme="night"] .language-toggle{background:var(--surface-2);color:var(--ink);border-color:var(--line)}
-.theme-toggle{background:white;color:var(--ink);border-color:var(--line);padding:3px 10px;min-height:32px;font-weight:600}
+.theme-toggle{background:white;color:var(--ink);border-color:var(--line);padding:3px 10px;min-height:32px;font-weight:600;min-width:8.2em;text-align:center}
 :root[data-theme="night"] .theme-toggle{background:var(--soft);color:#ffd27a;border-color:#3f5f9c}

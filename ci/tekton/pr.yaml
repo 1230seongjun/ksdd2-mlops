@@ -1,0 +1,88 @@
+# PR 검사: PR 을 열거나 커밋을 더 올리면 clone → test 만 돌리고 결과를 PR 화면에 표시 (빌드 · 배포는 하지 않음)
+apiVersion: tekton.dev/v1
+kind: Task
+metadata: {name: gitea-status}
+spec:
+  params:
+    - {name: sha, type: string}
+    - {name: state, type: string, description: "pending, 또는 파이프라인의 $(tasks.status)"}
+    - {name: run, type: string}
+    - {name: api, type: string, default: "http://gitea.ingress-system.svc:3300/api/v1"}
+  steps:
+    - name: post
+      image: docker.io/curlimages/curl:8.11.1
+      env:
+        - name: TOKEN
+          valueFrom: {secretKeyRef: {name: gitea-status, key: token}}
+      script: |
+        #!/bin/sh
+        set -eu
+        token=$(printf %s "$TOKEN" | tr -d '\r\n')
+        case "$(params.state)" in
+          pending) state=pending; msg="test 실행 중" ;;
+          Succeeded|Completed) state=success; msg="test 통과" ;;
+          *) state=failure; msg="test 실패" ;;
+        esac
+        curl -fsS -o /dev/null -X POST \
+          -H "Authorization: token $token" -H "Content-Type: application/json" \
+          -d "{\"state\":\"$state\",\"context\":\"tekton/test\",\"description\":\"$msg ($(params.run))\"}" \
+          "$(params.api)/repos/zerodefect/ksdd2-mlops/statuses/$(params.sha)"
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata: {name: ksdd2-pr}
+spec:
+  params:
+    - {name: url, type: string, default: "ssh://git@git.zerodefect.internal:2222/zerodefect/ksdd2-mlops.git"}
+    - {name: revision, type: string}
+  workspaces:
+    - {name: source}
+    - {name: git-read}
+  tasks:
+    - name: pending
+      taskRef: {name: gitea-status}
+      params:
+        - {name: sha, value: $(params.revision)}
+        - {name: state, value: pending}
+        - {name: run, value: $(context.pipelineRun.name)}
+    - name: clone
+      taskRef: {name: git-clone}
+      params: [{name: url, value: $(params.url)}, {name: revision, value: $(params.revision)}]
+      workspaces: [{name: source, workspace: source}, {name: ssh, workspace: git-read}]
+    - name: test
+      runAfter: [clone]
+      taskRef: {name: test}
+      workspaces: [{name: source, workspace: source}]
+  finally:
+    - name: report
+      taskRef: {name: gitea-status}
+      params:
+        - {name: sha, value: $(params.revision)}
+        - {name: state, value: $(tasks.status)}
+        - {name: run, value: $(context.pipelineRun.name)}
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerBinding
+metadata: {name: gitea-pr}
+spec:
+  params:
+    - {name: revision, value: $(body.pull_request.head.sha)}
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata: {name: ksdd2-pr}
+spec:
+  params:
+    - {name: revision}
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1
+      kind: PipelineRun
+      metadata: {generateName: ksdd2-pr-}
+      spec:
+        pipelineRef: {name: ksdd2-pr}
+        params: [{name: revision, value: $(tt.params.revision)}]
+        workspaces:
+          - name: source
+            volumeClaimTemplate:
+              spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+          - {name: git-read, secret: {secretName: git-read}}

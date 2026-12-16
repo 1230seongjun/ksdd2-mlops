@@ -1075,3 +1075,6 @@ async def predict(
 
 
 
+
+import alerts
+alerts.register(app, get_current_user, call_training_gpu)
