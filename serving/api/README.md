@@ -6,7 +6,19 @@ FastAPI가 로그인·모델 선택·이미지 추론·검사 이력·재검토�
 
 | 파일 | 역할 |
 | --- | --- |
-| [main.py](main.py) | HTTP 요청, 인증·모델 준비·추론·재검토·지표·GPU 요청 중계 |
+| [main.py](main.py) | 앱 생성 · 라우터 연결만. routes/ 파일 하나 = 화면 탭 하나 |
+| [routes/inspection.py](routes/inspection.py) | 이미지 검사 탭: 모델 버전 · 선택지 · 준비, /predict (화면 inspection.js) |
+| [routes/history.py](routes/history.py) | 검사 이력 탭: 이력 · 작업자 목록 · 재검토 확정 · 검사 이미지 |
+| [routes/monitoring.py](routes/monitoring.py) | 모니터링 탭: Grafana 접근 확인 |
+| [routes/lines.py](routes/lines.py) | 라인 모니터 탭 (화면 line-monitor.js) |
+| [routes/training.py](routes/training.py) | 재학습 탭: trainer(GPU_TRAINING_URL)로 요청 중계 |
+| [routes/invite.py](routes/invite.py) | 작업자 초대 탭: 초대 발급 · 가입 |
+| [routes/auth.py](routes/auth.py) | 공통: 로그인 · 로그아웃 · 내 정보 |
+| [routes/system.py](routes/system.py) | 공통: /health · /ready |
+| [alerts.py](alerts.py) | 공통: 화면 알림 배너 /alerts |
+| [deps.py](deps.py) | 로그인 · 관리자 확인(Depends) |
+| [model_state.py](model_state.py) | 모델 설정 · 로딩 상태 · lifespan · MLflow 레지스트리 조회 |
+| [metrics.py](metrics.py) | Prometheus 지표 · /metrics |
 | [model_service.py](model_service.py) | MLflow 모델 로드, 입력·출력 변환, 박스 처리 |
 | [auth.py](auth.py) | 비밀번호·초대·세션 처리 |
 | [db.py](db.py) | DB 연결, 모델 원본·검토 결과 저장, 역할별 이력 조회 |
