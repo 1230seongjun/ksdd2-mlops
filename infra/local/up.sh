@@ -188,7 +188,7 @@ preflight() {
 # ---------- 확인용 명령 ----------
 db_ready()     { podman exec ksdd2-db sh -c 'pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; }
 inference_db_exists() { podman exec ksdd2-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT datname FROM pg_database"' | grep -qx inference; }
-upgrade_inference_db() { podman exec ksdd2-db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d inference -f /schema/005_detector_threshold.sql -f /schema/006_line_controls.sql -f /schema/020_inspection_jobs.sql -f /schema/021_inspection_outbox.sql'; }
+upgrade_inference_db() { podman exec ksdd2-db sh -c 'for f in /schema/[0-9][0-9][0-9]_*.sql; do case "${f##*/}" in 001_*|002_*) continue ;; esac; echo "적용: ${f##*/}"; psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d inference -f "$f" || exit 1; done'; }
 in_api()       { podman exec ksdd2-api python -c "import urllib.request,sys; sys.stdout.write(urllib.request.urlopen('$1', timeout=5).read().decode())"; }
 in_trainer()   { podman exec ksdd2-trainer python -c "import urllib.request; urllib.request.urlopen('$1', timeout=5)"; }
 models_ready() { in_api http://127.0.0.1:8000/health | grep -q '"model_loaded":true,"classifier_loaded":true'; }
@@ -263,7 +263,7 @@ wait_until "PostgreSQL 준비 (처음에는 DB 초기화 포함)" 90 ksdd2-db db
 if ! inference_db_exists; then
     run_step "inference DB 만들기 (빠져 있었음)" db-inference.log podman exec ksdd2-db bash /docker-entrypoint-initdb.d/10-inference.sh
 fi
-run_step "검사 이력 DB 스키마 맞추기 (005 임계값 · 006 라인 · 020·021 비동기)" db-upgrade.log upgrade_inference_db
+run_step "검사 이력 DB 스키마 맞추기 (003 이후 SQL 전부)" db-upgrade.log upgrade_inference_db
 
 section "2/2" "서비스 준비 확인"
 wait_until "MLflow" 90 ksdd2-mlflow curl -fsS http://127.0.0.1:5001/health

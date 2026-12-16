@@ -11,6 +11,6 @@ components:
   - ../../features/security
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: 353b7dde8c10
+    newTag: 4ad82af2b539
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: 353b7dde8c10
+    newTag: 4ad82af2b539
