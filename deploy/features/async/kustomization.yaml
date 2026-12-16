@@ -1,0 +1,19 @@
+# 비동기 검사: RabbitMQ · Publisher · Consumer. 쓰는 환경(지금은 stage)의 components 에 이 폴더를 넣으면 켜진다.
+# 빼면 접수 주소가 다시 404 가 되고 기존 검사(/predict)는 그대로다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - rabbitmq.yaml
+  - rabbitmq-secret.sealed.yaml
+  - publisher.yaml
+  - consumer.yaml
+patches:
+  # 접수 API 켜기: 대기 사진 폴더 (보관 정리가 지우는 requests/ 밖)
+  - target: {kind: Deployment, name: ^api$}
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/name
+        value: api
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: INSPECTION_STORAGE_DIR, value: /data/inference/jobs}

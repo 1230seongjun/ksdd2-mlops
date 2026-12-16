@@ -5,5 +5,7 @@ set -eu
 . /app/local/cpu-env.sh
 cd /app/api
 exports=$(PYTHONPATH=/app/api python /app/local/bootstrap.py)
-eval "$exports"
+MODEL_URI=$(printf '%s\n' "$exports" | sed -n 's/^MODEL_URI=//p' | tail -n 1)
+CLASSIFIER_MODEL_URI=$(printf '%s\n' "$exports" | sed -n 's/^CLASSIFIER_MODEL_URI=//p' | tail -n 1)
+export MODEL_URI CLASSIFIER_MODEL_URI
 exec python inspection_consumer.py
