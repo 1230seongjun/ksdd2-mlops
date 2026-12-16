@@ -25,7 +25,9 @@
       model: () => "검사 모델을 불러오지 못했습니다. 관리자에게 알려 주세요",
       test: d => `테스트 알림입니다 (이 화면에만, ${d.minutes}분 동안 표시)`,
       connection: () => "검사 서버에 연결할 수 없습니다. 잠시 뒤 자동으로 다시 확인합니다",
+      size_error: d => `크기 오류 ${d.count}장 · ${d.width}×${d.height}px 이미지만 검사할 수 있습니다`,
     },
+
     en: {
       title: "Alerts", close: "Remove", clearAll: "Clear all", readAll: "Mark all read", empty: "No alerts", testButton: "Test alert",
       bell: n => (n ? `Alerts, ${n} new` : "Alerts"),
@@ -36,6 +38,7 @@
       model: () => "The inspection model could not be loaded. Please tell an administrator",
       test: d => `This is a test alert (this screen only, shown for ${d.minutes} min)`,
       connection: () => "Cannot reach the inspection server. It will be checked again automatically",
+      size_error: d => `Size error: ${d.count} image(s) · only ${d.width}×${d.height}px images can be inspected`,      
     },
   };
 
@@ -230,6 +233,17 @@
   testButton.addEventListener("click", () => {
     const at = new Date().toISOString();
     localTests.push({ id: "test-" + at, level: "info", kind: "test", data: { minutes: TEST_MINUTES }, at });
+    render();
+  });
+
+
+  // 다른 화면이 이 화면에만 띄울 알림을 보낸다 (예: 검사 화면의 크기 오류). 테스트 알림처럼 TEST_MINUTES 동안 보인다
+  //   document.dispatchEvent(new CustomEvent("zerodefect:local-alert", { detail: { kind, level, data } }))
+  document.addEventListener("zerodefect:local-alert", event => {
+    const { kind, level = "warning", data = {} } = event.detail ?? {};
+    if (!kind) return;
+    const at = new Date().toISOString();
+    localTests.push({ id: `${kind}-${at}`, level, kind, data, at });
     render();
   });
 
