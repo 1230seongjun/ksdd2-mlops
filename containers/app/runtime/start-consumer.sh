@@ -1,0 +1,9 @@
+#!/bin/sh
+# 비동기 검사 Consumer 시작 스크립트. 모델은 추론 API(start-api.sh)와 같은 방법으로 고른다.
+# 재학습한 모델을 쓰려면 API 와 함께 다시 띄워야 한다.
+set -eu
+. /app/local/cpu-env.sh
+cd /app/api
+exports=$(PYTHONPATH=/app/api python /app/local/bootstrap.py)
+eval "$exports"
+exec python inspection_consumer.py
