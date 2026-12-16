@@ -9,7 +9,7 @@ spec:
     app: web
   ports:
     - port: 80
-      targetPort: 80
+      targetPort: 8080
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -38,9 +38,9 @@ spec:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: 500m, memory: 256Mi}
           ports:
-            - containerPort: 80
+            - containerPort: 8080
           readinessProbe:
-            httpGet: {path: /, port: 80}
+            httpGet: {path: /, port: 8080}
             periodSeconds: 5
           volumeMounts:
             - {name: web-nginx, mountPath: /etc/nginx/templates}

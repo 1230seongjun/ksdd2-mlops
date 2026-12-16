@@ -1,6 +1,6 @@
 # 로컬 실행용 nginx 설정 (같은 Pod 의 API · Grafana 로 localhost 전달)
 server {
-    listen 80;
+    listen 8080;
     server_name _;
 
     client_max_body_size 6m;
