@@ -121,7 +121,7 @@ spec:
         for try in 1 2 3; do
           git fetch -q --depth 1 origin main
           git checkout -q -B deploy FETCH_HEAD
-          sed -i -E "s/^(    newTag: )[0-9a-f]{12}$/\1$TAG/" deploy/overlays/stage/kustomization.yaml
+          sed -i -E "s/^(    newTag: )\"?[0-9a-f]{12}\"?$/\1\"$TAG\"/" deploy/overlays/stage/kustomization.yaml
           if git diff --quiet; then echo "stage already at $TAG"; exit 0; fi
           git -c user.name=tekton -c user.email=tekton@zerodefect.internal commit -q -am "deploy: stage images $TAG"
           git push -q origin HEAD:main && exit 0
