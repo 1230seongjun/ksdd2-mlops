@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # 불량제로 로컬 실행: 점검 → (빌드) → Pod 하나(web · app · db)를 띄우고, 컨테이너마다 준비될 때까지 확인한다.
-#   infra/local/up.sh --build   점검 → 이미지 3개 빌드 → 실행 (처음 받았을 때, 코드를 바꿨을 때)
+#   infra/local/up.sh --build   점검 → 이미지 4개 빌드 → 실행 (처음 받았을 때, 코드를 바꿨을 때)
 #   infra/local/up.sh           점검 → 실행 (이미 빌드한 이미지로. 다시 빌드하는 시간을 아낌)
 #   infra/local/up.sh --check   점검만
 #
-# --build 는 아래 세 명령을 하나씩 차례로 실행하는 것과 같다 (동시에 빌드하면 디스크 · 메모리를 한꺼번에 써서
+# --build 는 아래 빌드 명령 4개를 하나씩 차례로 실행하는 것과 같다 (동시에 빌드하면 디스크 · 메모리를 한꺼번에 써서
 # 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
-#   git clone --depth 1 --branch <ref> <repo> .assets
+#   (데이터셋 · 모델은 --build 와 상관없이 데이터 버전이 바뀔 때만 받는다: git clone --depth 1 --branch <ref> <repo> .assets)
 #   podman build --network host -f containers/db/Containerfile  -t localhost/ksdd2/db:v1  .
 #   podman build --network host -f containers/zd-torch-base-cpu/Containerfile -t localhost/ksdd2/zd-torch-base-cpu:v1 .
 #   podman build --network host -f containers/app/Containerfile -t localhost/ksdd2/app:v1 .
