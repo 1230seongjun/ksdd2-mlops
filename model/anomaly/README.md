@@ -9,8 +9,7 @@
 | `finetune.py` | 정상 이미지에 가짜 결함(선 · 얼룩)을 합성해 백본 layer3 일부를 학습하고, 에폭마다 검증 AP로 가장 좋은 가중치를 고릅니다 |
 | `evaluation.py` | AP · AUROC · 재현율 98% 지점의 임계값 · 정밀도, PR 곡선, 이미지별 점수 파일 |
 | `data.py` | 이미지 읽기 · 분할 · 텐서 변환 |
-| `storage.py` | Object Storage에서 데이터셋 내려받기 (운영) |
-| `config.py` · `config.yaml` | 설정 (로컬은 `DATASET_ROOT`로 데이터 위치를 바꿈) |
+| `config.py` · `config.yaml` | 설정 (`DATASET_ROOT`로 데이터 위치를 바꿈) |
 | `mlflow_model.py` | Registry에 함께 저장되는 추론용 래퍼. 추론 API는 이 파일로 모델을 불러옵니다 |
 
 모델 방식과 실험 과정은 최상위 [README의 모델 절](../../README.md#-모델)에 있습니다.

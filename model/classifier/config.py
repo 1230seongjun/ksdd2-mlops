@@ -16,7 +16,6 @@ def padded(height: int, width: int) -> tuple[int, int]:
 @dataclass(frozen=True)
 class Config:
     """config.yaml 의 값. 키 이름이 틀리거나 빠지면 불러올 때 바로 오류가 난다."""
-    data_source: str
     data_dir: Path
     label_dir_names: tuple[str, ...]
     normal_dir_name: str | None
@@ -25,12 +24,6 @@ class Config:
     label_type: str
     eval_label_type: str
     bbox_json: Path
-    object_storage_endpoint: str
-    object_storage_region: str
-    object_storage_bucket: str
-    object_storage_prefix: str
-    object_storage_bbox_key: str
-    cache_dir: Path
     test_ratio: float
     n_folds: int
     random_seed: int
@@ -60,8 +53,8 @@ class Config:
 
     @property
     def dataset_dir(self) -> Path:
-        """학습에 실제로 읽는 이미지 폴더. 오브젝트 스토리지를 쓰면 내려받은 캐시 폴더."""
-        return self.cache_dir if self.data_source == "object_storage" else self.data_dir
+        """학습에 실제로 읽는 이미지 폴더."""
+        return self.data_dir
 
     @property
     def mask_dir(self) -> Path:
@@ -117,19 +110,14 @@ def load_config(path: str | Path = "config.yaml") -> Config:
     missing = [key.upper() for key in Config.__dataclass_fields__ if key not in values]
     if missing:
         raise KeyError(f"설정에 없는 키: {', '.join(missing)} (모델 폴더의 config.yaml 이나 {common_path} 에 있어야 합니다)")
-    dataset_root = os.environ.get("DATASET_ROOT")   # 로컬 실행: 학습 직전에 만든 학습 폴더(containers/app/runtime/build_dataset.py). 있으면 버킷 대신 이 폴더를 읽는다
+    dataset_root = os.environ.get("DATASET_ROOT")   # 학습 직전에 만든 학습 폴더(containers/app/runtime/build_dataset.py). 있으면 이 폴더를 읽는다
     if dataset_root:
-        values["data_source"] = "local"
         values["data_dir"] = str(Path(dataset_root) / "classifier")
         values["bbox_json"] = str(Path(dataset_root) / "classifier" / "coco.json")
-    if values["data_source"] not in ("local", "object_storage"):
-        raise ValueError(f"data_source 는 local 또는 object_storage 여야 합니다: {values['data_source']}")
-    if values["data_source"] == "object_storage" and not values["object_storage_endpoint"]:
-        raise ValueError("data_source 가 object_storage 이면 object_storage_endpoint 를 채워야 합니다")
     for key in ("label_type", "eval_label_type"):
         if values[key] not in ("mask", "bbox"):
             raise ValueError(f"{key} 는 mask 또는 bbox 여야 합니다: {values[key]}")
-    for key in ("data_dir", "cache_dir", "bbox_json"):
+    for key in ("data_dir", "bbox_json"):
         values[key] = (path.parent / values[key]).resolve()
     values["label_dir_names"] = tuple(values["label_dir_names"])
     values["mlflow_tracking_uri"] = os.environ.get("MLFLOW_TRACKING_URI", values["mlflow_tracking_uri"])

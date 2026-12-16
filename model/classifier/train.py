@@ -21,7 +21,6 @@ from config import Config, load_config
 from data import SegDataset, split_dataset, split_hash
 from evaluation import confusion_matrix, evaluate, verdict
 from model import build_model, save_classifier
-from storage import download_dataset
 
 CODE_DIR = Path(__file__).resolve().parent   # mlflow_model.py 등 모델과 함께 올릴 코드가 있는 폴더
 
@@ -71,8 +70,6 @@ def main(config: Config, fold: int) -> None:
     torch.manual_seed(config.model_seed)
     np.random.seed(config.model_seed)
 
-    if config.data_source == "object_storage":
-        download_dataset(config)
     df = split_dataset(config)
     print(pd.crosstab(df["label"], df["split"], margins=True))
     print("두 폴더에 같이 있는 이미지:", df.loc[df["also"] != "", ["id", "label", "also", "split"]].to_dict("records"))
