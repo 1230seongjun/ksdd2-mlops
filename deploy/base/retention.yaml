@@ -20,6 +20,8 @@ spec:
               command: [python, -u, /etc/retention/retention.py]
               env:
                 - {name: RETENTION_MINUTES, value: "10"}
+                - {name: DEFECT_RETENTION_MINUTES, value: "120"}
+                - {name: RETENTION_DRY_RUN, value: "true"}
                 - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
                 - {name: INFERENCE_DB_PORT, value: "5432"}
                 - {name: INFERENCE_DB_NAME, value: inference}
