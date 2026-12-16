@@ -39,6 +39,8 @@ def read_inference_history(
     prediction: Literal["normal", "defect"] | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    time_from: midnight | None = None,
+    time_to: midnight | None = None,
     page: int = Query(default=1, ge=1, le=1_000_000),
     worker_id: int | None = Query(default=None, ge=1, le=2**63 - 1),
     reviewed: Literal["normal", "defect", "unreviewed"] | None = None,
@@ -58,8 +60,14 @@ def read_inference_history(
             raise HTTPException(422, "최솟값은 최댓값보다 클 수 없습니다.")
 
     timezone = ZoneInfo("Asia/Seoul")
-    start = datetime.combine(date_from, midnight.min, timezone) if date_from else None
-    end = datetime.combine(date_to + timedelta(days=1), midnight.min, timezone) if date_to else None
+    if (time_from and not date_from) or (time_to and not date_to):
+        raise HTTPException(422, "시간을 지정하려면 날짜도 선택해 주세요.")
+
+    start = datetime.combine(date_from, time_from or midnight.min, timezone) if date_from else None
+    end = datetime.combine(date_to, time_to or midnight(23, 59), timezone) + timedelta(minutes=1) if date_to else None
+
+    if start and end and start >= end:
+        raise HTTPException(422, "시작 일시는 종료 일시보다 늦을 수 없습니다.")
     user_id, role = user
     if worker_id is not None and role != "admin":
         raise HTTPException(
