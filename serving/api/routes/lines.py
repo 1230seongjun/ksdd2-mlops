@@ -8,8 +8,10 @@ from pydantic import BaseModel
 
 import db
 from deps import get_current_user, require_admin
+from routes import jobs
 
 router = APIRouter()
+router.include_router(jobs.router)   # 라인이 쓰는 비동기 검사 접수
 
 
 LINE_NAME = re.compile(r"line-[0-9]{1,3}")
