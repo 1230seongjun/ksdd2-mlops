@@ -692,6 +692,7 @@
       try {
         if (bitmap.width !== WIDTH || bitmap.height !== HEIGHT) {
           item.state = "size-error";
+          item.actual = {width: bitmap.width, height: bitmap.height};
           item.reason = `현재 ${bitmap.width}×${bitmap.height}px · 필요 ${WIDTH}×${HEIGHT}px`;
           updateBadge(item);
           paint(item.canvas, bitmap, 180 / Math.max(bitmap.width, bitmap.height), []);
@@ -777,6 +778,15 @@
       addedCount.replaceChildren(...lines, listCount);
       addedCount.hidden = false;
       const sizeErrors = fresh.some(({item}) => item.state === "size-error");
+      const sizeErrorItems = fresh.map(({item}) => item).filter(item => item.state === "size-error");
+      if (sizeErrorItems.length) {
+        const first = sizeErrorItems[0];
+        document.dispatchEvent(new CustomEvent("zerodefect:local-alert", {detail: {
+          kind: "size_error", level: "warning",
+          data: {count: sizeErrorItems.length, width: WIDTH, height: HEIGHT,
+                 example: {name: first.key, width: first.actual.width, height: first.actual.height}},
+        }}));
+      }
       items.sort((a, b) => a.key.localeCompare(b.key));
       $("list").replaceChildren(...items.map((i) => i.row));
 
@@ -972,7 +982,9 @@
       const body = await response.text();
 
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${body.slice(0, 200)}`);
+        let detail = "";
+        try { detail = JSON.parse(body).detail; } catch { /* JSON 이 아니면 아래에서 원문을 보여 준다 */ }
+        throw new Error(typeof detail === "string" && detail ? detail : `HTTP ${response.status}: ${body.slice(0, 200)}`);
       }
       return normalize(JSON.parse(body));
     }
