@@ -4,9 +4,9 @@ kind: ResourceQuota
 metadata: {name: ksdd2}
 spec:
   hard:
-    requests.cpu: "8"
+    requests.cpu: "20"
     requests.memory: 16Gi
-    limits.cpu: "24"
+    limits.cpu: "48"
     limits.memory: 40Gi
     persistentvolumeclaims: "12"
     requests.storage: 60Gi
