@@ -20,7 +20,6 @@ from data import DEFECT_LABEL, NORMAL_LABEL, split_dataset
 from evaluation import evaluate, plot_pr_curve, save_errors, save_scores, select_threshold
 from finetune import fine_tune, fine_tune_params
 from model import MODEL_INFO, PatchCoreDetector
-from storage import download_dataset
 
 CODE_DIR = Path(__file__).resolve().parent   # mlflow_model.py 등 모델과 함께 올릴 코드가 있는 폴더
 
@@ -92,8 +91,6 @@ def register_model(detector: PatchCoreDetector, config: Config):
 def main(config: Config) -> None:
     torch.manual_seed(config.model_seed)
 
-    if config.data_source == "object_storage":
-        download_dataset(config)
     dataset_split = split_dataset(config)
     for split_name, (paths, labels) in dataset_split.items():
         print(f"{split_name}: 이미지 {len(paths)}장 (결함 {int(labels.sum())}장)")

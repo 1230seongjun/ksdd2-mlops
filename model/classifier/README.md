@@ -9,8 +9,7 @@
 | `data.py` | 이미지 · 정답 읽기. 정답은 WISE AIOps 바운딩박스(COCO JSON)의 박스 안을 결함 색으로 칠한 마스크이고, 정상 이미지는 전부 배경으로 씁니다 |
 | `evaluation.py` | 전체 정확도 · 결함 색 정확도 · 위치 Dice, 혼동 행렬, fold 결과 요약 |
 | `summary.py` | 5개 fold 결과 모아 보기 |
-| `storage.py` | Object Storage에서 데이터셋 내려받기 (운영) |
-| `config.py` · `config.yaml` | 설정 (로컬은 `DATASET_ROOT`로 데이터 위치를 바꿈) |
+| `config.py` · `config.yaml` | 설정 (`DATASET_ROOT`로 데이터 위치를 바꿈) |
 | `mlflow_model.py` | Registry에 함께 저장되는 추론용 래퍼 |
 
 라벨 기준을 정한 과정은 최상위 [README](../../README.md)의 "결함 유형 분류 모델 학습"에 있습니다.
