@@ -7,8 +7,6 @@ ENV TORCH_HOME=/opt/ksdd2/cache/torch \
     HF_HOME=/opt/ksdd2/cache/huggingface \
     HF_HUB_OFFLINE=1
 
-# 비동기 검사: RabbitMQ 연결 (Publisher · Consumer)
-RUN pip install --no-cache-dir --disable-pip-version-check pika==1.3.2
 # 코드 · 실행 스크립트 · 모니터링 설정
 COPY serving/api/ /app/api/
 COPY model/ /app/model/
