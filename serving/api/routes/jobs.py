@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 import db
 from deps import get_current_user
-from inference_service import ImageInputError, validate_content_type, validate_image
+from run_inference import ImageInputError, validate_content_type, validate_image
 from job_images import ImageIntegrityError, save_image
 
 logger = logging.getLogger(__name__)
