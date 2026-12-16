@@ -9,5 +9,7 @@ cd /app/api
 # 결과를 먼저 변수에 받아야 bootstrap.py 가 실패했을 때 set -e 로 멈춘다 (eval "$(...)" 는 실패를 놓침)
 # PYTHONPATH: bootstrap.py 가 추론 API 의 db.py · auth.py 를 그대로 써서 관리자 계정을 만든다
 exports=$(PYTHONPATH=/app/api python /app/local/bootstrap.py)
-eval "$exports"
+MODEL_URI=$(printf '%s\n' "$exports" | sed -n 's/^MODEL_URI=//p' | tail -n 1)
+CLASSIFIER_MODEL_URI=$(printf '%s\n' "$exports" | sed -n 's/^CLASSIFIER_MODEL_URI=//p' | tail -n 1)
+export MODEL_URI CLASSIFIER_MODEL_URI
 exec uvicorn main:app --host 0.0.0.0 --port 8000

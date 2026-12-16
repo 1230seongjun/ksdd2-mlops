@@ -9,7 +9,7 @@
 4. 기본으로 쓸 모델을 고른다: 이상 탐지는 가장 최근 버전, 분류는 그 버전의 classifier_version 태그(없으면 가장 최근 버전).
    추론 API 는 MODEL_URI 를 숫자 버전으로만 받으므로(db.model_version) 여기서 숫자로 정해 넘긴다.
 
-마지막 줄에 셸에서 eval 할 export 문을 출력한다. 진행 상황은 표준 오류로 출력한다.
+마지막에 MODEL_URI · CLASSIFIER_MODEL_URI 를 한 줄씩 출력한다. 진행 상황은 표준 오류로 출력한다.
 """
 import json
 import os
@@ -120,7 +120,8 @@ def main() -> None:
     seed_admin()
     detector, classifier = default_models(client)
     log(f"기본 모델: {detector} + {classifier}")
-    print(f"export MODEL_URI={detector} CLASSIFIER_MODEL_URI={classifier}")
+    print(f"MODEL_URI={detector}")
+    print(f"CLASSIFIER_MODEL_URI={classifier}")
 
 
 if __name__ == "__main__":
