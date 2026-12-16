@@ -651,6 +651,7 @@
 
       const historySearch = document.getElementById("history-search");
       const historyPeriod = document.getElementById("history-period");
+      const exportHistoryButton = document.getElementById("export-history");
       const scoreRanges = document.querySelectorAll(".history-score-range");
       for (const range of scoreRanges) {
         const track = range.querySelector(".history-score-track");
@@ -700,6 +701,8 @@
       });
       const defectNames = { brown: "갈적색", blue: "청색", black: "흑색", surface: "표면" };
       let historyPage = 1;
+      let historyTotal = 0;
+      let exportingHistory = false;
       let historyFilters = new URLSearchParams();
       let activeHistoryButton;
 
@@ -713,6 +716,9 @@
 
       function resetHistory() {
         ++historySession;
+        historyTotal = 0;
+        exportingHistory = false;
+        exportHistoryButton.disabled = true;
         workerListState = "idle";
         workerField.hidden = true;
         workerSelect.disabled = true;
@@ -950,6 +956,8 @@
           for (const record of records) addHistoryRecord(record);
           historyPage = page;
           historyFilters = filters;
+          historyTotal = total;
+          exportHistoryButton.disabled = exportingHistory || total === 0;
           historyTable.hidden = records.length === 0;
           historyStatus.textContent = records.length
             ? `총 ${total.toLocaleString("ko-KR")}건 · ${page}/${totalPages}페이지 · 현재 ${records.length}건`
@@ -960,6 +968,49 @@
           if (session === historySession) historyButton.disabled = false;
         }
       }
+
+      exportHistoryButton.addEventListener("click", async () => {
+        if (exportingHistory || historyTotal === 0) return;
+        const session = historySession;
+        exportingHistory = true;
+        exportHistoryButton.disabled = true;
+        try {
+          const params = new URLSearchParams(historyFilters);
+          params.set("export_csv", "true");
+
+          const response = await fetch(`/api/inference/history?${params}`, {
+            cache: "no-store"
+          });
+
+          if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(typeof error.detail === "string"
+              ? error.detail : `CSV 다운로드 실패 (${response.status})`);
+          }
+
+          const blob = await response.blob();
+          if (session !== historySession) return;
+
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          const disposition = response.headers.get("Content-Disposition") || "";
+          const filename = disposition.match(/filename="([^"]+)"/)?.[1];
+
+          link.href = url;
+          link.download = filename || "inspection_history.csv";
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (error) {
+          if (session === historySession) alert(error.message);
+        } finally {
+          if (session === historySession) {
+            exportingHistory = false;
+            exportHistoryButton.disabled = historyTotal === 0;
+          }
+        }
+      });
 
       historySearch.addEventListener("submit", (event) => {
         event.preventDefault();

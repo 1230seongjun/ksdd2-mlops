@@ -1,4 +1,6 @@
 """[검사 이력 탭] 이력 조회 · 작업자 목록 · 재검토 확정(검사 탭에서도 씀) · 검사 이미지(라인 모니터에서도 씀). 화면: session.js · inspection.js · line-monitor.js"""
+import csv
+import io
 import math
 from datetime import date, datetime, time as midnight, timedelta
 from typing import Literal
@@ -48,6 +50,7 @@ def read_inference_history(
     anomaly_max: float | None = None,
     confidence_min: float | None = Query(default=None, ge=0, le=1),
     confidence_max: float | None = Query(default=None, ge=0, le=1),
+    export_csv: bool = False,
 ):
     if date_from and date_to and date_from > date_to:
         raise HTTPException(422, "시작일은 종료일보다 늦을 수 없습니다.")
@@ -75,16 +78,71 @@ def read_inference_history(
             detail="관리자만 작업자를 지정할 수 있습니다.",
         )
     page_size = 50
+    export_limit = 10000
+    limit = export_limit + 1 if export_csv else page_size
+    offset = 0 if export_csv else (page - 1) * page_size
     with db.connect_db() as conn:
         records, total = db.list_inference_requests(
             conn, user_id, role, filename=filename, prediction=prediction,
-            start=start, end=end, offset=(page - 1) * page_size, limit=page_size,
+            start=start, end=end, offset=offset, limit=limit,
             worker_id=worker_id,
             reviewed=reviewed, anomaly_min=anomaly_min, anomaly_max=anomaly_max,
             confidence_min=confidence_min, confidence_max=confidence_max,
         )
 
     response.headers["Cache-Control"] = "no-store"
+    if export_csv:
+        if total > export_limit or len(records) > export_limit:
+            raise HTTPException(422, "CSV는 최대 10,000건까지 가능합니다. 검색 기간을 줄여 주세요.")
+
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow([
+            "요청 ID", "파일명", "작업자", "검사 시각(KST)",
+            "이상치 탐지 버전", "분류 버전", "판정", "결함 종류",
+            "이상 점수", "분류 점수", "처리 시간(ms)", "최종 판정"
+        ])
+
+        verdicts = {"normal": "정상", "defect": "불량"}
+        defects = {
+            "brown": "갈적색", "blue": "청색",
+            "black": "흑색", "surface": "표면"
+        }
+
+        def safe_cell(value):
+            if isinstance(value, str) and (
+                value.lstrip().startswith(("=", "+", "-", "@"))
+                or value.startswith(("\t", "\r", "\n"))
+            ):
+                return "'" + value
+            return value
+
+        for record in records:
+            writer.writerow([
+                record["id"],
+                safe_cell(record["filename"]),
+                safe_cell(record["worker_account"]),
+                record["created_at"].astimezone(timezone).strftime("%Y-%m-%d %H:%M:%S"),
+                safe_cell(record["detector_version"]),
+                safe_cell(record["classifier_version"]),
+                verdicts.get(record["prediction"], ""),
+                defects.get(record["defect_type"], ""),
+                record["anomaly_score"],
+                record["confidence"],
+                record["total_latency_ms"],
+                verdicts.get(record["reviewed_label"], ""),
+            ])
+
+        stamp = datetime.now(timezone).strftime("%Y%m%d_%H%M%S")
+        return Response(
+            content=output.getvalue().encode("utf-8-sig"),
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="inspection_history_{stamp}.csv"',
+                "Cache-Control": "no-store",
+            },
+        )
+
     total_pages = (total + page_size - 1) // page_size
     return {"records": records, "page": page, "has_next": page < total_pages,
             "total": total, "total_pages": total_pages}
