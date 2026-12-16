@@ -30,5 +30,7 @@ configMapGenerator:
       - ../../infra/mlops/db/004_inference_review.sql
       - ../../infra/mlops/db/005_detector_threshold.sql
       - ../../infra/mlops/db/006_line_controls.sql
+      - ../../infra/mlops/db/020_inspection_jobs.sql
+      - ../../infra/mlops/db/021_inspection_outbox.sql
       - db/900_owner.sql
     options: {disableNameSuffixHash: true}
