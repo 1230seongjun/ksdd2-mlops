@@ -350,3 +350,181 @@
 #line-feed .history-view-button{width:auto}
 #line-feed.defects-only tr[data-result="normal"]{display:none}
 .line-filter{display:flex;align-items:center;gap:6px;width:max-content;margin:0 0 8px}.line-filter input{width:auto;margin:0}
+
+
+/* Account management */
+#panel-invite .account-subtabs {
+    margin: 12px 0 24px;
+    gap: 24px;
+}
+
+#panel-invite .account-subtabs button {
+    flex-shrink: 0;
+    padding: 12px 8px;
+}
+
+#panel-invite [id^="account-subpanel-"] {
+    min-width: 0;
+    padding: 4px 0 16px;
+}
+
+#panel-invite #invite-form {
+    grid-template-columns: minmax(12em, max-content)
+                           minmax(0, 1fr) auto;
+}
+
+#panel-invite #invite-form input {
+    width: 100%;
+    min-width: 0;
+}
+
+#password-change-dialog {
+    width: min(480px, 94vw);
+}
+
+#password-change-form input {
+    display: block;
+    width: 100%;
+    margin-bottom: 12px;
+}
+
+#password-change-form .row {
+    margin-top: 16px;
+}
+
+@media (max-width: 720px) {
+    #panel-invite #invite-form label {
+        margin-top: 10px;
+    }
+
+    #panel-invite #invite-form button {
+        width: 100%;
+        margin-bottom: 10px;
+    }
+}
+
+
+/* Account profile dropdown */
+#profile-account {
+    position: relative;
+    flex-shrink: 0;
+}
+
+#profile-toggle,
+#profile-avatar {
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--blue);
+    color: #fff;
+    font-weight: 700;
+}
+
+#profile-toggle {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    font-size: 18px;
+}
+
+#profile-avatar {
+    width: 64px;
+    height: 64px;
+    font-size: 28px;
+}
+
+#profile-menu {
+    position: absolute;
+    top: calc(100% + 12px);
+    right: 0;
+    z-index: 1000;
+    width: min(300px, calc(100vw - 32px));
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: inherit;
+    color: var(--ink);
+    box-shadow: 0 8px 24px #0002;
+}
+
+.profile-summary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0 18px;
+}
+
+#profile-menu #account-name {
+    max-width: 100%;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+#profile-role {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+#profile-menu #logout-button {
+    margin-top: 8px;
+    padding: 7px 18px;
+}
+
+.profile-menu-section {
+    border-top: 1px solid var(--line);
+    padding: 12px 0;
+}
+
+#profile-menu #password-change-button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+    border-color: transparent;
+    background: transparent;
+    color: var(--ink);
+}
+
+.profile-language {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 0;
+}
+
+#profile-menu .language-toggle {
+    margin: 0;
+}
+
+#profile-menu {
+    background: #fff;
+}
+
+/* Profile dropdown theme support */
+#profile-menu {
+    background: var(--surface, #fff);
+    max-height: 75vh;
+    overflow-y: auto;
+}
+
+#profile-toggle,
+#profile-avatar {
+    background: #2563eb;
+}
+
+#profile-menu #password-change-button:hover {
+    background: var(--surface-2, #f3f5f8);
+}
+
+#profile-toggle[aria-expanded="true"] {
+    box-shadow: 0 0 0 3px #2563eb33;
+}
+
+#profile-menu #account-name {
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: center;
+}

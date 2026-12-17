@@ -451,6 +451,296 @@
         button.addEventListener("click", () => showMonitorView(button.dataset.monitorView));
       }
 
+
+      // 계정 관리
+      const accountRows = document.getElementById("account-management-rows");
+      const invitationRows = document.getElementById("invitation-management-rows");
+      const accountStatus = document.getElementById("account-management-status");
+      const invitationStatus = document.getElementById("invitation-management-status");
+      const refreshAccounts = document.getElementById("refresh-accounts");
+
+      const passwordButton = document.getElementById("password-change-button");
+      const passwordDialog = document.getElementById("password-change-dialog");
+      const passwordForm = document.getElementById("password-change-form");
+      const passwordStatus = document.getElementById("password-change-status");
+
+      let accountGeneration = 0;
+      let accountLoading = false;
+
+      function accountDate(value) {
+        if (!value) return "-";
+        return new Date(value).toLocaleString("ko-KR", {
+          timeZone: "Asia/Seoul",
+        });
+      }
+
+      async function accountRequest(url, options = {}) {
+        const response = await fetch(url, {
+          ...options,
+          cache: "no-store",
+        });
+
+        if (response.status === 401) {
+          await refreshSession();
+          throw new Error("다시 로그인하세요.");
+        }
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            typeof data.detail === "string"
+              ? data.detail
+              : `요청 실패 (${response.status})`
+          );
+        }
+
+        return data;
+      }
+
+      function addAccountRow(container, values) {
+        const row = document.createElement("tr");
+
+        for (const value of values) {
+          const cell = document.createElement("td");
+          if (value instanceof Node) {
+            cell.append(value);
+          } else {
+            cell.textContent = String(value ?? "-");
+          }
+          row.append(cell);
+        }
+
+        container.append(row);
+      }
+
+      function accountAction(label, handler) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = label;
+
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          try {
+            await handler();
+          } finally {
+            button.disabled = false;
+          }
+        });
+
+        return button;
+      }
+
+      function resetAccountManagement() {
+        accountGeneration++;
+        accountLoading = false;
+        refreshAccounts.disabled = false;
+        accountRows.replaceChildren();
+        invitationRows.replaceChildren();
+        accountStatus.textContent = "";
+        invitationStatus.textContent = "";
+        inviteForm.reset();
+        document.getElementById("invite-status").textContent = "";
+        passwordForm.reset();
+        passwordStatus.textContent = "";
+        if (passwordDialog.open) passwordDialog.close();
+      }
+
+      async function loadAccountManagement() {
+        if (currentRole !== "admin" || accountLoading) return;
+
+        accountLoading = true;
+        refreshAccounts.disabled = true;
+        const generation = accountGeneration;
+
+        accountStatus.textContent = "조회 중...";
+        invitationStatus.textContent = "조회 중...";
+        accountRows.replaceChildren();
+        invitationRows.replaceChildren();
+
+        try {
+          const [users, invitations] = await Promise.all([
+            accountRequest("/api/auth/users"),
+            accountRequest("/api/auth/invitations"),
+          ]);
+
+          if (generation !== accountGeneration || currentRole !== "admin") return;
+
+          for (const user of users) {
+            const button = accountAction(
+              user.is_active ? "비활성화" : "활성화",
+              async () => {
+                if (generation !== accountGeneration || currentRole !== "admin") return;
+                const next = !user.is_active;
+                if (!window.confirm(
+                  document.documentElement.lang === "en"
+                    ? `${next ? "Activate" : "Deactivate"} ${user.email}?`
+                    : `${user.email} 계정을 ${next ? "활성화" : "비활성화"}하시겠습니까?`
+                )) return;
+
+                try {
+                  await accountRequest(`/api/auth/users/${user.id}/status`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ is_active: next }),
+                  });
+                  await loadAccountManagement();
+                } catch (error) {
+                  if (generation === accountGeneration) {
+                    accountStatus.textContent = error.message;
+                  }
+                }
+              }
+            );
+
+            addAccountRow(accountRows, [
+              user.email,
+              accountDate(user.created_at),
+              user.is_active ? "활성화" : "비활성화",
+              button,
+            ]);
+          }
+
+          const invitationLabels = {
+            pending: "가입 대기",
+            used: "가입 완료",
+            revoked: "취소됨",
+            expired: "만료됨",
+          };
+
+          for (const invitation of invitations) {
+            const action = invitation.status === "pending"
+              ? accountAction("초대 취소", async () => {
+                  if (generation !== accountGeneration || currentRole !== "admin") return;
+                  if (!window.confirm(
+                    document.documentElement.lang === "en"
+                      ? `Revoke the invitation for ${invitation.email}?`
+                      : `${invitation.email} 초대를 취소하시겠습니까?`
+                  )) return;
+
+                  try {
+                    await accountRequest(
+                      `/api/auth/invitations/${invitation.id}/revoke`,
+                      { method: "PATCH" }
+                    );
+                    document.getElementById("invite-link").value = "";
+                    document.getElementById("invite-status").textContent = "";
+                    await loadAccountManagement();
+                  } catch (error) {
+                    if (generation === accountGeneration) {
+                      invitationStatus.textContent = error.message;
+                    }
+                  }
+                })
+              : "-";
+
+            addAccountRow(invitationRows, [
+              invitation.email,
+              invitation.created_by,
+              accountDate(invitation.expires_at),
+              invitationLabels[invitation.status] || invitation.status,
+              action,
+            ]);
+          }
+
+          accountStatus.textContent = `전체 작업자 ${users.length}명`;
+          invitationStatus.textContent = `전체 초대 ${invitations.length}건`;
+
+        } catch (error) {
+          if (generation === accountGeneration) {
+            accountStatus.textContent = error.message;
+            invitationStatus.textContent = error.message;
+          }
+        } finally {
+          if (generation === accountGeneration) {
+            accountLoading = false;
+            refreshAccounts.disabled = false;
+          }
+        }
+      }
+
+      refreshAccounts.addEventListener("click", loadAccountManagement);
+
+      // 비밀번호 변경
+      passwordButton.addEventListener("click", () => {
+        if (!currentRole) return;
+        passwordForm.reset();
+        passwordStatus.textContent = "";
+        passwordDialog.showModal();
+      });
+
+      document.getElementById("cancel-password-change")
+        .addEventListener("click", () => passwordDialog.close());
+
+      passwordDialog.addEventListener("close", () => {
+        passwordForm.reset();
+        passwordStatus.textContent = "";
+      });
+
+      passwordForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = passwordForm.querySelector('button[type="submit"]');
+        const current = passwordForm.elements.current_password.value;
+        const next = passwordForm.elements.new_password.value;
+        const confirmation = passwordForm.elements.confirm_password.value;
+
+        if (next !== confirmation) {
+          passwordStatus.textContent = "새 비밀번호가 일치하지 않습니다.";
+          return;
+        }
+
+        button.disabled = true;
+        passwordStatus.textContent = "";
+
+        try {
+          await accountRequest("/api/auth/password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              current_password: current,
+              new_password: next,
+            }),
+          });
+
+          passwordForm.reset();
+          passwordDialog.close();
+          await refreshSession();
+          status.textContent = "비밀번호가 변경되었습니다. 다시 로그인하세요.";
+        } catch (error) {
+          passwordStatus.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+
+      // 계정 관리 하위 탭
+      const accountTabs = document.querySelectorAll(
+        "#panel-invite [data-account-tab]"
+      );
+
+      function showAccountTab(name) {
+        if (currentRole !== "admin") return;
+
+        for (const button of accountTabs) {
+          const active = button.dataset.accountTab === name;
+
+          document.getElementById(
+            `account-subpanel-${button.dataset.accountTab}`
+          ).hidden = !active;
+
+          button.setAttribute("aria-pressed", String(active));
+        }
+
+        if (name !== "invite") loadAccountManagement();
+      }
+
+      for (const button of accountTabs) {
+        button.addEventListener("click", () => {
+          showAccountTab(button.dataset.accountTab);
+        });
+      }
+
       function showTab(name) {
         if (!canOpenTab(name)) return;
         for (const button of tabs) {
@@ -460,11 +750,59 @@
         }
         if (name === "monitor") showMonitorView(selectedMonitorView);
         training.setVisible(name === "training");
+        if (name === "invite") showAccountTab("accounts");
         if (name === "history" && currentRole === "admin") loadHistoryWorkers();
       }
       for (const button of tabs) {
         button.addEventListener("click", () => showTab(button.dataset.tab));
       }
+      const profileAccount = document.getElementById("profile-account");
+      const profileToggle = document.getElementById("profile-toggle");
+      const profileMenu = document.getElementById("profile-menu");
+      const profileAvatar = document.getElementById("profile-avatar");
+      const profileRole = document.getElementById("profile-role");
+
+      function setProfileOpen(open) {
+        profileMenu.hidden = !open;
+        profileToggle.setAttribute("aria-expanded", String(open));
+      }
+
+      function syncProfileLanguage() {
+        const button = document.querySelector(".language-toggle");
+        if (!button) return;
+
+        if (profileAccount.hidden) {
+          document.getElementById("theme-toggle").before(button);
+        } else {
+          document.getElementById("profile-language-slot").append(button);
+        }
+      }
+
+      profileToggle.addEventListener("click", () => {
+        setProfileOpen(profileMenu.hidden);
+      });
+
+      document.addEventListener("click", event => {
+        if (!profileAccount.contains(event.target)) {
+          setProfileOpen(false);
+        }
+      });
+
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !profileMenu.hidden) {
+          setProfileOpen(false);
+          profileToggle.focus();
+        }
+      });
+
+      passwordButton.addEventListener("click", () => {
+        setProfileOpen(false);
+      });
+
+      document.getElementById("logout-button").addEventListener(
+        "click", () => setProfileOpen(false)
+      );
+
       async function refreshSession() {
         const response = await fetch("/api/auth/me");
         if (response.ok) {
@@ -473,10 +811,20 @@
           const account = user.account_name || user.email || "";
           accountName.textContent = account.split("@", 1)[0];
           accountName.hidden = !accountName.textContent;
+          const initial = Array.from(accountName.textContent)[0] || "?";
+          profileToggle.textContent = initial.toUpperCase();
+          profileAvatar.textContent = initial.toUpperCase();
+          profileRole.textContent = user.role === "admin"
+            ? "관리자 계정" : "작업자 계정";
+          profileAccount.hidden = false;
+          setProfileOpen(false);
+          syncProfileLanguage();
           document.getElementById("logout-button").hidden = false;
+          passwordButton.hidden = false;
           const roleChanged = currentRole !== user.role;
           currentRole = user.role;
           if (roleChanged) {
+            resetAccountManagement();
             resetHistory();
             training.reset();
             resetMonitoring();
@@ -503,7 +851,15 @@
         resetHistory();
         accountName.textContent = "";
         accountName.hidden = true;
+        profileAccount.hidden = true;
+        profileRole.textContent = "";
+        profileToggle.textContent = "?";
+        profileAvatar.textContent = "?";
+        setProfileOpen(false);
+        syncProfileLanguage();
         document.getElementById("logout-button").hidden = true;
+        passwordButton.hidden = true;
+        resetAccountManagement();
         inviteForm.hidden = true;
         form.hidden = Boolean(inviteToken);
         registerForm.hidden = !inviteToken;
@@ -576,6 +932,7 @@
           url.hash = new URLSearchParams({ invite: invite_token }).toString();
           link.value = url.href;
           status.textContent = "초대 링크가 발급됐습니다.";
+          await loadAccountManagement();
         } catch (error) {
           status.textContent = error.message;
         } finally {
@@ -1003,7 +1360,9 @@
           link.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         } catch (error) {
-          if (session === historySession) alert(error.message);
+          if (session === historySession) {
+            alert(window.translateConsoleText?.(error.message) ?? error.message);
+          }
         } finally {
           if (session === historySession) {
             exportingHistory = false;

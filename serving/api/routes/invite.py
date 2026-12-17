@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 import db
 from auth import create_invitation, hash_password, register_worker
-from deps import get_current_user
+from deps import get_current_user, require_admin
 
 router = APIRouter()
 
@@ -75,3 +75,68 @@ def register(payload: RegisterRequest):
         )
 
     return {"id": user_id}
+
+
+# 관리자 초대 내역 관리
+@router.get("/auth/invitations")
+def list_invitations(
+    user: tuple[int, str] = Depends(require_admin),
+):
+    with db.connect_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT i.id, i.email, u.email, i.expires_at,
+                   i.used_at, i.revoked_at,
+                   CASE
+                       WHEN i.used_at IS NOT NULL THEN 'used'
+                       WHEN i.revoked_at IS NOT NULL THEN 'revoked'
+                       WHEN i.expires_at <= now() THEN 'expired'
+                       ELSE 'pending'
+                   END AS status
+            FROM invitations i
+            JOIN users u ON u.id = i.created_by
+            ORDER BY i.expires_at DESC, i.id DESC
+            """
+        ).fetchall()
+
+    return [
+        {
+            "id": row[0],
+            "email": row[1],
+            "created_by": row[2],
+            "expires_at": row[3],
+            "used_at": row[4],
+            "revoked_at": row[5],
+            "status": row[6],
+        }
+        for row in rows
+    ]
+
+
+@router.patch("/auth/invitations/{invitation_id}/revoke")
+def revoke_invitation(
+    invitation_id: int,
+    user: tuple[int, str] = Depends(require_admin),
+):
+    with db.connect_db() as conn:
+        with conn.transaction():
+            row = conn.execute(
+                """
+                UPDATE invitations
+                SET revoked_at = now()
+                WHERE id = %s
+                  AND used_at IS NULL
+                  AND revoked_at IS NULL
+                  AND expires_at > now()
+                RETURNING id
+                """,
+                (invitation_id,),
+            ).fetchone()
+
+            if row is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="취소할 수 있는 초대가 아닙니다.",
+                )
+
+    return {"ok": True, "id": invitation_id}

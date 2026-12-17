@@ -167,6 +167,46 @@
     "신호 없음": "No signal", "재개": "Resume", "불량률": "Defect rate", "마지막 수신": "Last received",
     "최근 사진": "Latest photo", "최근 검사가 없습니다.": "No recent inspection.", "불량만 보기": "Defects only",
     "최근 하루 동안 신호를 보낸 라인이 없습니다.": "No line has sent a signal in the last day.",
+    // 계정 관리 · 비밀번호 변경 · CSV
+    "내 계정": "My account",
+    "관리자 계정": "Administrator account",
+    "작업자 계정": "Worker account",
+    "언어 설정": "Language settings",
+    "계정 관리 메뉴": "Account management menu",
+    "작업자 계정을 찾을 수 없습니다.": "Worker account not found.",
+    "새 비밀번호는 15~128자로 입력하세요.": "Enter a new password between 15 and 128 characters.",
+    "기존 비밀번호와 다른 비밀번호를 입력하세요.": "Choose a password different from your current password.",
+    "현재 비밀번호를 확인해 주세요.": "Check your current password.",
+    "이메일 형식을 확인하세요.": "Check the email format.",
+    "취소할 수 있는 초대가 아닙니다.": "This invitation cannot be revoked.",
+    "관리자만 작업자를 지정할 수 있습니다.": "Only administrators can select workers.",
+    "계정 관리": "Account management",
+    "작업자 목록": "Worker accounts",
+    "새로고침": "Refresh",
+    "가입 일시": "Registered at",
+    "계정 상태": "Account status",
+    "관리": "Actions",
+    "활성화": "Active",
+    "비활성화": "Inactive",
+    "초대 내역": "Invitation history",
+    "초대한 관리자": "Invited by",
+    "만료 일시": "Expires at",
+    "초대 상태": "Invitation status",
+    "가입 대기": "Pending",
+    "가입 완료": "Registered",
+    "취소됨": "Revoked",
+    "만료됨": "Expired",
+    "초대 취소": "Revoke invitation",
+    "조회 중...": "Loading...",
+    "다시 로그인하세요.": "Please log in again.",
+    "비밀번호 변경": "Change password",
+    "현재 비밀번호": "Current password",
+    "새 비밀번호 확인": "Confirm new password",
+    "비밀번호 변경 후 다시 로그인해야 합니다.": "You must log in again after changing your password.",
+    "새 비밀번호가 일치하지 않습니다.": "The new passwords do not match.",
+    "비밀번호가 변경되었습니다. 다시 로그인하세요.": "Password changed. Please log in again.",
+    "비밀번호는 15~128자로 입력하세요.": "Enter a password between 15 and 128 characters.",
+    "CSV 내보내기": "Export CSV",
     // 초대
     "초대할 작업자 이메일": "Worker email to invite", "초대 링크 발급": "Create invitation link",
     "발급된 초대 링크": "Invitation link", "초대 링크가 발급됐습니다.": "Invitation link created.",
@@ -180,6 +220,11 @@
 
   // [패턴, 바꾸는 함수] — 위에서부터 처음 맞는 것 하나만 쓴다 (넓게 맞는 규칙은 아래쪽에)
   const RULES = [
+    // 계정 관리 · CSV
+    [/^전체 작업자 (\d+)명$/, n => `${n} worker${n === "1" ? "" : "s"} in total`],
+    [/^전체 초대 (\d+)건$/, n => `${n} invitation${n === "1" ? "" : "s"} in total`],
+    [/^요청 실패 \((\d+)\)$/, n => `Request failed (${n})`],
+    [/^CSV 다운로드 실패 \((\d+)\)$/, n => `CSV download failed (${n})`],
     // 라인 모니터
     [/^최근 (\d+)분 처리$/, n => `Processed (last ${n} min)`],
     [/^최근 (\d+)분 기준$/, n => `Last ${n} min`],
@@ -251,9 +296,14 @@
   const attrs = new Map(); // "속성" 별 Map(Element → {ko, en})
   for (const name of ATTRS) attrs.set(name, new Map());
   let english = false;
+  window.translateConsoleText = text => english ? tr(text) : text;
 
   // 같은 글자라도 버튼 안이면 동작(명령)으로 옮긴다. 예: 라인 카드의 상태 "정지"는 Stopped, 버튼 "정지"는 Stop
-  const BUTTON_DICT = { "정지": "Stop" };
+  const BUTTON_DICT = {
+    "정지": "Stop",
+    "활성화": "Activate",
+    "비활성화": "Deactivate",
+  };
   const trNode = node => {
     const key = node.data.trim();
     return node.parentElement?.tagName === "BUTTON" && BUTTON_DICT[key] ? node.data.replace(key, BUTTON_DICT[key]) : tr(node.data);
@@ -319,7 +369,12 @@
   const button = document.createElement("button");
   button.type = "button";
   button.className = "language-toggle";
-  document.getElementById("theme-toggle").before(button);
+  const profileAccount = document.getElementById("profile-account");
+  if (profileAccount && !profileAccount.hidden) {
+    document.getElementById("profile-language-slot").append(button);
+  } else {
+    document.getElementById("theme-toggle").before(button);
+  }
   const koTitle = document.title;
 
   function apply() {
