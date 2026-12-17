@@ -4,7 +4,6 @@ import hashlib
 import os
 import re
 import stat
-import tempfile
 from pathlib import Path
 from uuid import UUID
 
@@ -74,27 +73,19 @@ def save_image(root, job_id, data):
 
     try:
         read_image(root, job_id, content_hash, len(data))
-    except FileNotFoundError:
-        pass
+    except (FileNotFoundError, ImageIntegrityError):
+        pass   # 처음 저장하거나, 전에 쓰다 만 파일이 남음
     else:
         sync_directory(target.parent)
         return relative_path, content_hash
 
-    fd, temp_path = tempfile.mkstemp(
-        prefix=".upload-",
-        suffix=".tmp",
-        dir=target.parent,
-    )
-
-    try:
-        with os.fdopen(fd, "wb") as output:
-            output.write(data)
-            output.flush()
-            os.fsync(output.fileno())
-
-        os.replace(temp_path, target)
-        sync_directory(target.parent)
-    finally:
-        Path(temp_path).unlink(missing_ok=True)
+    # 임시 파일의 이름을 바꾸지 않는다: SeaweedFS 에서 쓰자마자 이름을 바꾸면 빈 파일로 남을 수 있다 (stage 에서 발생).
+    # 작업은 이 함수가 끝난 뒤 DB 에 등록되므로, 쓰다 만 파일을 Consumer 가 읽을 일은 없다.
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as output:
+        output.write(data)
+        output.flush()
+        os.fsync(output.fileno())
+    sync_directory(target.parent)
 
     return relative_path, content_hash
