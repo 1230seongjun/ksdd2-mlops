@@ -13,6 +13,7 @@ metadata:
   name: rabbitmq
   labels: {app: rabbitmq}
 spec:
+  revisionHistoryLimit: 3
   replicas: 1
   strategy: {type: Recreate}
   selector:
