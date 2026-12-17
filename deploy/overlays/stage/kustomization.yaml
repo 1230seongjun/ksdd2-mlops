@@ -10,6 +10,7 @@ resources:
 components:
   - ../../features/security
   - ../../features/async
+  - ../../features/model-server
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
     newTag: "b54f6193d039"
