@@ -122,12 +122,18 @@
       title.append(element("span", label, "badge"));
       const ratio = line.processed ? `${(line.defects / line.processed * 100).toFixed(1)}%` : "-";
       const facts = element("dl");
-      for (const [name, value] of [
+      for (const [name, value, alert] of [
         [`최근 ${summary.window_minutes}분 처리`, line.processed],
         ["불량률", ratio],
         ["미분류", line.reviews],
+        ["검사 대기", line.waiting],
+        ["검사 실패 (24시간)", line.failed, line.failed > 0],
         ["마지막 수신", line.last_seen ? clock(line.last_seen) : "-"],
-      ]) facts.append(element("dt", name), element("dd", value));
+      ]) {
+        const cell = element("dd", value);
+        if (alert) cell.style.color = "var(--defect-ink)";
+        facts.append(element("dt", name), cell);
+      }
       const button = element("button", line.stopped ? "재개" : "정지", line.stopped ? "" : "secondary");
       button.type = "button";
       button.addEventListener("click", () => setStopped(line.line, !line.stopped, button));
