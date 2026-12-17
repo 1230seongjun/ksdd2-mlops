@@ -9,8 +9,9 @@ resources:
   - ksdd2-secret.sealed.yaml
 components:
   - ../../features/security
+  - ../../features/async
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "71673343c2f9"
+    newTag: "77c1a3e8c890"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "71673343c2f9"
+    newTag: "77c1a3e8c890"
