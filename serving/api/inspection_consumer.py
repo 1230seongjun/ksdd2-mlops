@@ -9,6 +9,7 @@ import logging
 import os
 import signal
 import threading
+import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -24,6 +25,7 @@ from run_inference import ImageInputError, run_inference, validate_image
 logger = logging.getLogger("inspection_consumer")
 MAX_FILE_SIZE = 5 * 1024 * 1024
 LEASE_SECONDS = int(os.getenv("INSPECTION_LEASE_SECONDS", "30"))   # 이 시간 안에 못 끝내면 죽은 것으로 본다
+IMAGE_WAIT_SECONDS = 5   # 방금 저장된 사진이 다른 노드에서 보일 때까지 기다리는 시간
 
 # 내가 맡은 작업이 맞고 임대 시간도 남았을 때만 결과를 쓴다 (늦게 끝난 검사가 덮어쓰지 않게)
 MINE = "job_id = %s AND status = 'RUNNING' AND claim_token = %s AND lease_until > clock_timestamp()"
@@ -66,6 +68,18 @@ def fail_job(db, job, error, permanent=False):
             return retry_or_fail(conn, job["job_id"], job["attempt_no"], job["max_attempts"], error, permanent=permanent)
 
 
+def read_photo(root, job):
+    """대기 사진을 읽는다. 공유 저장소라 API 가 방금 저장한 사진이 잠깐 안 보이거나 빈 파일로 보일 수 있어 다시 읽어 본다."""
+    deadline = time.monotonic() + IMAGE_WAIT_SECONDS
+    while True:
+        try:
+            return read_image(root, job["job_id"], job["digest"], MAX_FILE_SIZE)
+        except (FileNotFoundError, ImageIntegrityError):
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.2)
+
+
 def process(db, root, body, infer):
     """메시지 하나를 처리한다. DB 오류는 그대로 올려서 메시지가 큐로 돌아가게 한다."""
     try:
@@ -78,9 +92,9 @@ def process(db, root, body, infer):
     if job is None:
         return   # 중복 메시지. 남은 일이 있으면 DB 에 예약돼 있다
     try:
-        data = read_image(root, job_id, job["digest"], MAX_FILE_SIZE)
+        data = read_photo(root, job)
         record, review_required = infer(job, data)
-    except (ImageIntegrityError, ImageInputError) as exc:   # 다시 해도 같은 결과라 재시도하지 않는다
+    except ImageInputError as exc:   # 다시 해도 같은 결과라 재시도하지 않는다
         logger.warning("검사할 수 없는 사진 %s: %s", job_id, exc)
         fail_job(db, job, type(exc).__name__, permanent=True)
         return

@@ -55,7 +55,7 @@ spec:
             capabilities: {drop: [ALL]}
           resources:
             requests: {cpu: "1", memory: 1536Mi}
-            limits: {cpu: "2", memory: 3Gi}
+            limits: {cpu: "2", memory: 1536Mi}
           volumeMounts:
             - {name: inference-images, mountPath: /data/inference}
             - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
