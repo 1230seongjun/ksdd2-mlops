@@ -22,6 +22,9 @@ from finetune import fine_tune, fine_tune_params
 from model import MODEL_INFO, PatchCoreDetector
 
 CODE_DIR = Path(__file__).resolve().parent   # mlflow_model.py 등 모델과 함께 올릴 코드가 있는 폴더
+if str(CODE_DIR.parent) not in sys.path:
+    sys.path.insert(0, str(CODE_DIR.parent))
+from model_gate import check_anomaly_gate, evaluate_champion_anomaly, on_model_registered
 
 
 # ---------- MLflow ----------
@@ -75,16 +78,12 @@ def register_model(detector: PatchCoreDetector, config: Config):
                     "pillow", "numpy", "pandas"]
     with tempfile.TemporaryDirectory() as folder:
         detector.save(Path(folder))
-        tracking_result = bool(os.environ.get("TRAINING_RESULT_FILE"))
         model_info = mlflow.pyfunc.log_model(
             name="model", python_model=str(CODE_DIR / "mlflow_model.py"), artifacts={"detector": folder},
             code_paths=[str(CODE_DIR / name) for name in ("config.py", "data.py", "model.py")],
             signature=signature, pip_requirements=requirements,
-            registered_model_name=None if tracking_result else config.registered_model_name,
         )
-        if tracking_result:
-            return mlflow.register_model(model_info.model_uri, config.registered_model_name)
-        return None
+        return mlflow.register_model(model_info.model_uri, config.registered_model_name)
 
 
 # ---------- 실행 ----------
@@ -118,18 +117,42 @@ def main(config: Config) -> None:
         log_split_result("val", val_paths, val_labels, val_scores, detector.threshold, val_metrics)
         mlflow.log_metric("threshold", detector.threshold)
 
+        champion_metrics = evaluate_champion_anomaly(
+            config.mlflow_tracking_uri,
+            config.registered_model_name,
+            val_paths,
+            val_labels,
+            (config.image_height, config.image_width),
+            config.batch_size,
+        )
+        if champion_metrics is not None:
+            mlflow.log_metrics({
+                "champion_val_average_precision": champion_metrics["val_average_precision"],
+                "champion_val_recall": champion_metrics["val_recall"],
+                "champion_val_precision": champion_metrics["val_precision"],
+            })
+        passed, reasons = check_anomaly_gate(val_metrics, champion_metrics)
+        mlflow.set_tag("gate_status", "passed" if passed else "failed")
+        if reasons:
+            mlflow.set_tag("gate_reason", "; ".join(reasons))
+
         if config.save_model:
-            try:
-                version = register_model(detector, config)
-            except Exception:
-                record_job_result(registration_status="failed")
-                raise
-            if version is not None:
-                record_job_result(
-                    registration_status="registered",
-                    registered_model_name=version.name,
-                    registered_model_version=str(version.version),
-                )
+            if not passed:
+                print(f"[Quality Gate 탈락] 모델 등록 건너뜀: {', '.join(reasons)}")
+                record_job_result(registration_status="rejected", gate_reason="; ".join(reasons))
+            else:
+                try:
+                    version = register_model(detector, config)
+                except Exception:
+                    record_job_result(registration_status="failed")
+                    raise
+                if version is not None:
+                    on_model_registered(config.mlflow_tracking_uri, config.registered_model_name, version.version)
+                    record_job_result(
+                        registration_status="registered",
+                        registered_model_name=version.name,
+                        registered_model_version=str(version.version),
+                    )
 
         if config.evaluate_test:   # 최종 모델 확정 후 한 번만
             test_paths, test_labels = dataset_split["test"]

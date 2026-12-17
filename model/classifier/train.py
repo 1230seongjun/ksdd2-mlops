@@ -23,6 +23,9 @@ from evaluation import confusion_matrix, evaluate, verdict
 from model import build_model, save_classifier
 
 CODE_DIR = Path(__file__).resolve().parent   # mlflow_model.py 등 모델과 함께 올릴 코드가 있는 폴더
+if str(CODE_DIR.parent) not in sys.path:
+    sys.path.insert(0, str(CODE_DIR.parent))
+from model_gate import check_classifier_gate, evaluate_champion_classifier, on_model_registered
 
 
 def run_params(config: Config, fold: int, df: pd.DataFrame, train_df: pd.DataFrame, val_df: pd.DataFrame) -> dict:
@@ -53,16 +56,12 @@ def register_model(model: torch.nn.Module, config: Config):
     mlflow.set_tag("confidence_definition", "pixel_mean_prob_v1")   # confidence 계산 방식 (model.py classify_images_with_regions)
     with tempfile.TemporaryDirectory() as folder:
         save_classifier(model, config, Path(folder))
-        tracking_result = bool(os.environ.get("TRAINING_RESULT_FILE"))
         model_info = mlflow.pyfunc.log_model(
             name="model", python_model=str(CODE_DIR / "mlflow_model.py"), artifacts={"classifier": folder},
             code_paths=[str(CODE_DIR / name) for name in ("config.py", "data.py", "model.py")],
             signature=signature, pip_requirements=requirements,
-            registered_model_name=None if tracking_result else config.registered_model_name,
         )
-        if tracking_result:
-            return mlflow.register_model(model_info.model_uri, config.registered_model_name)
-        return None
+        return mlflow.register_model(model_info.model_uri, config.registered_model_name)
 
 
 def main(config: Config, fold: int) -> None:
@@ -131,19 +130,41 @@ def main(config: Config, fold: int) -> None:
         mlflow.log_text(matrix.to_csv(), f"fold{fold}_cm.csv")
         mlflow.log_text(df.to_csv(index=False), "split.csv")
 
+        champion_metrics = evaluate_champion_classifier(
+            config.mlflow_tracking_uri,
+            config.registered_model_name,
+            val_df,
+            config,
+            config.batch_size,
+        )
+        if champion_metrics is not None:
+            mlflow.log_metrics({
+                "champion_val_all_acc": champion_metrics["all_acc"],
+                "champion_val_color_acc": champion_metrics["color_acc"],
+            })
+        passed, reasons = check_classifier_gate(metrics, champion_metrics)
+        mlflow.set_tag("gate_status", "passed" if passed else "failed")
+        if reasons:
+            mlflow.set_tag("gate_reason", "; ".join(reasons))
+
         if config.save_model:
-            model.load_state_dict(best_weights)
-            try:
-                version = register_model(model, config)
-            except Exception:
-                record_job_result(registration_status="failed")
-                raise
-            if version is not None:
-                record_job_result(
-                    registration_status="registered",
-                    registered_model_name=version.name,
-                    registered_model_version=str(version.version),
-                )
+            if not passed:
+                print(f"[Quality Gate 탈락] 모델 등록 건너뜀: {', '.join(reasons)}")
+                record_job_result(registration_status="rejected", gate_reason="; ".join(reasons))
+            else:
+                model.load_state_dict(best_weights)
+                try:
+                    version = register_model(model, config)
+                except Exception:
+                    record_job_result(registration_status="failed")
+                    raise
+                if version is not None:
+                    on_model_registered(config.mlflow_tracking_uri, config.registered_model_name, version.version)
+                    record_job_result(
+                        registration_status="registered",
+                        registered_model_name=version.name,
+                        registered_model_version=str(version.version),
+                    )
     print(f"MLflow 기록 완료: {config.mlflow_experiment} / {config.run_name}_fold{fold}")
 
 
