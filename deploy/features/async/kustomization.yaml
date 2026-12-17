@@ -16,3 +16,12 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value: {name: INSPECTION_STORAGE_DIR, value: /data/inference/jobs}
+  # 라인을 비동기로: "false" 로 바꾸면 라인만 예전 방식(/predict)으로 돌아간다
+  - target: {kind: StatefulSet, name: ^line$}
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/name
+        value: simulator
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: LINE_ASYNC, value: "true"}
