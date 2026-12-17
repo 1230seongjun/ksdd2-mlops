@@ -5,6 +5,7 @@ metadata:
   name: inspection-publisher
   labels: {app: inspection-publisher}
 spec:
+  revisionHistoryLimit: 3
   replicas: 1
   strategy: {type: Recreate}
   selector:
