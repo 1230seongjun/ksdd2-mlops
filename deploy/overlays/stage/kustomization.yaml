@@ -15,3 +15,20 @@ images:
     newTag: "77c1a3e8c890"
   - name: registry.zerodefect.internal:5000/ksdd2/web
     newTag: "77c1a3e8c890"
+
+patches:
+  - patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: inference-retention
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: retention
+                    env:
+                      - name: RETENTION_DRY_RUN
+                        value: "false"
