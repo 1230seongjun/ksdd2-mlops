@@ -3,7 +3,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata: {name: inference-retention}
 spec:
-  schedule: "*/15 * * * *"
+  schedule: "*/5 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
