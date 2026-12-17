@@ -1,0 +1,76 @@
+# RabbitMQ: 검사 작업 큐. 작업의 원본은 DB 에 있어서 큐를 잃어도 Publisher 가 다시 보낸다.
+# 그래서 볼륨 없이 1개만 띄운다 (노드가 죽으면 다른 노드에 새로 뜸).
+apiVersion: v1
+kind: Service
+metadata: {name: rabbitmq}
+spec:
+  selector: {app: rabbitmq}
+  ports: [{port: 5672, targetPort: 5672}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+  labels: {app: rabbitmq}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: rabbitmq}
+  template:
+    metadata:
+      labels: {app: rabbitmq}
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: rabbitmq
+          image: docker.io/library/rabbitmq:4.4.2-management-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5672
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom: {secretKeyRef: {name: rabbitmq, key: username}}
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: {secretKeyRef: {name: rabbitmq, key: password}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          startupProbe:
+            tcpSocket: {port: 5672}
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket: {port: 5672}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: 5672}
+            periodSeconds: 30
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/rabbitmq}
+      volumes:
+        - {name: data, emptyDir: {sizeLimit: 1Gi}}
+---
+# 큐에는 Publisher 와 Consumer 만 들어올 수 있다 (이 규칙은 RabbitMQ 파드에만 걸린다)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rabbitmq}
+spec:
+  podSelector:
+    matchLabels: {app: rabbitmq}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [inspection-publisher, inspection-consumer]}
+      ports: [{protocol: TCP, port: 5672}]
