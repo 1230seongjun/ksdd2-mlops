@@ -5,10 +5,12 @@ from pathlib import Path
 import psycopg
 
 ROOT = Path(os.environ.get("INFERENCE_IMAGE_DIR", "/data/inference")) / "requests"
-RETENTION_MINUTES = int(os.environ.get("RETENTION_MINUTES", "10"))
+NORMAL = int(os.environ.get("RETENTION_MINUTES", "10"))
+DEFECT = int(os.environ.get("DEFECT_RETENTION_MINUTES", "120"))
+DRY_RUN = os.environ.get("RETENTION_DRY_RUN", "true").lower() != "false"
 
 
-def review_ids():
+def request_states():
     with psycopg.connect(
         host=os.environ["INFERENCE_DB_HOST"],
         port=os.environ.get("INFERENCE_DB_PORT", "5432"),
@@ -16,26 +18,56 @@ def review_ids():
         user=os.environ["INFERENCE_DB_USER"],
         password=os.environ["INFERENCE_DB_PASSWORD"],
     ) as conn:
-        rows = conn.execute(
-            "SELECT id::text FROM inference_requests WHERE review_status IN ('pending', 'finalized') "
-            "UNION SELECT request_id::text FROM inference_review_queue WHERE cancelled_at IS NULL"
-        ).fetchall()
-    return {row[0] for row in rows}
+        rows = conn.execute("""
+            SELECT id::text, prediction, review_status FROM inference_requests
+            UNION ALL
+            SELECT request_id::text, NULL::text,
+                CASE WHEN cancelled_at IS NULL THEN 'pending' ELSE 'cancelled' END
+            FROM inference_review_queue
+        """).fetchall()
+
+    states = {}
+    for request_id, prediction, status in rows:
+        states.setdefault(request_id, []).append((prediction, status))
+    return states
+
+
+def retention_minutes(states):
+    if not states or any(s in ("pending", "finalized") for _, s in states):
+        return None
+    if all(s == "cancelled" for _, s in states):
+        return NORMAL
+    if len(states) != 1:
+        return None
+
+    prediction, status = states[0]
+    return {"normal": NORMAL, "defect": DEFECT}.get(prediction) if status == "not_required" else None
 
 
 def main():
-    keep = review_ids()
-    cutoff = time.time() - RETENTION_MINUTES * 60
-    deleted = kept = 0
+    states = request_states()
+    now = time.time()
+    deleted = kept = candidates = 0
+
     for path in ROOT.glob("*"):
-        if path.name.startswith("."):
+        if path.name.startswith(".") or path.is_symlink() or not path.is_file():
             continue
-        if path.stem in keep:
+        if path.suffix.lower() not in (".png", ".jpg"):
+            continue
+
+        minutes = retention_minutes(states.get(path.stem))
+        if minutes is None or path.stat().st_mtime >= now - minutes * 60:
             kept += 1
-        elif path.stat().st_mtime < cutoff:
+            continue
+
+        candidates += 1
+        if DRY_RUN:
+            print(f"[dry-run] {path.name} retention={minutes}m")
+        else:
             path.unlink(missing_ok=True)
             deleted += 1
-    print(f"[retention] deleted={deleted} kept_for_review={kept} older_than={RETENTION_MINUTES}m", flush=True)
+
+    print(f"[retention] dry_run={DRY_RUN} candidates={candidates} deleted={deleted} kept={kept}", flush=True)
 
 
 if __name__ == "__main__":
