@@ -7,6 +7,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-1"   # 모델 서버가 준비된 뒤에 API · Consumer 를 바꾼다 (검사가 끊기지 않게)
 spec:
+  revisionHistoryLimit: 3
   selector:
     matchLabels: {app: model-server}
   template:
