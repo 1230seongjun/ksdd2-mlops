@@ -1,0 +1,123 @@
+# 파드 방화벽: 기본은 들어오는 통신을 모두 막고, 실제로 쓰는 길만 연다 (나가는 통신은 아직 막지 않음)
+# 근거: Hubble 로 stage 통신을 10분 동안 기록한 결과. kubelet 헬스체크는 Cilium 이 따로 허용한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# 바깥 입구: Traefik 만 web 에 들어온다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: web}
+spec:
+  podSelector:
+    matchLabels: {app: web}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports: [{protocol: TCP, port: 8080}]
+---
+# api: 화면(web), 라인 시뮬레이터, 지표 수집(prometheus)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: api}
+spec:
+  podSelector:
+    matchLabels: {app: api}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [web, line, prometheus]}
+      ports: [{protocol: TCP, port: 8000}]
+---
+# grafana: web 만. grafana 는 X-WEBAUTH-USER 헤더를 믿고 로그인시키므로 web(api 인증을 거친 요청) 말고는 막아야 한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: grafana}
+spec:
+  podSelector:
+    matchLabels: {app: grafana}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: web}
+      ports: [{protocol: TCP, port: 3000}]
+---
+# prometheus: grafana 만 조회한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus}
+spec:
+  podSelector:
+    matchLabels: {app: prometheus}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: grafana}
+      ports: [{protocol: TCP, port: 9090}]
+---
+# mlflow: 모델을 읽고 쓰는 곳
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: mlflow}
+spec:
+  podSelector:
+    matchLabels: {app: mlflow}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [api, inspection-consumer, trainer, experiments-ui]}
+      ports: [{protocol: TCP, port: 5000}]
+---
+# trainer: api 가 재학습을 요청한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: trainer}
+spec:
+  podSelector:
+    matchLabels: {app: trainer}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: api}
+      ports: [{protocol: TCP, port: 8100}]
+---
+# DB(CNPG zd-pg): DB 를 쓰는 파드, DB 끼리(복제), CNPG 운영자(상태 확인 8000)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: zd-pg}
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: zd-pg}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [api, grafana, mlflow, trainer, inspection-consumer, inspection-publisher, inference-retention]
+      ports: [{protocol: TCP, port: 5432}]
+    - from:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: zd-pg}
+      ports: [{protocol: TCP, port: 5432}, {protocol: TCP, port: 8000}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: cnpg-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: cloudnative-pg}
+      ports: [{protocol: TCP, port: 8000}]
