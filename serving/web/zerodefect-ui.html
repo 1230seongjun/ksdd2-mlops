@@ -25,9 +25,37 @@
     <button id="text-size-increase" type="button" aria-label="글자 크기 키우기">+</button>
     <span class="text-size-status" id="text-size-status" role="status"></span>
   </div>
-  <div class="header-account">
-    <span id="account-name" hidden></span>
-    <button hidden="" id="logout-button" type="button">로그아웃</button>
+  <div class="header-account" id="profile-account" hidden>
+    <button id="profile-toggle" type="button"
+            aria-label="내 계정" aria-expanded="false"
+            aria-controls="profile-menu">A</button>
+
+    <div id="profile-menu" hidden>
+      <div class="profile-summary">
+        <div id="profile-avatar" aria-hidden="true">A</div>
+        <span id="account-name" hidden></span>
+        <span id="profile-role"></span>
+        <button hidden id="logout-button" type="button">로그아웃</button>
+      </div>
+
+      <div class="profile-menu-section">
+        <button class="secondary" hidden
+                id="password-change-button" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24"
+               fill="none" stroke="currentColor" stroke-width="1.8"
+               aria-hidden="true">
+            <circle cx="8" cy="15" r="4"/>
+            <path d="M11 12L21 2M17 6l3 3M14 9l3 3"/>
+          </svg>
+          <span>비밀번호 변경</span>
+        </button>
+      </div>
+
+      <div class="profile-menu-section profile-language">
+        <span>언어 설정</span>
+        <div id="profile-language-slot"></div>
+      </div>
+    </div>
   </div>
 </div>
 </header><p id="logout-status" role="status"></p>
@@ -50,7 +78,7 @@
 <main id="inspection-screen" style="display: none"><nav aria-label="서비스 메뉴" class="tabs"><button aria-pressed="true" data-tab="inspect" type="button">이미지 검사</button><button aria-pressed="false" data-tab="history" type="button">검사 이력</button><button aria-pressed="false" data-tab="monitor" hidden="" type="button">모니터링</button>
 <button aria-pressed="false" data-tab="lines" hidden type="button">라인 모니터</button>
 <button aria-pressed="false" data-tab="training" hidden type="button">재학습</button>
-<button aria-pressed="false" data-tab="invite" hidden="" type="button">작업자 초대</button></nav>
+<button aria-pressed="false" data-tab="invite" hidden="" type="button">계정 관리</button></nav>
 <div class="layout" id="panel-inspect">
 <!-- 검사 이미지 -->
 <section class="card side">
@@ -338,14 +366,92 @@
     </section>
   </div>
 </section>
-<section class="card" hidden="" id="panel-invite"><h2>작업자 초대</h2><form hidden="" id="invite-form">
+<section class="card" hidden="" id="panel-invite">
+<h2>계정 관리</h2>
+
+<nav class="tabs account-subtabs" aria-label="계정 관리 메뉴">
+<button type="button" data-account-tab="accounts" aria-pressed="true">계정 관리</button>
+<button type="button" data-account-tab="invite" aria-pressed="false">작업자 초대</button>
+<button type="button" data-account-tab="history" aria-pressed="false">초대 내역</button>
+</nav>
+
+<div id="account-subpanel-accounts">
+<h3>작업자 목록</h3>
+<button class="secondary" id="refresh-accounts" type="button">새로고침</button>
+<p id="account-management-status" role="status"></p>
+<div style="overflow-x: auto">
+<table>
+<thead>
+<tr>
+<th scope="col">이메일</th>
+<th scope="col">가입 일시</th>
+<th scope="col">계정 상태</th>
+<th scope="col">관리</th>
+</tr>
+</thead>
+<tbody id="account-management-rows"></tbody>
+</table>
+</div>
+
+</div>
+
+<div id="account-subpanel-invite" hidden>
+<h3>작업자 초대</h3>
+<form hidden="" id="invite-form">
 <label for="invite-email">초대할 작업자 이메일</label>
 <input id="invite-email" name="email" required="" type="email"/>
 <button type="submit">초대 링크 발급</button>
 <label for="invite-link">발급된 초대 링크</label>
 <input id="invite-link" readonly="" type="url"/>
 <p id="invite-status" role="status"></p>
-</form></section></main>
+</form>
+
+</div>
+
+<div id="account-subpanel-history" hidden>
+<h3>초대 내역</h3>
+<p id="invitation-management-status" role="status"></p>
+<div style="overflow-x: auto">
+<table>
+<thead>
+<tr>
+<th scope="col">이메일</th>
+<th scope="col">초대한 관리자</th>
+<th scope="col">만료 일시</th>
+<th scope="col">초대 상태</th>
+<th scope="col">관리</th>
+</tr>
+</thead>
+<tbody id="invitation-management-rows"></tbody>
+</table>
+</div>
+</div>
+</section></main>
+<dialog id="password-change-dialog" aria-labelledby="password-change-title">
+<h2 id="password-change-title">비밀번호 변경</h2>
+<form id="password-change-form">
+<label for="current-password">현재 비밀번호</label>
+<input id="current-password" name="current_password"
+       autocomplete="current-password" type="password" required/>
+
+<label for="new-password">새 비밀번호</label>
+<input id="new-password" name="new_password"
+       autocomplete="new-password" type="password"
+       minlength="15" maxlength="128" required/>
+
+<label for="confirm-password">새 비밀번호 확인</label>
+<input id="confirm-password" name="confirm_password"
+       autocomplete="new-password" type="password"
+       minlength="15" maxlength="128" required/>
+
+<p class="hint">비밀번호 변경 후 다시 로그인해야 합니다.</p>
+<p id="password-change-status" role="status"></p>
+<div class="row">
+<button type="submit">비밀번호 변경</button>
+<button class="secondary" id="cancel-password-change" type="button">취소</button>
+</div>
+</form>
+</dialog>
 <dialog id="delete-dialog" aria-labelledby="delete-title">
   <h2 id="delete-title">삭제할 이미지 선택</h2>
   <button id="select-all-delete" type="button" class="secondary">전체 선택</button>

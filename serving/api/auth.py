@@ -51,7 +51,7 @@ def create_invitation(conn, admin_id: int, email: str) -> str | None:
                 INSERT INTO invitations (token_hash, email, created_by, expires_at)
                 SELECT %s, %s, id, now() + interval '24 hours'
                 FROM users
-                WHERE id = %s AND role = 'admin'
+                WHERE id = %s AND role = 'admin' AND is_active = true
                 RETURNING token_hash
                 """,
                 (token_hash, email, admin_id),
@@ -88,6 +88,7 @@ def get_session_user(conn, session_token: str) -> tuple[int, str] | None:
             JOIN users ON users.id = sessions.user_id
             WHERE sessions.token_hash = %s
               AND sessions.expires_at > now()
+              AND users.is_active = true
             """,
             (token_hash,),
         ).fetchone()
@@ -108,7 +109,7 @@ def hash_password(password: str) -> str:
 def authenticate_user(conn, email: str, password: str) -> int | None:
     with conn.transaction():
         account = conn.execute(
-            "SELECT id, password_hash FROM users WHERE email = %s",
+            "SELECT id, password_hash FROM users WHERE email = %s AND is_active = true FOR UPDATE",
             (email,),
         ).fetchone()
 
@@ -121,3 +122,39 @@ def authenticate_user(conn, email: str, password: str) -> int | None:
         return None
 
     return user_id
+
+
+def change_password(
+    conn,
+    user_id: int,
+    current_password: str,
+    new_password: str,
+) -> bool:
+    with conn.transaction():
+        row = conn.execute(
+            """
+            SELECT password_hash
+            FROM users
+            WHERE id = %s AND is_active = true
+            FOR UPDATE
+            """,
+            (user_id,),
+        ).fetchone()
+
+        if row is None:
+            return False
+
+        if not _password_hasher.verify(current_password, row[0]):
+            return False
+
+        conn.execute(
+            "UPDATE users SET password_hash = %s WHERE id = %s",
+            (hash_password(new_password), user_id),
+        )
+
+        conn.execute(
+            "DELETE FROM sessions WHERE user_id = %s",
+            (user_id,),
+        )
+
+    return True
