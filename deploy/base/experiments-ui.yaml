@@ -14,6 +14,7 @@ metadata:
   name: experiments-ui
   labels: {app: experiments-ui}
 spec:
+  revisionHistoryLimit: 3
   replicas: 1
   selector:
     matchLabels: {app: experiments-ui}
