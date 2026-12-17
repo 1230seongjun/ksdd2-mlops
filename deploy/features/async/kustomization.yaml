@@ -4,7 +4,6 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources:
   - rabbitmq.yaml
-  - rabbitmq-secret.sealed.yaml
   - publisher.yaml
   - consumer.yaml
 patches:
