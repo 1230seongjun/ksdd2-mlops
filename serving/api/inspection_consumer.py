@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from mlflow import MlflowClient
 from psycopg.types.json import Jsonb
 
 import db
@@ -25,6 +26,7 @@ from run_inference import ImageInputError, run_inference, validate_image
 logger = logging.getLogger("inspection_consumer")
 MAX_FILE_SIZE = 5 * 1024 * 1024
 LEASE_SECONDS = int(os.getenv("INSPECTION_LEASE_SECONDS", "30"))   # 이 시간 안에 못 끝내면 죽은 것으로 본다
+MODEL_CHECK_SECONDS = 30   # 운영 모델이 바뀌었는지 확인하는 간격 (API 의 MODEL_POLL_INTERVAL 과 같음)
 IMAGE_WAIT_SECONDS = 5   # 방금 저장된 사진이 다른 노드에서 보일 때까지 기다리는 시간
 
 # 내가 맡은 작업이 맞고 임대 시간도 남았을 때만 결과를 쓴다 (늦게 끝난 검사가 덮어쓰지 않게)
@@ -129,6 +131,29 @@ def load_models():
     return infer
 
 
+def champion_changed(client, uris):
+    """지금 쓰는 모델(models:/이름/번호)이 MLflow 의 @champion 과 다르면 True. 확인하지 못하면 그대로 쓴다."""
+    for uri in filter(None, uris):
+        _, name, version = uri.split("/")
+        try:
+            champion = client.get_model_version_by_alias(name, "champion")
+        except Exception:
+            continue   # MLflow 가 꺼져 있거나 별칭이 없음
+        if champion.status == "READY" and str(champion.version) != version:
+            logger.info("운영 모델이 바뀜: %s v%s -> v%s", name, version, champion.version)
+            return True
+    return False
+
+
+def watch_model(stop):
+    """운영 모델이 바뀌면 하던 검사를 끝내고 꺼진다. 쿠버네티스가 다시 켜면 새 모델을 올린다 (모델 두 벌을 올리지 않음)."""
+    client = MlflowClient(tracking_uri=os.environ["MLFLOW_TRACKING_URI"])
+    uris = os.environ["MODEL_URI"], os.getenv("CLASSIFIER_MODEL_URI", "")
+    while not stop.wait(MODEL_CHECK_SECONDS):
+        if champion_changed(client, uris):
+            stop.set()
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     logging.getLogger("pika").setLevel(logging.CRITICAL)
@@ -136,6 +161,7 @@ def main():
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())   # 파드를 줄일 때: 하던 검사를 끝내고 꺼진다
     infer = load_models()
+    threading.Thread(target=watch_model, args=(stop,), daemon=True).start()   # MLflow 가 느려도 검사는 계속된다
     logger.info("Consumer 시작")
     while not stop.is_set():
         connection = None
