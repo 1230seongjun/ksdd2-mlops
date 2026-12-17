@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from mlflow import MlflowClient
 from starlette.concurrency import run_in_threadpool
 
+import model_client
 from model_service import load_model
 
 logger = logging.getLogger(__name__)
@@ -213,7 +214,8 @@ async def lifespan(app: FastAPI):
     # 모델은 모두 백그라운드에서 올린다. 모델 파일을 받는 동안에도 로그인 · 화면 · 이력 조회는 바로 되고,
     # 검사는 모델이 준비될 때까지 503 "모델을 불러오는 중"으로 답한다. 준비 여부는 /ready 가 알려 준다.
     # (예전에는 기본 이상 탐지 모델을 다 받을 때까지 서버가 요청을 받지 않아 로그인까지 502 로 실패했다)
-    loading_task = asyncio.create_task(load_and_poll(app))
+    # MODEL_SERVER_URL 이 있으면 검사는 모델 서버가 하므로 여기서는 올리지 않고 상태만 확인한다.
+    loading_task = asyncio.create_task(model_client.watch(app) if model_client.MODEL_SERVER_URL else load_and_poll(app))
 
     yield
 

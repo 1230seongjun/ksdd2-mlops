@@ -1,7 +1,9 @@
-"""비동기 검사의 이미지 확인과 모델 실행. 이미지 확인은 접수 API 와 Consumer 가 같이 쓰고, 모델 실행은 Consumer 만 쓴다."""
+"""이미지 확인과 모델 실행 규칙. 화면 검사(/predict), 접수 API, Consumer 가 모두 이 파일을 쓴다."""
 
 import logging
+import threading
 import time
+from functools import wraps
 from io import BytesIO
 
 from PIL import Image, UnidentifiedImageError
@@ -9,7 +11,7 @@ from PIL import Image, UnidentifiedImageError
 from model_service import build_boxes, run_model
 
 logger = logging.getLogger(__name__)
-DEFECT_TYPES = {"brown", "black", "blue", "surface"}   # routes/inspection.py 와 같은 값
+DEFECT_TYPES = {"brown", "black", "blue", "surface"}
 
 
 class ImageInputError(Exception):
@@ -57,11 +59,20 @@ def validate_image(data, max_file_size):
     return width, height
 
 
-def run_inference(detector, classifier, detector_uri, classifier_uri, data, width, height, *, request_id, user_id, filename):
-    """모델 두 개를 돌려 (DB 에 저장할 기록, 재검토 필요 여부)를 돌려준다.
+def one_at_a_time(func):
+    """모델은 CPU 를 모두 쓰므로 한 번에 한 장씩 돌린다. 여러 장을 같이 돌리면 서로 느려진다."""
+    lock = threading.Lock()
 
-    routes/inspection.py 의 /predict 와 같은 규칙이다. 한쪽을 바꾸면 다른 쪽도 같이 바꿔야 한다.
-    """
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        with lock:
+            return func(*args, **kwargs)
+    return wrapper
+
+
+@one_at_a_time
+def run_inference(detector, classifier, detector_uri, classifier_uri, data, width, height, *, request_id, user_id, filename):
+    """모델 두 개를 돌려 (DB 에 저장할 기록, 재검토 필요 여부)를 돌려준다."""
     started = time.perf_counter()
     result = run_model(detector, "tensor_v1", data)
     detector_ms = round((time.perf_counter() - started) * 1000)

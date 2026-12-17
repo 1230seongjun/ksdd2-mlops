@@ -5,17 +5,15 @@ import logging
 import re
 import time
 import uuid
-from io import BytesIO
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from mlflow import MlflowClient
-from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 import db
 import image_store
 from deps import get_current_user
-from model_service import build_boxes, run_model
+from model_service import build_boxes
 from model_state import (
     MLFLOW_TRACKING_URI,
     MODEL_SETS,
@@ -24,6 +22,7 @@ from model_state import (
     registry_model_options,
     set_status,
 )
+from run_inference import ImageInputError, run_inference, validate_content_type, validate_image
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -31,13 +30,6 @@ router = APIRouter()
 
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
-
-DETECTOR_CONTRACT = "tensor_v1"
-CLASSIFIER_CONTRACT = "classifier_v1"
-
-
-DEFECT_TYPES = {"brown", "black", "blue", "surface"}
-
 
 @router.get("/models/versions")
 def list_model_versions():
@@ -156,62 +148,12 @@ async def predict(
             raise HTTPException(409, "선택한 모델을 먼저 준비해 주세요.")
         raise HTTPException(422, "지원하지 않는 모델 선택값입니다.")
 
-    if file.content_type not in (
-        "image/jpeg",
-        "image/png"
-    ):
-        raise HTTPException(
-            status_code=415,
-            detail="JPEG 또는 PNG만 지원합니다."
-        )
-
-    # 최대 허용 크기보다 1바이트 더 읽어 초과 여부 확인
-    data = await file.read(MAX_FILE_SIZE + 1)
-
-    if not data:
-        raise HTTPException(
-            status_code=400,
-            detail="빈 파일입니다."
-        )
-
-    if len(data) > MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail="파일 크기 초과"
-        )
-
     try:
-        with Image.open(BytesIO(data)) as image:
-
-            if image.format not in ("JPEG", "PNG"):
-                raise ValueError("지원하지 않는 이미지 형식")
-
-            image.verify()
-
-            # image.size 순서는 (가로, 세로)
-            
-            width, height = image.size
-            if image.size != (184, 597):
-
-                raise HTTPException(
-                    status_code=422,
-                    detail=(
-                        "이미지 크기가 맞지 않습니다. "
-                        "필요 크기: 가로 184px × 세로 597px, "
-                        f"입력 크기: 가로 {width}px × 세로 {height}px"
-                    ),
-                )
-
-    except (
-        UnidentifiedImageError,
-        OSError,
-        ValueError,
-        Image.DecompressionBombError,
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="올바른 이미지가 아닙니다."
-        )
+        validate_content_type(file.content_type)
+        data = await file.read(MAX_FILE_SIZE + 1)   # 1바이트 더 읽어 크기 초과를 확인한다
+        width, height = validate_image(data, MAX_FILE_SIZE)
+    except ImageInputError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from None
 
     status = (
         registry_pair["status"]
@@ -241,89 +183,19 @@ async def predict(
         selected_model_name = state["detector_uri"]
         classifier_name = state["classifier_uri"]
 
-    selected_model = state["detector"]
-    classifier = state["classifier"]
-
-    detector_started = time.perf_counter()
-
+    request_id = str(uuid.uuid4())
     try:
-        result = await run_in_threadpool(
-            run_model,
-            selected_model,
-            DETECTOR_CONTRACT,
-            data,
+        record, review_required = await run_in_threadpool(
+            run_inference, state["detector"], state["classifier"], selected_model_name, classifier_name,
+            data, width, height, request_id=request_id, user_id=user_id, filename=file.filename or "",
         )
     except Exception:
         logger.exception("Prediction failed")
+        raise HTTPException(500, "모델 추론 실패")
 
-        raise HTTPException(
-            status_code=500,
-            detail="모델 추론 실패"
-        )
-
-    detector_ms = round((time.perf_counter() - detector_started) * 1000)
-
-    prediction = (
-        "defect"
-        if result["is_anomaly"]
-        else "normal"
-    )
-
-    # 분류가 실패해도 판정 결과는 그대로 반환한다.
-    defect = {
-        "defect_type": None,
-        "defect_subtype": None,
-        "confidence": None,
-        "regions": [],
-    }
-    classified = False
-    classifier_ms = None
-
-    if result["is_anomaly"] and classifier is not None:
-        classifier_started = time.perf_counter()
-
-        try:
-            defect = await run_in_threadpool(
-                run_model,
-                classifier,
-                CLASSIFIER_CONTRACT,
-                data,
-            )
-            classified = True
-            classifier_ms = round(
-                (time.perf_counter() - classifier_started) * 1000
-            )
-        except Exception:
-            logger.exception("Defect classification failed")
-
-    request_id = str(uuid.uuid4())
-
-    boxes = build_boxes(defect["regions"], width, height)
-    review_required = prediction == "defect" and (
-        not boxes or defect["defect_type"] not in DEFECT_TYPES
-    )
-    record = {
-        "id": request_id,
-        "user_id": user_id,
-        "filename": file.filename or "",
-        "model_choice": "challenger" if registry_pair is not None else model_choice,
-        "prediction": prediction,
-        "total_latency_ms": round((time.perf_counter() - started_at) * 1000),
-        "detector": {
-            "model_name": selected_model_name,
-            "anomaly_score": result["anomaly_score"],
-            "threshold": result["threshold"],
-            "is_defect": result["is_anomaly"],
-            "latency_ms": detector_ms,
-        },
-        "classifier": {
-            "model_name": classifier_name,
-            "defect_type": defect["defect_type"],
-            "confidence": defect["confidence"],
-            "regions": defect["regions"],
-            "latency_ms": classifier_ms,
-        } if classified else None,
-    }
+    record["model_choice"] = "challenger" if registry_pair is not None else model_choice
+    record["total_latency_ms"] = round((time.perf_counter() - started_at) * 1000)
+    detected, classified = record["detector"], record["classifier"] or {}
     if review_required:
         # The browser can finalize or cancel as soon as it receives the request ID.
         if not db.ENABLED or not await run_in_threadpool(db.stage_inference_review, record):
@@ -339,14 +211,13 @@ async def predict(
         "id": request_id,
         "filename": file.filename,
         "model_name": selected_model_name,
-        "prediction": prediction,
-        "anomaly_score": result["anomaly_score"],
-        "threshold": result["threshold"],
-        "is_anomaly": result["is_anomaly"],
-        "defect_type": defect["defect_type"],
-        "defect_subtype": defect["defect_subtype"],
-        "classifier_name": classifier_name if classified else None,
-        "confidence": defect["confidence"],
-        "boxes": boxes,
+        "prediction": record["prediction"],
+        "anomaly_score": detected["anomaly_score"],
+        "threshold": detected["threshold"],
+        "is_anomaly": detected["is_defect"],
+        "defect_type": classified.get("defect_type"),
+        "classifier_name": classified.get("model_name"),
+        "confidence": classified.get("confidence"),
+        "boxes": build_boxes(classified.get("regions", []), width, height),
         "review_required": review_required,
     }

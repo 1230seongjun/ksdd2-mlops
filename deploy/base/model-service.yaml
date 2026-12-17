@@ -1,0 +1,11 @@
+# 검사 요청을 받는 주소. 기본은 API 파드이고, features/model-server 를 켜면 모델 서버 파드로 바뀐다
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-server
+spec:
+  selector:
+    app: api
+  ports:
+    - port: 8000
+      targetPort: 8000
