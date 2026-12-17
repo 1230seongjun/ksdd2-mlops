@@ -12,9 +12,9 @@ components:
   - ../../features/async
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "5f6cbb36a774"
+    newTag: "90944a16cbbb"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "5f6cbb36a774"
+    newTag: "90944a16cbbb"
 
 patches:
   - patch: |-
