@@ -6,7 +6,7 @@
      운영에서 몇 번이었는지는 버전 태그 prod_version 에 남는다. 로컬에서 재학습한 모델은 v2, v3 … 가 된다.
    - 이미 버전이 하나라도 있으면 건너뛴다 (API 를 다시 시작해도 중복 등록되지 않음).
 3. 데모 관리자 계정을 만든다 (이미 있으면 비밀번호만 데모 값으로 맞춤).
-4. 기본으로 쓸 모델을 고른다: 이상 탐지는 가장 최근 버전, 분류는 그 버전의 classifier_version 태그(없으면 가장 최근 버전).
+4. 기본으로 쓸 모델을 고른다: MLflow @champion 별칭 기준(없으면 최신 READY 버전에 @champion 자동 부여, v1 에는 @baseline 부여).
    추론 API 는 MODEL_URI 를 숫자 버전으로만 받으므로(db.model_version) 여기서 숫자로 정해 넘긴다.
 
 마지막에 MODEL_URI · CLASSIFIER_MODEL_URI 를 한 줄씩 출력한다. 진행 상황은 표준 오류로 출력한다.
@@ -97,15 +97,38 @@ def seed_admin() -> None:
     log(f"데모 관리자 계정: {email}")
 
 
+def version_by_alias(client: MlflowClient, name: str, alias: str) -> int | None:
+    try:
+        model_version = client.get_model_version_by_alias(name, alias)
+        return int(model_version.version) if model_version.status == "READY" else None
+    except Exception:
+        return None
+
+
 def default_models(client: MlflowClient) -> tuple[str, str]:
     def ready(name):
         return {int(v.version): v for v in client.search_model_versions(f"name = '{name}'") if v.status == "READY"}
 
     detectors, classifiers = ready(DETECTOR), ready(CLASSIFIER)
-    detector = max(detectors, default=1)
-    tagged = detectors[detector].tags.get("classifier_version") if detectors else None
-    classifier = int(tagged) if tagged and tagged.isdigit() and int(tagged) in classifiers else max(classifiers, default=1)
-    return f"models:/{DETECTOR}/{detector}", f"models:/{CLASSIFIER}/{classifier}"
+
+    detector = version_by_alias(client, DETECTOR, "champion")
+    if detector is None and detectors:
+        detector = max(detectors)
+        client.set_registered_model_alias(DETECTOR, "champion", str(detector))
+        log(f"{DETECTOR} v{detector} 에 @champion 별칭 부여")
+    if 1 in detectors and version_by_alias(client, DETECTOR, "baseline") is None:
+        client.set_registered_model_alias(DETECTOR, "baseline", "1")
+
+    classifier = version_by_alias(client, CLASSIFIER, "champion")
+    if classifier is None and classifiers:
+        tagged = detectors[detector].tags.get("classifier_version") if detector in detectors else None
+        classifier = int(tagged) if tagged and tagged.isdigit() and int(tagged) in classifiers else max(classifiers)
+        client.set_registered_model_alias(CLASSIFIER, "champion", str(classifier))
+        log(f"{CLASSIFIER} v{classifier} 에 @champion 별칭 부여")
+    if 1 in classifiers and version_by_alias(client, CLASSIFIER, "baseline") is None:
+        client.set_registered_model_alias(CLASSIFIER, "baseline", "1")
+
+    return f"models:/{DETECTOR}/{detector or 1}", f"models:/{CLASSIFIER}/{classifier or 1}"
 
 
 def main() -> None:

@@ -64,16 +64,16 @@ def list_models(request: Request):
     models = [
         {
             "id": key,
-            "label": spec["label"],
-            "model_name": spec["detector_uri"],
-            "classifier_name": spec["classifier_uri"] or None,
+            "label": state["label"],
+            "model_name": state["detector_uri"],
+            "classifier_name": state["classifier_uri"] or None,
             "status": set_status(request.app, key),
         }
-        for key, spec in MODEL_SETS.items()
+        for key, state in request.app.state.sets.items()
     ]
 
     try:
-        models.extend(registry_model_options())
+        models.extend(registry_model_options(request.app.state.sets))
     except Exception:
         logger.exception("MLflow 모델 목록 조회 실패")
 
@@ -151,7 +151,7 @@ async def predict(
 
     registry_pair = request.app.state.registry_models.get(model_choice)
 
-    if model_choice not in MODEL_SETS and registry_pair is None:
+    if model_choice not in request.app.state.sets and registry_pair is None:
         if model_choice.startswith("registry-"):
             raise HTTPException(409, "선택한 모델을 먼저 준비해 주세요.")
         raise HTTPException(422, "지원하지 않는 모델 선택값입니다.")
@@ -237,10 +237,9 @@ async def predict(
         selected_model_name = registry_pair["model_name"]
         classifier_name = registry_pair["classifier_name"]
     else:
-        spec = MODEL_SETS[model_choice]
         state = request.app.state.sets[model_choice]
-        selected_model_name = spec["detector_uri"]
-        classifier_name = spec["classifier_uri"]
+        selected_model_name = state["detector_uri"]
+        classifier_name = state["classifier_uri"]
 
     selected_model = state["detector"]
     classifier = state["classifier"]
