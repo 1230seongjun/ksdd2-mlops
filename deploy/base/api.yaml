@@ -16,6 +16,7 @@ metadata:
   name: api
   labels: {app: api}
 spec:
+  revisionHistoryLimit: 3
   selector:
     matchLabels: {app: api}
   template:

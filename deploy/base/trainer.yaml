@@ -16,6 +16,7 @@ metadata:
   name: trainer
   labels: {app: trainer}
 spec:
+  revisionHistoryLimit: 3
   replicas: 1
   selector:
     matchLabels: {app: trainer}

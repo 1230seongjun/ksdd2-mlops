@@ -16,6 +16,7 @@ metadata:
   name: mlflow
   labels: {app: mlflow}
 spec:
+  revisionHistoryLimit: 3
   replicas: 1
   selector:
     matchLabels: {app: mlflow}
