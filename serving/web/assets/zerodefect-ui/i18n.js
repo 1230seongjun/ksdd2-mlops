@@ -166,6 +166,7 @@
     "미분류 검사가 없습니다.": "No unclassified inspections.", "가동": "Running", "정지": "Stopped",
     "신호 없음": "No signal", "재개": "Resume", "불량률": "Defect rate", "마지막 수신": "Last received",
     "최근 사진": "Latest photo", "최근 검사가 없습니다.": "No recent inspection.", "불량만 보기": "Defects only",
+    "검사 대기": "Waiting", "검사 실패 (24시간)": "Failed (24 h)",
     "최근 하루 동안 신호를 보낸 라인이 없습니다.": "No line has sent a signal in the last day.",
     // 초대
     "초대할 작업자 이메일": "Worker email to invite", "초대 링크 발급": "Create invitation link",
