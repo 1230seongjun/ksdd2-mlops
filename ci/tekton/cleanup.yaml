@@ -1,0 +1,59 @@
+# 완료된 Tekton PipelineRun(최근 5개 유지)과 안 쓰는 임시 pvc-* 를 6시간마다 자동 정리
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: tekton-cleanup}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: tekton-cleanup}
+rules:
+  - apiGroups: [tekton.dev]
+    resources: [pipelineruns]
+    verbs: [get, list, delete]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: tekton-cleanup}
+subjects:
+  - {kind: ServiceAccount, name: tekton-cleanup}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tekton-cleanup
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: tekton-cleanup}
+spec:
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          serviceAccountName: tekton-cleanup
+          restartPolicy: Never
+          containers:
+            - name: cleanup
+              image: docker.io/library/python:3.11-bookworm
+              imagePullPolicy: IfNotPresent
+              command: [python, -u, /etc/cleanup/cleanup.py]
+              env:
+                - {name: KEEP_RUNS, value: "5"}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {cpu: 200m, memory: 128Mi}
+              volumeMounts:
+                - {name: script, mountPath: /etc/cleanup, readOnly: true}
+          volumes:
+            - name: script
+              configMap: {name: tekton-cleanup}
