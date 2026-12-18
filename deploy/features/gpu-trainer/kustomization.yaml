@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: trainer
+      spec:
+        strategy:
+          type: Recreate
+        template:
+          spec:
+            nodeSelector:
+              zerodefect/gpu: "true"
+            tolerations:
+              - key: nvidia.com/gpu
+                operator: Exists
+                effect: NoSchedule
+            containers:
+              - name: trainer
+                image: registry.zerodefect.internal:5000/ksdd2/trainer
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 2Gi
+                    nvidia.com/gpu: "1"
+                  limits:
+                    cpu: "3"
+                    memory: 8Gi
+                    nvidia.com/gpu: "1"
