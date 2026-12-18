@@ -5,7 +5,7 @@
 - 현재 CPU/메모리: Metrics API (metrics.k8s.io, metrics-server)
 - 트래픽: Prometheus 의 node-exporter(node_network_*) · kubelet/cAdvisor(container_network_*). 없으면 수집 불가.
   DEV(Podman)는 Pod 네트워크 네임스페이스의 /proc/net/dev 를 직접 두 번 읽어 속도를 낸다 (API 컨테이너가 같은 Pod).
-- 통신 경로: EndpointSlice(설정상 연결)와 Hubble Flow(실제 관측, Prometheus hubble_* 지표)를 구분한다.
+- 통신 경로: EndpointSlice(설정상 연결)와 Hubble Flow(실제 관측, Prometheus hubble_* 지표)를 구분한다. 관계 그림은 화면이 같은 인벤토리로 그린다.
 파서는 K8s 응답 dict 만 받는 순수 함수라 fixture 로 검증한다 (tests/api/tx24-k8s-inventory.py).
 """
 import os
@@ -35,6 +35,10 @@ def _age_seconds(iso):
         return None
 
 
+def _number(quantity):
+    return _quantity(quantity) if quantity else None
+
+
 def parse_nodes(body):
     out = []
     for n in body.get("items", []):
@@ -53,6 +57,9 @@ def parse_nodes(body):
             "os_image": status.get("nodeInfo", {}).get("osImage"),
             "capacity": {k: status.get("capacity", {}).get(k) for k in ("cpu", "memory", "pods")},
             "allocatable": {k: status.get("allocatable", {}).get(k) for k in ("cpu", "memory", "pods")},
+            # 사용률(Metrics API 사용량 / 할당 가능) 계산용 숫자. 없으면 None
+            "allocatable_cpu_cores": _number(status.get("allocatable", {}).get("cpu")),
+            "allocatable_memory_bytes": _number(status.get("allocatable", {}).get("memory")),
             "age_seconds": _age_seconds(n["metadata"].get("creationTimestamp")),
         })
     return out
@@ -86,6 +93,7 @@ def parse_pods(body):
             "unschedulable_reason": scheduled.get("message") if scheduled.get("status") == "False" else None,
             "owner": {"kind": owner.get("kind"), "name": owner.get("name")} if owner else None,
             "containers": containers, "requests": pod_requests(spec),
+            "pvcs": [v["persistentVolumeClaim"]["claimName"] for v in spec.get("volumes") or [] if v.get("persistentVolumeClaim")],
             "age_seconds": _age_seconds(status.get("startTime") or meta.get("creationTimestamp")),
         })
     return out
@@ -360,43 +368,3 @@ def collect_hubble():
                        "verdict": pick(r, "verdict"), "rate": float(r["value"][1])} for r in flows],
             "drops": [{"source": pick(r, "source_workload"), "destination": pick(r, "destination_workload"),
                        "reason": pick(r, "reason"), "rate": float(r["value"][1])} for r in drops]}
-
-
-def build_topology(inventory, hubble):
-    """그래프: Node → Pod(배치), Service → Pod(EndpointSlice, 설정상 연결), Workload → Pod(소유), Hubble flow(실제 관측)."""
-    if inventory.get("status") != "ok":
-        return {"status": inventory.get("status"), "reason": inventory.get("reason")}
-    nodes, edges = [], []
-    for n in inventory["nodes"]:
-        nodes.append({"id": f"node/{n['name']}", "kind": "Node", "label": n["name"],
-                      "problem": None if n["ready"] and not n["pressure"] else ("NotReady" if not n["ready"] else ",".join(n["pressure"]))})
-    owners = {rs["name"]: rs["owner"] for rs in inventory["replicasets"]}
-    for p in inventory["pods"]:
-        pid = f"pod/{p['name']}"
-        nodes.append({"id": pid, "kind": "Pod", "label": p["name"], "app": p["app"], "node": p["node"],
-                      "problem": None if p["health"] in ("running", "succeeded") else (p["reason"] or p["health"])})
-        if p["node"]:
-            edges.append({"from": f"node/{p['node']}", "to": pid, "type": "placement"})
-        owner = p["owner"] or {}
-        workload = owners.get(owner.get("name"), owner.get("name")) if owner.get("kind") == "ReplicaSet" else owner.get("name")
-        if workload:
-            edges.append({"from": f"workload/{workload}", "to": pid, "type": "owner"})
-    for w in inventory["workloads"]:
-        nodes.append({"id": f"workload/{w['name']}", "kind": w["kind"], "label": w["name"],
-                      "problem": None if w["ready"] >= w["desired"] else f"ready {w['ready']}/{w['desired']}"})
-    for s in inventory["services"]:
-        sid = f"service/{s['name']}"
-        nodes.append({"id": sid, "kind": "Service", "label": s["name"],
-                      "problem": "endpoint 없음" if s["selector"] and not s["ready_endpoints"] else None})
-        for ep in s["endpoints"]:
-            if ep["pod"]:
-                edges.append({"from": sid, "to": f"pod/{ep['pod']}", "type": "endpointslice", "ready": ep["ready"]})
-    if hubble.get("status") == "ok":
-        for f in hubble["flows"]:
-            edges.append({"from": f"workload/{f['source']}", "to": f"workload/{f['destination']}", "type": "hubble_flow",
-                          "verdict": f["verdict"], "rate": f["rate"]})
-        for d in hubble["drops"]:
-            edges.append({"from": f"workload/{d['source']}", "to": f"workload/{d['destination']}", "type": "hubble_drop",
-                          "reason": d["reason"], "rate": d["rate"]})
-    return {"status": "ok", "nodes": nodes, "edges": edges,
-            "problems": [n for n in nodes if n["problem"]]}

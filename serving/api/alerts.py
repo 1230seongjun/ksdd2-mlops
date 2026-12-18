@@ -38,7 +38,7 @@ def _now() -> datetime:
 
 
 def defect_rate_alert() -> dict | None:
-    # 라인 모니터(db.LINE_EVENTS)와 같은 기준: 확정된 검사 + 재검토 대기 중인 검사(취소된 것은 payload 가 비어 빠짐).
+    # 라인 모니터(line_access.LINE_EVENTS)와 같은 기준: 확정된 검사 + 재검토 대기 중인 검사(취소된 것은 payload 가 비어 빠짐).
     # 재검토가 확정되면 대기열에서 지워지고 inference_requests 로 옮겨지므로 두 번 세지 않는다.
     since = _now() - timedelta(minutes=DEFECT_WINDOW_MINUTES)
     with db.connect_db() as conn:

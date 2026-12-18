@@ -1,0 +1,26 @@
+# 모니터링 화면(파이프라인 · 인프라 · 장애) 연동: 쓰는 환경(지금은 stage)의 components 에 넣으면 켜진다.
+# - API 가 같은 네임스페이스 오브젝트와 Metrics API 를 읽는 권한 (읽기 전용, secrets 없음)
+#   Node 조회는 클러스터 범위라 overlay 의 cluster-read.yaml 에 둔다 (환경마다 이름이 달라야 해서)
+# - Prometheus 수집 대상 (API · Model Server · Publisher · Consumer · RabbitMQ · Loki · Alloy)과 경보 규칙
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - rbac.yaml
+  - metrics-services.yaml
+configMapGenerator:
+  # base 의 prometheus-config 를 이 내용으로 바꾼다 (경보 규칙은 DEV 와 같은 파일)
+  - name: prometheus-config
+    behavior: replace
+    files:
+      - prometheus.yml
+      - ../../../infra/service/monitoring/alert-rules.yml
+patches:
+  - target: {kind: Deployment, name: ^api$}
+    patch: |-
+      - {op: test, path: /spec/template/spec/containers/0/name, value: api}
+      - {op: add, path: /spec/template/spec/serviceAccountName, value: api-monitor}
+      - {op: add, path: /spec/template/spec/containers/0/env/-, value: {name: PROMETHEUS_URL, value: "http://prometheus:9090"}}
+  # Prometheus 는 설정 파일이 바뀌어도 다시 읽지 않는다: 이 값을 바꾸면 Pod 가 새로 떠서 수집 대상 · 경보 규칙을 읽는다
+  - target: {kind: Deployment, name: ^prometheus$}
+    patch: |-
+      - {op: add, path: /spec/template/metadata/annotations, value: {zerodefect/prometheus-config: observability-1}}

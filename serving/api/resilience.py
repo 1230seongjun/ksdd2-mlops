@@ -14,10 +14,10 @@ import observability
 from observability import PIPELINE_STAGES, QUERIES, _quantity, _safe, _scalar
 
 HOST_KEY = "kubernetes.io/hostname"
-# 복구 주체: K8s 자가 복구(ReplicaSet · kubelet) / 앱 자체 복구(이미 있는 코드) / 정책 자동 복구(TX29, 아직 없음)
+# 복구 주체: K8s 자가 복구(ReplicaSet · kubelet) / 앱 자체 복구(이미 있는 코드) / 정책 자동 복구(없음, 화면 데모만)
 APP_RECOVERY = ["임대 만료 작업 재예약 (job_queue.recover_expired)", "큐에서 사라진 작업 재발행 (job_queue.requeue_lost)",
                 "Consumer 재시도 · RETRY_WAIT (inspection_consumer)"]
-POLICY_RECOVERY = "없음 (TX29 예정)"
+POLICY_RECOVERY = "없음 (장애·복구 화면의 정책 복구 흐름은 데모, 팀원 연동 예정)"
 
 
 # ---------------------------------------------------------------- 워크로드 사실 (실시간 · 선언 공통)
@@ -96,7 +96,9 @@ def from_manifests(docs):
                 "strategy": "CNPG", "requests": pod_requests({"containers": [{"name": "postgres", "resources": spec.get("resources")}]}),
                 "limits": {"cpu": 0.0, "memory": 0.0}, "missing_requests": [] if spec.get("resources") else ["postgres"],
                 "anti_affinity": (aff.get("podAntiAffinityType") or "preferred") if aff.get("enablePodAntiAffinity", True) else None,
-                "spread": [], "node_selector": aff.get("nodeSelector") or {}, "pvcs": [], "depends": []})
+                "spread": [], "node_selector": aff.get("nodeSelector") or {}, "pvcs": [], "depends": [],
+                "sync_replicas": spec.get("minSyncReplicas") or (spec.get("postgresql") or {}).get("synchronous", {}).get("number", 0),
+                "storage_class": (spec.get("storage") or {}).get("storageClass")})
         elif kind == "PodDisruptionBudget":
             out["pdbs"] += parse_pdbs({"items": [d]})
         elif kind == "HorizontalPodAutoscaler":
@@ -188,6 +190,43 @@ def spof_analysis(inv):
     rows.sort(key=lambda r: (order[r["level"]], r["name"]))
     return {"status": "ok", "source": inv.get("source", "kubernetes-api"), "workloads": rows,
             "summary": {k: sum(r["level"] == k for r in rows) for k in order}}
+
+
+def quorum_analysis(inv, control_planes=None):
+    """TX30 합의(quorum) · split brain · fencing 관점. 새 수집 없이 인벤토리(노드 역할 · 워크로드)만 본다.
+    control_planes: K8s 미연결(선언 분석)일 때 문서 기준 대수 (README: control 1대)."""
+    nodes = inv.get("nodes") or []
+    cp = [n for n in nodes if {"control-plane", "master"} & set(n.get("roles") or [])]
+    n_cp = len(cp) if nodes else control_planes
+    basis = "실측" if nodes else "문서" if control_planes else None
+    rows = []
+    if n_cp:
+        tol = (n_cp - 1) // 2
+        rows.append({"component": "Control Plane · etcd (kubeadm stacked 가정)", "members": n_cp, "quorum": n_cp // 2 + 1, "tolerates": tol,
+                     "level": "spof" if tol == 0 else "ok", "basis": basis,
+                     "impact": "과반을 잃으면 API 쓰기 · 스케줄링 · 자가 복구 · CNPG failover 가 모두 멈춘다 (실행 중 Pod 는 유지)",
+                     "split_brain": "etcd Raft 가 과반 없는 쪽의 쓰기를 거부", "improve": "control 3대 + API LB (짝수 대수는 내결함성 이득 없음)"})
+    else:
+        rows.append({"component": "Control Plane · etcd", "members": None, "level": "unknown", "basis": None,
+                     "impact": "노드 역할을 읽지 못함 (K8s 미연결)"})
+    for w in inv.get("workloads") or []:
+        if w.get("kind") == "Cluster":
+            n = w.get("desired") or 0
+            sync = w.get("sync_replicas") or 0
+            rows.append({"component": f"PostgreSQL CNPG {w['name']}", "members": n, "quorum": None, "tolerates": max(n - 1, 0),
+                         "level": "warn" if n < 3 or not sync else "ok", "basis": "설정",
+                         "impact": f"primary 장애 시 operator 가 replica 를 승격 (K8s API 필요). 복제 {'동기' if sync else '비동기'}: "
+                                   + ("승격 시 미전송 WAL 손실 가능 (RPO > 0)" if not sync else "확정 트랜잭션 유실 없음"),
+                         "split_brain": "operator 단일 결정 + 이전 primary 자동 강등. 수동 격리는 cnpg.io/fencedInstances annotation",
+                         "improve": "instances 3 + minSyncReplicas 1 (local-path 라 노드 디스크 장애 시 replica 재구축 필요)"})
+        elif w.get("name") == "rabbitmq":
+            rows.append({"component": "RabbitMQ", "members": w.get("desired"), "quorum": None, "tolerates": 0, "level": "spof", "basis": "설정",
+                         "impact": "단일 노드 · classic queue. 중단 동안 발행 · 처리 지연, 메시지 유실 시 requeue_lost 가 DB 기준 재발행",
+                         "split_brain": "해당 없음 (단일 노드)", "improve": "3노드 + quorum queue 는 자원 대비 이득이 작음 (DB 가 원본): 현행 유지 권장"})
+    rows.append({"component": "SeaweedFS (RWX 스토리지)", "members": None, "quorum": None, "level": "unknown", "basis": None,
+                 "impact": "deploy/ 밖에서 설치 → master(Raft) · volume 복제 설정 미확인. 장애 시 /mlartifacts · 검사 이미지 · 모델 자산 접근 중단",
+                 "split_brain": "master 를 홀수(3)로 둬야 Raft 과반 유지", "improve": "master 3 · volume replication 001 이상 확인 [확인 필요]"})
+    return rows
 
 
 def n_minus_1(inv, nodes=None, reserve_ratio=0.0):
@@ -361,7 +400,7 @@ def report(inv, window=3600, impacts=5):
         item["impact"] = impact(item["failed_at"], item["recovered_at"])
     for item in rec["ongoing"][:impacts]:
         item["impact"] = impact(item["failed_at"])
-    return {"spof": spof_analysis(inv),
+    return {"spof": spof_analysis(inv), "quorum": quorum_analysis(inv),
             "n_minus_1": n_minus_1(inv) if inv.get("status") == "ok" else {"status": inv.get("status"), "reason": inv.get("reason")},
             "changes": events[-100:], "recovered": rec["recovered"], "ongoing": rec["ongoing"], "window_seconds": window,
             "tracking": "API 프로세스가 조회할 때마다 이전 스냅샷과 비교 (메모리, 재시작 시 초기화)",

@@ -24,6 +24,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       initContainers:
         # 이미 떠 있는 DB 에는 새 SQL 이 저절로 들어가지 않아서 여기서 넣는다 (있으면 그대로 두므로 여러 번 돌아도 된다)
+        # 기존 DB 전환 전용 (020~026). 신규 클러스터는 postgres.yaml 의 schema.sql 로 이미 같은 결과라 바뀌는 것이 없다
         - name: schema
           image: registry.zerodefect.internal:5000/ksdd2/app
           imagePullPolicy: IfNotPresent
@@ -88,3 +89,8 @@ spec:
             items:
               - {key: 020_inspection_jobs.sql, path: 020_inspection_jobs.sql}
               - {key: 021_inspection_outbox.sql, path: 021_inspection_outbox.sql}
+              - {key: 022_account_management.sql, path: 022_account_management.sql}
+              - {key: 023_line_access.sql, path: 023_line_access.sql}
+              - {key: 024_review_changes.sql, path: 024_review_changes.sql}
+              - {key: 025_account_activity.sql, path: 025_account_activity.sql}
+              - {key: 026_incidents.sql, path: 026_incidents.sql}

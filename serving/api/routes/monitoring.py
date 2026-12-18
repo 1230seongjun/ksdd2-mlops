@@ -29,7 +29,7 @@ def authorize_grafana(user: tuple[int, str] = Depends(get_current_user)) -> Resp
 
 
 _caches: dict[str, tuple[float, dict]] = {}
-_cache_lock = threading.RLock()   # topology · resources 가 안에서 k8s 캐시를 다시 부른다
+_cache_lock = threading.RLock()   # resources · resilience 가 안에서 k8s 캐시를 다시 부른다
 
 
 def _cached(key: str, ttl: float, build):
@@ -56,7 +56,9 @@ def _resources():
         traffic["nodes"] = {nodes_by_ip.get(instance.rsplit(":", 1)[0], instance): v for instance, v in traffic["nodes"].items()}
     prom = observability.overview()["prometheus"]   # 수집 대상 · 프로세스 자원은 overview 캐시를 그대로 쓴다 (중복 조회 없음)
     vectors = prom.get("vectors") or {}
+    # 인프라 화면 3가지 보기(배치 · 네트워크 · 목록)가 같은 응답을 나눠 쓴다: Hubble Flow 도 여기서 함께 (별도 조회 · 폴링 없음)
     return {"usage": k8s_inventory.collect_usage(), "traffic": traffic, "storage": k8s_inventory.collect_storage(),
+            "hubble": k8s_inventory.collect_hubble(),
             "pod_network": None if inventory_ok else k8s_inventory.collect_pod_netdev(),
             "prometheus": {"source": prom["source"], "targets": prom.get("targets"),
                            "process": {k: vectors.get(k) for k in ("process_cpu_cores", "process_memory_bytes", "rabbitmq_memory_bytes")}}}
@@ -108,14 +110,6 @@ async def monitoring_incident_ack(incident_id: int, user: tuple[int, str] = Depe
     if not await run_in_threadpool(incidents.acknowledge, incident_id, user[0]):
         raise HTTPException(409, "열린 장애만 확인 처리할 수 있습니다.")
     return {"ok": True}
-
-
-@router.get("/monitoring/topology")
-async def monitoring_topology(user: tuple[int, str] = Depends(require_admin)):
-    def build():
-        hubble = k8s_inventory.collect_hubble()
-        return {"graph": k8s_inventory.build_topology(inventory(), hubble), "hubble": hubble}
-    return await run_in_threadpool(_cached, "topology", 10, build)
 
 
 @router.get("/monitoring/logs")
