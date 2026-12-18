@@ -21,9 +21,9 @@
       monitorViews.push({ button: null, panel: document.getElementById("worker-monitor"), frames: [] });
       let selectedMonitorView = "worker";
       // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
-      const LAZY = { monitor: "monitor-console.js", training: "training-insight.js" };
+      const LAZY = { monitor: ["monitor-console.js", "infra-console.js"], training: ["training-insight.js"] };
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
-        .then(() => ZeroDefectQuery.script(`./assets/zerodefect-ui/${LAZY[name]}`));
+        .then(() => Promise.all(LAZY[name].map(file => ZeroDefectQuery.script(`./assets/zerodefect-ui/${file}`))));
 
       function canOpenTab(name) {
         if (name === "inspect" || name === "history") return true;
@@ -480,10 +480,12 @@
       // ---------------------------------------------------------------- 알림 · Incident 공통 내비게이션
       // target = {tab, view?, type, id?, filename?}. 내부 탭 · 보기 · 대상 유형만 허용하고 URL 이동은 하지 않는다.
       // 대상 데이터는 이동한 화면이 기존 API 로 다시 읽으므로 서버 인가가 그대로 적용된다.
-      const NAV_TYPES = new Set(["training-job", "inspection", "lines", "stage", "node", "pod", "storage", "topology", "incident"]);
+      const NAV_TYPES = new Set(["training-job", "inspection", "lines", "stage", "node", "pod", "storage", "topology", "incident", "log"]);
       let pendingSelection = null;
       function navigate(target) {
         if (!target || typeof target !== "object" || !NAV_TYPES.has(target.type)) return false;
+        // 예전 장애 기록의 '토폴로지' 보기는 인프라 화면으로 합쳐졌다 (DB 에 저장된 target 호환)
+        if (target.view === "topology") target = { ...target, view: "infra" };
         const tab = tabs.find(button => button.dataset.tab === target.tab);
         if (!tab || tab.hidden || !canOpenTab(target.tab)) return false;
         // 모니터링 대상은 보기가 필수이고, 그 보기를 이 역할이 열 수 있어야 한다 (작업자 → 관리자 보기 거부)
