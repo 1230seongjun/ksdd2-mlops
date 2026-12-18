@@ -1,4 +1,4 @@
-# 파드 방화벽: 기본은 들어오는 통신을 모두 막고, 실제로 쓰는 길만 연다 (나가는 통신은 아직 막지 않음)
+# 파드 방화벽 (들어오는 쪽): 기본은 들어오는 통신을 모두 막고, 실제로 쓰는 길만 연다 (나가는 쪽은 egress-policy.yaml)
 # 근거: Hubble 로 stage 통신을 10분 동안 기록한 결과. kubelet 헬스체크는 Cilium 이 따로 허용한다
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
