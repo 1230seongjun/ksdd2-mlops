@@ -1,0 +1,21 @@
+# Prometheus 가 Pod 마다 수집하도록 headless Service (DNS 조회 = Pod IP 목록). 클라이언트 접속용이 아니다.
+# api-pods(base)는 features/model-server 를 켜면 모델 서버를 가리키므로 API 지표용을 따로 둔다
+apiVersion: v1
+kind: Service
+metadata: {name: api-metrics}
+spec: {clusterIP: None, selector: {app: api}, ports: [{name: http, port: 8000}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: consumer-metrics}
+spec: {clusterIP: None, selector: {app: inspection-consumer}, ports: [{name: metrics, port: 9101}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: publisher-metrics}
+spec: {clusterIP: None, selector: {app: inspection-publisher}, ports: [{name: metrics, port: 9102}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rabbitmq-metrics}
+spec: {clusterIP: None, selector: {app: rabbitmq}, ports: [{name: metrics, port: 15692}]}

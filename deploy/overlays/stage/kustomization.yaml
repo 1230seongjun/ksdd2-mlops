@@ -7,16 +7,22 @@ resources:
   - ../../base
   - ingress.yaml
   - ksdd2-secret.sealed.yaml
+  - cluster-read.yaml
 components:
   - ../../features/security
   - ../../features/async
   - ../../features/model-server
+  - ../../features/observability
+  - ../../features/logging
   - ../../features/llm
+  - ../../features/gpu-trainer
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "4ea76d4d26cc"
+    newTag: "e9f0092438b5"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "4ea76d4d26cc"
+    newTag: "e9f0092438b5"
+  - name: registry.zerodefect.internal:5000/ksdd2/trainer
+    newTag: "e9f0092438b5"
 
 patches:
   - patch: |-

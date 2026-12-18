@@ -1,0 +1,21 @@
+# API 모니터링 조회 계정: serving/api/k8s_inventory.py 가 읽는 경로만 get · list (쓰기 · secrets · exec 없음)
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: api-monitor}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: api-monitor}
+rules:
+  - {apiGroups: [""], resources: [pods, services, persistentvolumeclaims, events], verbs: [get, list]}
+  - {apiGroups: [apps], resources: [deployments, statefulsets, replicasets], verbs: [get, list]}
+  - {apiGroups: [discovery.k8s.io], resources: [endpointslices], verbs: [get, list]}
+  - {apiGroups: [autoscaling], resources: [horizontalpodautoscalers], verbs: [get, list]}
+  - {apiGroups: [policy], resources: [poddisruptionbudgets], verbs: [get, list]}
+  - {apiGroups: [metrics.k8s.io], resources: [pods], verbs: [get, list]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: api-monitor}
+subjects: [{kind: ServiceAccount, name: api-monitor}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: api-monitor}

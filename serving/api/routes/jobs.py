@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 from starlette.concurrency import run_in_threadpool
 
 import db
+import line_access
+import pipeline_metrics
 from deps import get_current_user
 from run_inference import ImageInputError, validate_content_type, validate_image
 from job_images import ImageIntegrityError, save_image
@@ -111,14 +113,26 @@ async def submit_job(
     user: tuple[int, str] = Depends(get_current_user),
 ):
     try:
-        validate_content_type(file.content_type)
-        data = await file.read(MAX_FILE_SIZE + 1)
-        await run_in_threadpool(validate_image, data, MAX_FILE_SIZE)
-    except ImageInputError as exc:
-        raise HTTPException(exc.status_code, str(exc)) from None
-    result = await run_in_threadpool(register_job, root, job_id, user[0], file.filename or "", data)
-    if result["status"] in ("COMPLETED", "FAILED"):
+        try:
+            validate_content_type(file.content_type)
+            data = await file.read(MAX_FILE_SIZE + 1)
+            await run_in_threadpool(validate_image, data, MAX_FILE_SIZE)
+        except ImageInputError as exc:
+            raise HTTPException(exc.status_code, str(exc)) from None
+        filename = file.filename or ""
+        line = line_access.line_of(filename)
+        if line is not None and user[1] != "admin":
+            with db.connect_db() as conn:
+                if line not in line_access.allowed_lines(conn, *user):
+                    raise HTTPException(403, "배정되지 않은 라인으로 접수할 수 없습니다.")
+        result = await run_in_threadpool(register_job, root, job_id, user[0], filename, data)
+    except HTTPException:
+        pipeline_metrics.jobs_submitted.labels("rejected").inc()   # TX15 접수 지표
+        raise
+    finished = result["status"] in ("COMPLETED", "FAILED")
+    if finished:
         response.status_code = 200
+    pipeline_metrics.jobs_submitted.labels("duplicate" if finished else "accepted").inc()
     return result
 
 

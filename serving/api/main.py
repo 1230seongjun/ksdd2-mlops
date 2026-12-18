@@ -12,6 +12,7 @@ import logging
 from fastapi import FastAPI
 
 import alerts
+import incidents
 import metrics
 from deps import get_current_user
 from model_state import lifespan
@@ -33,3 +34,5 @@ for module in ROUTERS:
     app.include_router(module.router)
 
 alerts.register(app, get_current_user, call_training_gpu)
+# TX27: 경보 · 이벤트 → 장애 기록 동기화 (INCIDENT_SYNC_SECONDS, 0 이면 끔). 모니터링 API 의 인벤토리 캐시를 같이 쓴다.
+incidents.start_background(monitoring.inventory)
