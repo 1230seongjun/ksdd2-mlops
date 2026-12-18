@@ -6,13 +6,17 @@
 import threading
 import time
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 import incidents
 import k8s_inventory
 import log_query
 import observability
+import recovery
 import resilience
 from deps import get_current_user, require_admin
 
@@ -100,7 +104,64 @@ async def monitoring_incident(incident_id: int, user: tuple[int, str] = Depends(
     found = await run_in_threadpool(incidents.get_incident, incident_id)
     if found is None:
         raise HTTPException(404, "장애 기록을 찾을 수 없습니다.")
-    return {**found, "related": await run_in_threadpool(incidents.related, found, log_query)}
+    return {**found, "related": await run_in_threadpool(incidents.related, found, log_query),
+            "recovery": await run_in_threadpool(recovery.plan, found)}
+
+
+def _needs_027(exc):
+    # 027 미적용 DB: incident_events.kind 에 recovery · note 가 없어 CHECK 위반
+    if type(exc).__name__ == "CheckViolation":
+        raise HTTPException(409, "DB 마이그레이션 027_incident_recovery.sql 적용이 필요합니다.") from None
+    raise exc
+
+
+class RecoveryRequest(BaseModel):
+    runbook: str = Field(pattern=r"^[a-z-]{3,40}$")
+    confirm: bool                                   # 화면의 승인 단계를 거쳤다는 표시 (false 면 실행하지 않음)
+    recommended_by: Literal["rule", "llm", "operator"] = "rule"
+
+
+@router.post("/monitoring/incidents/{incident_id}/recovery")
+async def monitoring_incident_recovery(incident_id: int, body: RecoveryRequest, user: tuple[int, str] = Depends(require_admin)):
+    """TX29 Runbook 실행 (관리자 승인). 사전 조건이 하나라도 실패하면 아무것도 실행하지 않고 409 + 조건 목록."""
+    if not body.confirm:
+        raise HTTPException(422, "승인(confirm)이 필요합니다.")
+    found = await run_in_threadpool(incidents.get_incident, incident_id)
+    if found is None:
+        raise HTTPException(404, "장애 기록을 찾을 수 없습니다.")
+    try:
+        result = await run_in_threadpool(recovery.execute, found, body.runbook, user[0], body.recommended_by)
+    except Exception as exc:
+        _needs_027(exc)
+    if not result["ok"] and "result" not in result:
+        raise HTTPException(409, {"message": "사전 조건을 통과하지 못해 실행하지 않았습니다.", "checks": result["checks"]})
+    return result
+
+
+class DmaicNote(BaseModel):
+    define: str = Field(min_length=1, max_length=500)
+    measure: str = Field(default="", max_length=500)
+    analyze: str = Field(default="", max_length=500)
+    improve: str = Field(default="", max_length=500)
+    control: str = Field(default="", max_length=500)
+
+
+@router.post("/monitoring/incidents/{incident_id}/notes")
+async def monitoring_incident_note(incident_id: int, body: DmaicNote, user: tuple[int, str] = Depends(require_admin)):
+    """TX31 DMAIC 개선 기록 (장애 타임라인에 남음)."""
+    try:
+        saved = await run_in_threadpool(incidents.add_note, incident_id, user[0], body.model_dump())
+    except Exception as exc:
+        _needs_027(exc)
+    if not saved:
+        raise HTTPException(404, "장애 기록을 찾을 수 없습니다.")
+    return {"ok": True}
+
+
+@router.get("/monitoring/quality")
+async def monitoring_quality(user: tuple[int, str] = Depends(require_admin), days: int = Query(7, ge=1, le=30)):
+    """TX31 SLI · SLO · Error Budget · MTTD · RTO(실측) · RPO(미측정 표시) · DMAIC 기록. 60초 캐시."""
+    return await run_in_threadpool(_cached, f"quality-{days}", 60, lambda: incidents.quality(days))
 
 
 @router.post("/monitoring/incidents/{incident_id}/acknowledge")
