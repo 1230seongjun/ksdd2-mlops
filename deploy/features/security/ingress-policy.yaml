@@ -23,7 +23,7 @@ spec:
             matchLabels: {app.kubernetes.io/name: traefik}
       ports: [{protocol: TCP, port: 8080}]
 ---
-# api: 화면(web), 라인 시뮬레이터 · 가상 장비(field-devices), 지표 수집(prometheus)
+# api: 화면(web), 라인 시뮬레이터, 지표 수집(prometheus)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: api}
@@ -35,7 +35,7 @@ spec:
     - from:
         - podSelector:
             matchExpressions:
-              - {key: app, operator: In, values: [web, line, field-devices, prometheus]}
+              - {key: app, operator: In, values: [web, line, prometheus]}
       ports: [{protocol: TCP, port: 8000}]
 ---
 # grafana: web 만. grafana 는 X-WEBAUTH-USER 헤더를 믿고 로그인시키므로 web(api 인증을 거친 요청) 말고는 막아야 한다
