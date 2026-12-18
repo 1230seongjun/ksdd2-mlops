@@ -9,7 +9,7 @@ resources:
   - ksdd2-secret.sealed.yaml
   - cluster-read.yaml
 components:
-  - ../../features/security
+  - ../../features/securty
   - ../../features/async
   - ../../features/model-server
   - ../../features/observability

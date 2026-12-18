@@ -18,7 +18,6 @@
 #panel-training .training-progress { padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--line); }
 #panel-invite #invite-form { display: grid; grid-template-columns: minmax(0, 1fr); }
 #invite-link, #invite-status { grid-column: auto; }
-.line-columns { grid-template-columns: minmax(0, 1fr); }
 .monitor-dashboard { border-radius: var(--radius-md); background: var(--surface-subtle); }
 #monitoring-views { flex-wrap: wrap; }
 @container workspace (min-width: 640px) {
@@ -27,7 +26,6 @@
   #panel-invite #invite-form { grid-template-columns: minmax(120px, .7fr) minmax(0, 1.6fr) auto; }
   #invite-link { grid-column: 2 / 4; }
   #invite-status { grid-column: 1 / -1; }
-  .line-columns { grid-template-columns: minmax(0, 3fr) minmax(220px, 1fr); }
 }
 @container workspace (min-width: 840px) {
   #panel-training .training-settings-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
