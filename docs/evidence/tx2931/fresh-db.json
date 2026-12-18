@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "tables": 15,
+  "users": 0,
+  "production_lines": 0,
+  "grafana_reader_select": true,
+  "incident_event_kinds": [
+    "recovery",
+    "note"
+  ],
+  "container": "zd-schema-final",
+  "state": "stopped; volume preserved"
+}

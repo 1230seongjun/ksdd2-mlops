@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "passed": 24,
+  "total": 24,
+  "database": "zd-schema-a/tx2931_final",
+  "database_operations": "actual PostgreSQL + API functions",
+  "fixtures": [
+    "Prometheus overview/scalar",
+    "quorum inventory"
+  ],
+  "script": "tests/api/tx29-31-isolated.py"
+}

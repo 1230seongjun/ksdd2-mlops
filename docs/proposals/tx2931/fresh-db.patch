@@ -1,0 +1,33 @@
+--- a/deploy/base/kustomization.yaml
++++ b/deploy/base/kustomization.yaml
+@@ -25,13 +25,7 @@
+     files: [retention/retention.py]
+   - name: inference-schema
+     files:
+-      - ../../infra/mlops/db/001_inference_schema.sql
+-      - ../../infra/mlops/db/002_accounts.sql
++      - ../../infra/mlops/db/schema.sql
+       - ../../infra/mlops/db/003_grafana_reader.sql
+-      - ../../infra/mlops/db/004_inference_review.sql
+-      - ../../infra/mlops/db/005_detector_threshold.sql
+-      - ../../infra/mlops/db/006_line_controls.sql
+-      - ../../infra/mlops/db/020_inspection_jobs.sql
+-      - ../../infra/mlops/db/021_inspection_outbox.sql
+       - db/900_owner.sql
+     options: {disableNameSuffixHash: true}
+--- a/deploy/base/postgres.yaml
++++ b/deploy/base/postgres.yaml
+@@ -32,12 +32,6 @@
+         - CREATE DATABASE mlflow OWNER mlflow
+       postInitApplicationSQLRefs:
+         configMapRefs:
+-          - {name: inference-schema, key: 001_inference_schema.sql}
+-          - {name: inference-schema, key: 002_accounts.sql}
+-          - {name: inference-schema, key: 004_inference_review.sql}
+-          - {name: inference-schema, key: 005_detector_threshold.sql}
+-          - {name: inference-schema, key: 006_line_controls.sql}
+-          - {name: inference-schema, key: 020_inspection_jobs.sql}
+-          - {name: inference-schema, key: 021_inspection_outbox.sql}
++          - {name: inference-schema, key: schema.sql}
+           - {name: inference-schema, key: 003_grafana_reader.sql}
+           - {name: inference-schema, key: 900_owner.sql}

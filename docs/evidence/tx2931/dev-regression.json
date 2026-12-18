@@ -1,0 +1,54 @@
+[
+  {
+    "name": "admin GET lines",
+    "status": "PASS"
+  },
+  {
+    "name": "admin GET inference/history",
+    "status": "PASS"
+  },
+  {
+    "name": "admin GET training/overview",
+    "status": "PASS"
+  },
+  {
+    "name": "admin GET monitoring/overview",
+    "status": "PASS"
+  },
+  {
+    "name": "admin GET monitoring/resilience",
+    "status": "PASS"
+  },
+  {
+    "name": "admin GET monitoring/quality",
+    "status": "PASS"
+  },
+  {
+    "name": "admin GET monitoring/incidents",
+    "status": "PASS"
+  },
+  {
+    "name": "worker denied monitoring/quality",
+    "status": "PASS"
+  },
+  {
+    "name": "worker denied monitoring/resilience",
+    "status": "PASS"
+  },
+  {
+    "name": "worker denied monitoring/incidents",
+    "status": "PASS"
+  },
+  {
+    "name": "incident detail exposes recovery plan",
+    "status": "PASS"
+  },
+  {
+    "name": "unconfirmed recovery rejected",
+    "status": "PASS"
+  },
+  {
+    "name": "worker recovery denied",
+    "status": "PASS"
+  }
+]

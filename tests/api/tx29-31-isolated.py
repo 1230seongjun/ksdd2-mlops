@@ -5,7 +5,7 @@ schema.sql 로 만든 빈 DB 에 기존 API 모듈(db · line_access · incident
 Prometheus 는 없는 환경이라 observability.overview 만 fixture 로 바꾼다 (표시: [fixture]).
 실행: 격리 postgres 와 같은 네트워크의 앱 이미지 컨테이너에서
   podman run --rm --network container:<격리DB> -e INFERENCE_DB_HOST=127.0.0.1 ... -v serving/api:/src -v tests:/tests \
-    -w /src <app 이미지> python /tests/api/tx29-31-isolated.py
+    -e PYTHONPATH=/src -w /src <app 이미지> python /tests/api/tx29-31-isolated.py
 """
 import json
 import sys
