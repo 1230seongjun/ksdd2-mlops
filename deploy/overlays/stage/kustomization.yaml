@@ -13,9 +13,9 @@ components:
   - ../../features/model-server
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "2ee0f1143a55"
+    newTag: "afdd8606bc30"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "2ee0f1143a55"
+    newTag: "afdd8606bc30"
 
 patches:
   - patch: |-
