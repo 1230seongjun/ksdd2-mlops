@@ -10,7 +10,7 @@ FastAPI가 로그인·모델 선택·이미지 추론·검사 이력·재검토�
 | [routes/inspection.py](routes/inspection.py) | 이미지 검사 탭: 모델 버전 · 선택지 · 준비, /predict (화면 inspection.js) |
 | [routes/history.py](routes/history.py) | 검사 이력 탭: 이력 · 작업자 목록 · 재검토 확정 · 검사 이미지 |
 | [routes/monitoring.py](routes/monitoring.py) | 모니터링 탭: Grafana 접근 확인 |
-| [routes/lines.py](routes/lines.py) | 실시간 검사 라인 카드 · 라인 관리 · 작업자 라인 현황 (화면 integrated-inspection.js · line-admin.js · monitor-console.js) |
+| [routes/lines.py](routes/lines.py) | 라인 모니터 탭 (화면 line-monitor.js) |
 | [routes/training.py](routes/training.py) | 재학습 탭: trainer(GPU_TRAINING_URL)로 요청 중계 |
 | [routes/invite.py](routes/invite.py) | 작업자 초대 탭: 초대 발급 · 가입 |
 | [routes/auth.py](routes/auth.py) | 공통: 로그인 · 로그아웃 · 내 정보 |
