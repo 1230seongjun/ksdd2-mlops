@@ -1,5 +1,5 @@
 # RabbitMQ: 검사 작업 큐. 작업의 원본은 DB 에 있어서 큐를 잃어도 Publisher 가 다시 보낸다.
-# 그래서 볼륨 없이 1개만 띄운다 (노드가 죽으면 다른 노드에 새로 뜸).
+# 3대 클러스터 + 쿼럼 큐: 한 대(노드 하나)가 죽어도 남은 2대가 바로 이어받는다. 3대는 반드시 서로 다른 노드에 뜬다.
 apiVersion: v1
 kind: Service
 metadata: {name: rabbitmq}
@@ -7,15 +7,40 @@ spec:
   selector: {app: rabbitmq}
   ports: [{port: 5672, targetPort: 5672}]
 ---
+# 3대가 서로를 이름(rabbitmq-0.rabbitmq-nodes ...)으로 찾는 데 쓴다. 준비 전에도 이름이 보여야 처음에 묶인다
+apiVersion: v1
+kind: Service
+metadata: {name: rabbitmq-nodes}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app: rabbitmq}
+  ports:
+    - {name: epmd, port: 4369}
+    - {name: cluster, port: 25672}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rabbitmq-cluster}
+data:
+  # $(POD_NAMESPACE) 는 RabbitMQ 가 시작할 때 환경변수로 채운다 (stage · prod 같은 파일)
+  20-cluster.conf: |
+    cluster_formation.peer_discovery_backend = classic_config
+    cluster_formation.classic_config.nodes.1 = rabbit@rabbitmq-0.rabbitmq-nodes.$(POD_NAMESPACE).svc.cluster.local
+    cluster_formation.classic_config.nodes.2 = rabbit@rabbitmq-1.rabbitmq-nodes.$(POD_NAMESPACE).svc.cluster.local
+    cluster_formation.classic_config.nodes.3 = rabbit@rabbitmq-2.rabbitmq-nodes.$(POD_NAMESPACE).svc.cluster.local
+    default_queue_type = quorum
+---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: rabbitmq
   labels: {app: rabbitmq}
 spec:
   revisionHistoryLimit: 3
-  replicas: 1
-  strategy: {type: Recreate}
+  replicas: 3
+  serviceName: rabbitmq-nodes
+  podManagementPolicy: Parallel   # 3대가 같이 떠야 처음에 하나로 묶인다
   selector:
     matchLabels: {app: rabbitmq}
   template:
@@ -23,6 +48,12 @@ spec:
       labels: {app: rabbitmq}
     spec:
       enableServiceLinks: false
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {app: rabbitmq}
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
@@ -35,7 +66,18 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 5672
+            - containerPort: 4369
+            - containerPort: 25672
           env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - {name: RABBITMQ_USE_LONGNAME, value: "true"}
+            - {name: RABBITMQ_NODENAME, value: "rabbit@$(POD_NAME).rabbitmq-nodes.$(POD_NAMESPACE).svc.cluster.local"}
+            # 3대가 같은 값을 써야 서로 믿는다. 따로 키를 만들기 전까지 큐 비밀번호를 같이 쓴다
+            - name: RABBITMQ_ERLANG_COOKIE
+              valueFrom: {secretKeyRef: {name: rabbitmq, key: password}}
             - name: RABBITMQ_DEFAULT_USER
               valueFrom: {secretKeyRef: {name: rabbitmq, key: username}}
             - name: RABBITMQ_DEFAULT_PASS
@@ -58,10 +100,18 @@ spec:
             periodSeconds: 30
           volumeMounts:
             - {name: data, mountPath: /var/lib/rabbitmq}
+            - {name: config, mountPath: /etc/rabbitmq/conf.d/20-cluster.conf, subPath: 20-cluster.conf}
       volumes:
-        - {name: data, emptyDir: {sizeLimit: 1Gi}}
+        - {name: config, configMap: {name: rabbitmq-cluster}}
+  # 쿼럼 큐는 디스크에 기록하므로 노드 자체 디스크를 쓴다 (다시 떠도 클러스터 자리를 기억)
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources: {requests: {storage: 1Gi}}
 ---
-# 큐에는 Publisher 와 Consumer 만 들어올 수 있다 (이 규칙은 RabbitMQ 파드에만 걸린다)
+# 큐에는 Publisher 와 Consumer 만 들어올 수 있다. RabbitMQ 끼리는 클러스터 포트로 서로 연결한다 (이 규칙은 RabbitMQ 파드에만 걸린다)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: rabbitmq}
@@ -75,3 +125,7 @@ spec:
             matchExpressions:
               - {key: app, operator: In, values: [inspection-publisher, inspection-consumer]}
       ports: [{protocol: TCP, port: 5672}]
+    - from:
+        - podSelector:
+            matchLabels: {app: rabbitmq}
+      ports: [{protocol: TCP, port: 4369}, {protocol: TCP, port: 25672}]

@@ -14,9 +14,9 @@ components:
   - ../../features/field-devices
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "afdd8606bc30"
+    newTag: "d2fa4fceedbb"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "afdd8606bc30"
+    newTag: "d2fa4fceedbb"
 
 patches:
   - patch: |-

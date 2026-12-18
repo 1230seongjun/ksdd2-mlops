@@ -209,4 +209,16 @@ spec:
       toPorts: [{ports: [{port: "5432", protocol: TCP}, {port: "8000", protocol: TCP}]}]
     - toEntities: [kube-apiserver]
       toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
-# rabbitmq: 나가는 통신이 없어 1) 의 DNS 만 쓴다
+---
+# 15) RabbitMQ: 3대 클러스터라 RabbitMQ 끼리만 클러스터 포트로 연결한다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-rabbitmq
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: rabbitmq}
+  egress:
+    - toEndpoints: [{matchLabels: {app: rabbitmq}}]
+      toPorts: [{ports: [{port: "4369", protocol: TCP}, {port: "25672", protocol: TCP}]}]
