@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>라인 1호기 가상 장비</title>
+<style>
+/* 폐쇄망: 외부 글꼴 · 라이브러리 없이 이 파일 하나로 동작 */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121417);--ink:light-dark(#15181c,#eef0f2);--mute:light-dark(#59616a,#a3abb4);
+--line:light-dark(#dfe3e7,#2a2f35);--dot:light-dark(#d5d9dd,#2b3036);--soft:light-dark(#f2f4f6,#1b1e22);
+--run:#17a65a;--warn:#f2b700;--stop:#e0322b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;font-variant-numeric:tabular-nums}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:16px max(3vw,16px) 10px}
+h1{font-size:clamp(24px,3vw,36px);line-height:1.05;margin:0;font-weight:700}
+.chip{padding:6px 14px;border-radius:999px;font-weight:700;font-size:17px;color:#fff;background:var(--run)}
+.chip[data-s=WARN]{background:var(--warn);color:#1b1500}.chip[data-s=STOP]{background:var(--stop)}.chip[data-s=OFF]{background:#555}
+#conn{font-size:14px;color:var(--mute)}
+main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);border-top:1px solid var(--line)}
+@media(max-width:1020px){main{grid-template-columns:minmax(0,1fr)}}
+.bench{position:relative;border-right:1px solid var(--line)}
+.dash{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;padding:0 max(2vw,16px) 24px;border-top:1px solid var(--line)}
+@media(max-width:700px){.dash{grid-template-columns:minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+svg#b{display:block;width:100%;min-width:680px;height:auto;touch-action:none}
+.lbl{fill:var(--ink);font-size:17px;font-weight:700}.sub{fill:var(--mute);font-size:15px}
+.val{fill:var(--ink);font-size:17px;font-family:ui-monospace,Consolas,monospace}
+.dots{fill:var(--dot)}.wire{fill:none;stroke-width:3.2;stroke-linecap:round}
+.hit{cursor:pointer;outline:none}.hit:focus-visible .ring{stroke:var(--warn);stroke-width:4}.ring{fill:none;stroke:transparent}
+aside{padding:0 max(2vw,16px) 24px}
+aside section,.dash section{padding:14px 0;border-bottom:1px solid var(--line)}
+.dash section{border-bottom:0}
+aside h2,.dash h2{font-size:15px;margin:0 0 10px;color:var(--mute);font-weight:700}
+.big{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.big b{font-size:42px;line-height:1;font-family:ui-monospace,Consolas,monospace}
+ul.why{margin:6px 0 0;padding-left:18px}ul.why:empty{display:none}ul.why li.l{color:var(--stop);font-weight:700}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;text-align:left}
+button:focus-visible,input:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+#estop{background:var(--stop);color:#fff;border:0;font-weight:700;border-radius:999px;padding:10px 22px;box-shadow:0 4px 0 #8f1712}
+#estop[aria-pressed=true]{background:#8f1712;box-shadow:none;transform:translateY(4px)}
+#reset{font-weight:700}
+.hint{font-size:14px;color:var(--mute);margin:8px 0 0}
+.faults{display:flex;flex-wrap:wrap;gap:10px 8px}
+.fg{flex:1 1 150px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;align-content:start}
+.fg.multi{flex-basis:100%}
+.faults h3{grid-column:1/-1;margin:0;font-size:14px;color:var(--mute);font-weight:700}
+.faults button{display:flex;flex-direction:column;gap:2px;padding:8px 12px}
+.faults button small{font-size:13px;color:var(--mute)}
+.faults button[aria-pressed=true]{background:var(--stop);border-color:var(--stop);color:#fff}
+.faults button[aria-pressed=true] small{color:#ffe1df}
+.card{border-left:4px solid var(--warn);padding:8px 0 8px 12px;margin:0 0 12px}
+.card.stop{border-color:var(--stop)}
+.card h4{margin:0 0 4px;font-size:16px}
+.card dl{margin:0;display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:2px 8px;font-size:14px}
+.card dt{color:var(--mute)}.card dd{margin:0}
+.card ol{margin:6px 0 0;padding-left:20px;font-size:14px}
+details{font-size:14px;margin-top:6px}summary{cursor:pointer;color:var(--mute);min-height:32px}
+.row{display:grid;grid-template-columns:5.6em minmax(0,1fr) 6.8em;align-items:center;gap:10px;margin:7px 0}
+.row span:last-child{text-align:right}
+.bar{position:relative;height:12px;background:var(--soft);border-radius:6px;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--run);border-radius:6px}
+.bar i.w{background:var(--warn)}.bar i.s{background:var(--stop)}
+.bar u{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.55}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px 12px;font-size:14px}
+.stats b{display:block;font-size:22px;font-family:ui-monospace,Consolas,monospace}
+.shots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.shots figure{margin:0;font-size:13px;text-align:center}
+.shots img,.shots .ph{width:100%;aspect-ratio:2/5;object-fit:cover;border-radius:6px;background:var(--soft);display:block}
+.ok{color:var(--run)}.ng{color:var(--stop);font-weight:700}.mute{color:var(--mute)}
+#log{list-style:none;margin:0;padding:0;font-size:14px;max-height:300px;overflow:auto}
+#log li{display:grid;grid-template-columns:5.4em minmax(0,1fr);gap:8px;padding:4px 0;border-bottom:1px dashed var(--line)}
+#log .t{color:var(--mute)}
+.pop{position:absolute;left:2%;top:150px;width:min(310px,90%);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 12px 30px rgba(0,0,0,.2)}
+.pop[hidden]{display:none}.pop label{display:block;font-size:15px;margin-top:8px}.pop input{width:100%;height:32px}
+.pop .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+input[type=range]{accent-color:var(--warn)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:15px;max-width:90vw}
+#toast[hidden]{display:none}
+</style>
+</head>
+<body>
+<header>
+ <h1>라인 1호기 가상 장비</h1>
+ <span class="chip" id="chip" data-s="RUN">연결 중</span>
+ <span id="conn"></span>
+</header>
+<main>
+<div class="bench">
+ <div class="scroll">
+ <svg id="b" viewBox="0 0 900 560" aria-label="라인 1호기 가상 회로와 컨베이어">
+  <defs>
+   <pattern id="dp" width="20" height="20" patternUnits="userSpaceOnUse"><circle class="dots" cx="2" cy="2" r="1.4"/></pattern>
+   <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfd4d9"/><stop offset="1" stop-color="#8b9298"/></linearGradient>
+   <linearGradient id="servo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b7be0"/><stop offset="1" stop-color="#2556b0"/></linearGradient>
+   <linearGradient id="can" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9dde1"/><stop offset="1" stop-color="#9ea5ab"/></linearGradient>
+   <linearGradient id="beamL" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6b0" stop-opacity=".9"/><stop offset="1" stop-color="#fff6b0" stop-opacity="0"/></linearGradient>
+   <radialGradient id="knobG" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#f2f4f6"/><stop offset="1" stop-color="#a9b0b7"/></radialGradient>
+   <radialGradient id="glowG"><stop offset="0" stop-color="#28d27a" stop-opacity=".75"/><stop offset="1" stop-color="#28d27a" stop-opacity="0"/></radialGradient>
+   <radialGradient id="glowY"><stop offset="0" stop-color="#ffd21f" stop-opacity=".8"/><stop offset="1" stop-color="#ffd21f" stop-opacity="0"/></radialGradient>
+   <radialGradient id="glowR"><stop offset="0" stop-color="#ff3b30" stop-opacity=".8"/><stop offset="1" stop-color="#ff3b30" stop-opacity="0"/></radialGradient>
+   <clipPath id="beltClip"><rect x="250" y="462" width="620" height="30" rx="15"/></clipPath>
+  </defs>
+  <rect width="900" height="560" fill="url(#dp)"/>
+
+  <g>
+   <path class="wire" stroke="#d93a32" d="M98 150 C98 205 250 205 340 205"/>
+   <path class="wire" stroke="#2f9e5b" d="M112 150 C112 225 250 228 340 228"/>
+   <path class="wire" stroke="#1f2328" d="M140 150 C140 250 250 250 340 250"/>
+   <path class="wire" stroke="#8b4fd1" d="M146 378 C230 378 260 290 340 290"/>
+   <path class="wire" stroke="#1f2328" d="M120 432 C120 470 240 330 340 312"/>
+   <path class="wire" stroke="#2f9e5b" d="M613 118 C613 170 560 196 550 205"/>
+   <path class="wire" stroke="#e0a400" d="M663 118 C663 180 580 220 550 228"/>
+   <path class="wire" stroke="#d93a32" d="M713 118 C713 190 600 245 550 250"/>
+   <path class="wire" stroke="#5a6068" d="M790 112 C790 200 620 280 550 272"/>
+   <path class="wire" stroke="#e07b22" d="M622 262 C600 280 580 295 550 295"/>
+   <path class="wire" id="wProx" stroke="#2c8bd6" d="M600 410 C600 360 580 330 550 318"/>
+   <path class="wire" id="wCam" stroke="#5a6068" d="M732 346 C732 330 640 330 550 330"/>
+   <path class="wire" stroke="#e0a400" d="M690 407 C650 380 600 350 550 340"/>
+  </g>
+
+  <!-- 검사 서버 (게이트웨이 너머) -->
+  <g>
+   <path id="net" d="M445 186 L445 122" fill="none" stroke="#2c8bd6" stroke-width="4" stroke-linecap="round"/>
+   <g id="netX" opacity="0" stroke="var(--stop)" stroke-width="4" stroke-linecap="round"><line x1="433" y1="142" x2="457" y2="166"/><line x1="457" y1="142" x2="433" y2="166"/></g>
+   <rect x="415" y="40" width="60" height="82" rx="6" fill="#2b3036"/>
+   <g fill="#4a525b"><rect x="423" y="50" width="44" height="12" rx="2"/><rect x="423" y="68" width="44" height="12" rx="2"/><rect x="423" y="86" width="44" height="12" rx="2"/></g>
+   <circle id="srvLed" cx="460" cy="56" r="3" fill="#28d27a"/>
+   <text class="lbl" x="488" y="64">검사 서버</text>
+   <text class="val" id="srvV" x="488" y="90">-</text>
+  </g>
+
+  <!-- 제어기 -->
+  <g>
+   <rect x="330" y="186" width="230" height="160" rx="10" fill="#1e252d" stroke="#3a444f"/>
+   <g id="pins"></g>
+   <rect x="392" y="208" width="106" height="74" rx="4" fill="url(#can)"/>
+   <text x="445" y="242" text-anchor="middle" font-size="15" font-weight="700" fill="#2a3038">ZD-PLC-01</text>
+   <text x="445" y="262" text-anchor="middle" font-size="12" fill="#3d454e">LINE-1 CTRL</text>
+   <circle id="pwr" cx="372" cy="318" r="5" fill="#ff4b3e"/>
+   <g id="fan"><title>냉각팬</title><circle cx="520" cy="310" r="15" fill="#2c343d" stroke="#566170"/><g id="blades" fill="#8b96a3"><path d="M520 310 l0 -12 a5 5 0 0 1 6 4 z"/><path d="M520 310 l12 0 a5 5 0 0 1 -4 6 z"/><path d="M520 310 l0 12 a5 5 0 0 1 -6 -4 z"/><path d="M520 310 l-12 0 a5 5 0 0 1 4 -6 z"/></g></g>
+   <text x="430" y="322" text-anchor="middle" font-size="14" fill="#c9ced4">라인 1호기 제어기</text>
+  </g>
+
+  <!-- DHT22 -->
+  <g id="dht" class="hit" tabindex="0" role="button" aria-label="온습도 센서 DHT22. 눌러서 온도와 습도를 바꿉니다">
+   <rect class="ring" x="64" y="34" width="112" height="124" rx="12"/>
+   <g stroke="#8a939c" stroke-width="3"><line x1="98" y1="128" x2="98" y2="150"/><line x1="112" y1="128" x2="112" y2="150"/><line x1="126" y1="128" x2="126" y2="150"/><line x1="140" y1="128" x2="140" y2="150"/></g>
+   <rect x="80" y="44" width="76" height="86" rx="6" fill="#f5f7f9" stroke="#9aa3ab" stroke-width="1.5"/>
+   <g id="grill" fill="#c3cad1"></g>
+   <rect x="80" y="112" width="76" height="18" rx="3" fill="#e7ebef"/>
+   <text x="118" y="125" text-anchor="middle" font-size="11" fill="#5b636c">DHT22</text>
+  </g>
+  <text class="lbl" x="186" y="64">온습도 센서</text>
+  <text class="val" id="dhtV" x="186" y="90">-</text>
+  <text class="sub" x="186" y="113">눌러서 값 바꾸기</text>
+
+  <!-- 진동 다이얼 -->
+  <g id="pot" class="hit" tabindex="0" role="slider" aria-label="진동 다이얼, 모터 진동 mm/s" aria-valuemin="0" aria-valuemax="10" aria-valuenow="1.2">
+   <circle class="ring" cx="120" cy="396" r="58"/>
+   <g id="ticks"></g>
+   <rect x="84" y="360" width="72" height="72" rx="10" fill="#2c3238"/>
+   <g id="knob"><circle cx="120" cy="396" r="28" fill="url(#knobG)" stroke="#6d757d"/><rect x="117" y="370" width="6" height="22" rx="3" fill="#2c3238"/></g>
+   <g stroke="#8a939c" stroke-width="3"><line x1="104" y1="432" x2="104" y2="446"/><line x1="120" y1="432" x2="120" y2="446"/><line x1="136" y1="432" x2="136" y2="446"/></g>
+  </g>
+  <text class="lbl" x="40" y="490">진동 다이얼</text>
+  <text class="val" id="potV" x="40" y="516">-</text>
+  <text class="sub" id="wearV" x="40" y="540">돌려서 진동 바꾸기</text>
+
+  <g id="leds"></g>
+  <text class="lbl" x="600" y="30">경광등</text>
+
+  <!-- 부저 -->
+  <g>
+   <g id="waves" fill="none" stroke="var(--stop)" stroke-width="3" stroke-linecap="round" opacity="0"><path d="M826 60 q14 20 0 40"/><path d="M838 50 q22 30 0 60"/></g>
+   <line x1="782" y1="96" x2="782" y2="112" stroke="#8a939c" stroke-width="3"/><line x1="798" y1="96" x2="798" y2="112" stroke="#8a939c" stroke-width="3"/>
+   <circle cx="790" cy="80" r="27" fill="#1b1d20" stroke="#3a3f45" stroke-width="2"/><circle cx="790" cy="80" r="6" fill="#40454b"/>
+   <text class="lbl" x="770" y="30">부저</text>
+  </g>
+
+  <!-- 서보 -->
+  <g>
+   <rect x="596" y="232" width="20" height="10" rx="2" fill="#2556b0"/><rect x="716" y="232" width="20" height="10" rx="2" fill="#2556b0"/>
+   <rect x="612" y="222" width="108" height="56" rx="6" fill="url(#servo)"/>
+   <text x="690" y="268" font-size="11" fill="#d9e6ff" text-anchor="middle">SG90</text>
+   <circle cx="646" cy="240" r="12" fill="#e9edf1"/>
+   <g id="horn"><rect x="640" y="200" width="12" height="44" rx="6" fill="#f7f9fb" stroke="#b9c1c9"/><circle cx="646" cy="240" r="4" fill="#9aa3ab"/></g>
+   <text class="lbl" x="748" y="236">서보 모터</text>
+   <text class="sub" x="748" y="258">컨베이어 구동</text>
+  </g>
+  <path d="M646 252 C646 330 280 360 268 452" fill="none" stroke="var(--mute)" stroke-width="2" stroke-dasharray="6 6" opacity=".6"/>
+
+  <!-- 컨베이어 -->
+  <g id="conv">
+   <rect x="240" y="452" width="640" height="50" rx="25" fill="#2b3036"/>
+   <g clip-path="url(#beltClip)"><rect x="250" y="462" width="620" height="30" fill="#3b4148"/><g id="stripes" stroke="#4e555d" stroke-width="3"></g></g>
+   <circle cx="265" cy="477" r="13" fill="#9aa3ab" stroke="#5b636c"/><circle cx="855" cy="477" r="13" fill="#9aa3ab" stroke="#5b636c"/>
+   <g id="items"></g>
+   <rect x="300" y="502" width="12" height="40" fill="#5b636c"/><rect x="808" y="502" width="12" height="40" fill="#5b636c"/>
+  </g>
+  <text class="lbl" x="330" y="540">컨베이어</text>
+
+  <!-- 근접 센서 -->
+  <g>
+   <rect x="586" y="410" width="28" height="22" rx="4" fill="#e0a400"/>
+   <circle id="prox" cx="600" cy="421" r="5" fill="#5a3d00"/>
+   <g id="proxX" opacity="0" stroke="var(--stop)" stroke-width="3"><line x1="582" y1="404" x2="618" y2="438"/><line x1="618" y1="404" x2="582" y2="438"/></g>
+   <line id="beam" x1="600" y1="432" x2="600" y2="462" stroke="#ff3b30" stroke-width="2" stroke-dasharray="4 4" opacity=".35"/>
+   <text class="lbl" x="476" y="420">근접 센서</text>
+  </g>
+
+  <!-- 조명 + 카메라 -->
+  <g>
+   <polygon id="lightBeam" points="694,410 770,410 790,462 674,462" fill="url(#beamL)" opacity=".9"/>
+   <rect id="lightBar" x="690" y="403" width="84" height="8" rx="3" fill="#fff3a0" stroke="#b9a64a"/>
+   <text class="sub" x="786" y="415">조명</text>
+   <rect id="flash" x="690" y="390" width="84" height="76" fill="#fff8c2" opacity="0"/>
+   <rect x="728" y="384" width="8" height="19" fill="#5b636c"/>
+   <rect x="702" y="346" width="60" height="38" rx="6" fill="#30353b"/>
+   <circle cx="732" cy="384" r="11" fill="#14171a" stroke="#6d757d" stroke-width="2"/><circle cx="728" cy="380" r="3" fill="#9fb4c9"/>
+   <circle id="haze" cx="732" cy="384" r="10" fill="#e9e3c8" opacity="0"/>
+   <circle id="camLed" cx="752" cy="356" r="3.5" fill="#28d27a"/>
+   <text class="lbl" x="772" y="352">가상 카메라</text>
+   <text class="val" id="camV" x="772" y="376">대기</text>
+  </g>
+  <rect id="off" width="900" height="560" fill="#000" opacity="0" pointer-events="none"/>
+  <text id="offT" x="450" y="290" text-anchor="middle" font-size="30" font-weight="700" fill="#fff" opacity="0">정전</text>
+ </svg>
+ </div>
+ <div class="pop" id="pop" hidden role="dialog" aria-label="온습도 센서 값 바꾸기">
+  <div class="top"><b>온습도 센서 DHT22</b><button id="popX">닫기</button></div>
+  <label for="tIn">공정 온도 목표 <span class="num" id="tOut"></span></label>
+  <input id="tIn" type="range" min="0" max="60" step="0.5">
+  <label for="hIn">습도 목표 <span class="num" id="hOut"></span></label>
+  <input id="hIn" type="range" min="0" max="100" step="1">
+  <p class="hint">2초마다 한 번 측정합니다. 경고 35℃ · 정지 45℃ · 습도 경고 70%.</p>
+ </div>
+ <div class="dash">
+ <section>
+  <h2>센서 값</h2>
+  <div class="row"><span>공정 온도</span><div class="bar"><i id="tBar"></i><u style="left:58.3%"></u><u style="left:75%"></u></div><span class="num" id="tTxt"></span></div>
+  <div class="row"><span>습도</span><div class="bar"><i id="hBar"></i><u style="left:70%"></u></div><span class="num" id="hTxt"></span></div>
+  <div class="row"><span>모터 진동</span><div class="bar"><i id="vBar"></i><u style="left:28%"></u><u style="left:71%"></u></div><span class="num" id="vTxt"></span></div>
+  <div class="row"><span>사진 밝기</span><div class="bar"><i id="bBar"></i><u style="left:75%"></u></div><span class="num" id="bTxt"></span></div>
+  <div class="row"><span>사진 선명도</span><div class="bar"><i id="sBar"></i><u style="left:60%"></u></div><span class="num" id="sTxt"></span></div>
+  <div class="row"><span>컨베이어</span><input id="spd" type="range" min="0.5" max="2" step="0.1" aria-label="컨베이어 속도"><span class="num" id="spdTxt"></span></div>
+  <p class="hint">진동 경고 2.8 · 정지 7.1 mm/s (ISO 10816 중형 기계 기준을 본뜬 값). 감속하면 진동이 줄어듭니다. 사진 밝기 · 선명도는 원본 대비 비율로 장비가 스스로 점검합니다.</p>
+ </section>
+
+ <section>
+  <h2>서버 전송</h2>
+  <div class="stats" id="stats"></div>
+  <div class="row"><span>보관함</span><div class="bar"><i id="oBar"></i></div><span class="num" id="oTxt"></span></div>
+ </section>
+
+ <section>
+  <h2>최근 촬영 (실제 → 서버 판정)</h2>
+  <div class="shots" id="shots"></div>
+ </section>
+
+ <section>
+  <h2>이벤트 기록</h2>
+  <ul id="log"></ul>
+ </section>
+ </div>
+</div>
+
+<aside>
+ <section>
+  <h2>라인 상태</h2>
+  <div class="big"><b id="stB">-</b><span id="stT"></span></div>
+  <ul class="why" id="why"></ul>
+  <div class="btns">
+   <button id="estop" aria-pressed="false">비상정지</button>
+   <button id="reset">재가동</button>
+   <button id="snd" aria-pressed="false">소리 켜기</button>
+  </div>
+  <p class="hint" id="hint"></p>
+ </section>
+
+ <section>
+  <h2>장애 넣기</h2>
+  <div class="faults" id="faults"></div>
+ </section>
+
+ <section>
+  <h2>대응 절차</h2>
+  <div id="runbook"></div>
+  <details><summary>전체 장애 시나리오 보기</summary><div id="all"></div></details>
+ </section>
+
+</aside>
+</main>
+<div id="toast" hidden role="status"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const NS="http://www.w3.org/2000/svg";
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const el=(tag,a,p)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e};
+
+// 장애 시나리오: 증상 → 장비 감지 → 서버에서 보이는 것 → 대응
+const SC=[
+ {k:"bearing",g:"설비",n:"베어링 마모",s:"진동 서서히 증가",
+  sym:"모터 진동이 2초마다 조금씩 커집니다.",det:"진동 2.8 mm/s 경고, 7.1 mm/s 정지 (인터록).",srv:"흔들린 사진 때문에 선명도 경고, 불량 판정이 늘 수 있습니다.",
+  do:["경고 단계에서 컨베이어를 감속합니다 (진동이 줄어듦).","정비 요청을 남기고 교체 시간을 잡습니다.","정지되면 베어링을 교체합니다 (이 버튼을 다시 눌러 해소).","진동이 2.8 아래인지 보고 재가동합니다.","진동이 컸던 구간의 불량 판정은 재검수합니다."]},
+ {k:"fan",g:"설비",n:"냉각팬 고장",s:"온도 상승",
+  sym:"제어기 냉각팬이 멈춰 공정 온도가 오릅니다.",det:"35℃ 경고, 45℃ 과열 정지.",srv:"사진에는 영향이 없습니다. 설비 보호를 위한 정지입니다.",
+  do:["팬을 점검하고 교체합니다 (버튼을 다시 눌러 해소).","온도가 45℃ 아래로 내려가길 기다립니다.","재가동합니다."]},
+ {k:"vent",g:"설비",n:"환기 고장",s:"습도 상승",
+  sym:"습도가 계속 올라갑니다.",det:"70% 넘으면 경고 (결로 · 표면 녹 위험). 라인은 멈추지 않습니다.",srv:"품질 경고입니다. 습한 동안 만든 제품을 표시합니다.",
+  do:["환기 · 제습을 복구합니다.","습한 구간 제품 표면을 육안으로 확인합니다."]},
+ {k:"light",g:"비전",n:"조명 열화",s:"사진 점점 어두워짐",
+  sym:"조명이 수명을 다해 사진이 점점 어두워집니다.",det:"사진 밝기가 정상의 75% 아래면 경고.",srv:"어두운 사진은 불량으로 판정될 수 있고, 많아지면 화면에 '불량률 급증' 알림이 뜹니다 (1시간 30% 이상).",
+  do:["불량이 늘었다고 바로 모델을 재학습하지 않습니다. 데이터(조명) 문제입니다.","조명을 교체합니다 (버튼을 다시 눌러 해소).","어두웠던 구간의 불량 판정을 재검수합니다.","사진 밝기가 회복됐는지 확인합니다."]},
+ {k:"lens",g:"비전",n:"렌즈 오염",s:"사진 뿌옇게",
+  sym:"렌즈에 먼지 · 기름이 묻어 사진이 뿌옇습니다.",det:"사진 선명도가 정상의 60% 아래면 경고.",srv:"흐린 사진은 작은 흠집을 놓칠 수 있습니다 (불량을 정상으로 판정).",
+  do:["렌즈를 청소합니다 (버튼을 다시 눌러 해소).","흐렸던 구간의 정상 판정 제품을 표본 재검사합니다."]},
+ {k:"cable",g:"비전",n:"카메라 케이블 단선",s:"촬영 실패",
+  sym:"카메라가 응답하지 않습니다.",det:"3회 연속 촬영 실패 → 정지. 검사 없이 생산하지 않습니다.",srv:"이 라인의 검사 기록이 끊깁니다.",
+  do:["케이블을 교체합니다 (버튼을 다시 눌러 해소).","촬영 실패한 제품을 다시 투입합니다.","재가동합니다."]},
+ {k:"prox",g:"센서",n:"근접 센서 고장",s:"촬영 신호 없음",
+  sym:"제품이 와도 촬영 신호가 나가지 않습니다.",det:"출구 카운터와 촬영 수가 3개 어긋나면 정지.",srv:"생산 수보다 검사 수가 적어집니다. 검사 안 된 제품이 나갈 뻔한 상황입니다.",
+  do:["검사 안 된 제품을 격리합니다.","근접 센서를 교체합니다 (버튼을 다시 눌러 해소).","격리 제품을 다시 검사합니다.","재가동합니다."]},
+ {k:"network",g:"통신",n:"네트워크 단절",s:"서버 연결 끊김",
+  sym:"장비와 검사 서버 사이 연결이 끊깁니다.",det:"사진을 장비 보관함에 쌓고 경고. 가득 차면(60건) 정지.",srv:"라인 모니터에서 이 라인 처리량이 0이 됩니다.",
+  do:["게이트웨이 · 스위치 · 케이블을 점검합니다 (버튼을 다시 눌러 복구).","복구되면 보관한 사진이 자동으로 다시 전송되는지 봅니다. 같은 작업 ID라 두 번 검사되지 않습니다.","보관함이 0건이 되면 끝입니다."]},
+ {a:"power",g:"전원",n:"순간 정전",s:"5초 정전",
+  sym:"제어기 전원이 5초 꺼졌다 돌아옵니다.",det:"전원이 돌아와도 정지 상태를 유지합니다 (자동 재기동 금지). 보관함은 남습니다.",srv:"그동안 이 라인의 검사가 멈춥니다.",
+  do:["설비 상태를 확인합니다.","재가동합니다.","보관한 사진이 다시 전송되는지 확인합니다."]},
+ {a:"rogue",g:"보안",n:"위조 장비 접속",s:"인증 없이 전송",
+  sym:"등록되지 않은 장비가 검사 서버로 사진을 보냅니다.",det:"서버가 401로 거부해야 정상입니다. 이벤트 기록을 확인합니다.",srv:"통과됐다면 보안 사고입니다.",
+  do:["거부됐는지 이벤트 기록에서 확인합니다.","통과됐다면 보안 담당에게 즉시 알리고 해당 계정 · 장비를 차단합니다.","장비 인증서(mTLS) 도입을 검토합니다."]},
+ {a:"defect",g:"시연",n:"불량품 투입",s:"다음 제품을 불량으로",
+  sym:"불량 사진을 다음 제품으로 보냅니다.",det:"서버 판정을 최근 촬영에서 확인합니다.",srv:"검사 화면 · 라인 모니터에 불량이 찍힙니다.",do:["판정 결과를 확인합니다."]},
+ {x:"model",g:"서버",n:"모델 서버 장애",s:"서버에서 넣음",
+  sym:"모델 서버가 재시작돼 판정이 늦어집니다. 넣는 법: kubectl -n stage delete pod -l app=model-server",det:"30초 넘게 판정이 안 오면 '판정 지연' 경고.",srv:"비동기 검사는 대기열에 쌓였다가 모델이 뜨면 처리됩니다.",
+  do:["모델 서버 파드가 Ready로 돌아오는지 봅니다.","밀린 판정이 처리되는지, 실패(FAILED)가 없는지 확인합니다."]}
+];
+const byKey=Object.fromEntries(SC.filter(x=>x.k).map(x=>[x.k,x]));
+
+// 고정 그림
+{const g=$("grill");for(let r=0;r<5;r++)for(let c=0;c<6;c++)el("rect",{x:86+c*11.5,y:52+r*11,width:7,height:6,rx:1.5},g)}
+{const g=$("pins");for(let i=0;i<10;i++){el("rect",{x:352+i*19,y:190,width:8,height:8,fill:"#c9a227"},g);el("rect",{x:352+i*19,y:334,width:8,height:8,fill:"#c9a227"},g)}}
+{const g=$("ticks");for(let i=0;i<=10;i++){const a=(-135+i*27)*Math.PI/180,r1=44,r2=i%5?50:54;el("line",{x1:120+r1*Math.sin(a),y1:396-r1*Math.cos(a),x2:120+r2*Math.sin(a),y2:396-r2*Math.cos(a),stroke:i<=2.8?"#17a65a":i<=7?"#f2b700":"#e0322b","stroke-width":3,"stroke-linecap":"round"},g)}}
+{const g=$("stripes");for(let x=230;x<900;x+=24)el("line",{x1:x,y1:462,x2:x-10,y2:492},g)}
+const leds={};
+[["G","RUN","#17a65a","#0d3b22"],["Y","WARN","#ffc400","#4a3a00"],["R","STOP","#ff3b30","#4a0f0c"]].forEach(([k,n,on,off],i)=>{const x=613+i*50,g=$("leds");
+ const glow=el("circle",{cx:x,cy:72,r:34,fill:`url(#glow${k})`,opacity:0},g);
+ el("line",{x1:x-5,y1:92,x2:x-5,y2:118,stroke:"#8a939c","stroke-width":3},g);el("line",{x1:x+5,y1:92,x2:x+5,y2:118,stroke:"#8a939c","stroke-width":3},g);
+ const dome=el("path",{d:`M${x-13} 92 v-20 a13 13 0 0 1 26 0 v20 z`,fill:off,stroke:"rgba(0,0,0,.25)"},g);
+ el("rect",{x:x-15,y:88,width:30,height:6,rx:2,fill:off},g);el("text",{x,y:140,"text-anchor":"middle",class:"sub"},g).textContent=n;
+ leds[n]={glow,dome,on,off}});
+
+// 장애 버튼
+{const groups=[...new Set(SC.filter(x=>!x.x).map(x=>x.g))];
+ $("faults").innerHTML=groups.map(g=>{const xs=SC.filter(x=>x.g===g&&!x.x);return `<div class="fg${xs.length>1?" multi":""}"><h3>${g}</h3>`+xs.map(x=>`<button data-k="${x.k||""}" data-a="${x.a||""}" ${x.k?'aria-pressed="false"':""}>${x.n}<small>${x.s}</small></button>`).join("")+"</div>"}).join("");
+ $("all").innerHTML=SC.map(card).join("")}
+function card(x,stop){return `<div class="card${stop?" stop":""}"><h4>${x.n}</h4><dl><dt>증상</dt><dd>${x.sym}</dd><dt>장비 감지</dt><dd>${x.det}</dd><dt>서버</dt><dd>${x.srv}</dd></dl><ol>${x.do.map(d=>`<li>${d}</li>`).join("")}</ol></div>`}
+
+// 서버와 주고받기
+let S=null,busy=false,lastShots="",lastRun="";
+const toast=m=>{const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,3500)};
+async function send(action,value,extra){
+ try{const r=await fetch("/api/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,value,...extra})});const j=await r.json();
+  if(!j.ok)toast((j.why||[]).join(" · "));poll()}catch(e){toast("장비에 연결할 수 없습니다")}}
+async function poll(){
+ if(busy)return;busy=true;
+ try{const r=await fetch("/api/state",{cache:"no-store"});S=await r.json();render();$("conn").textContent=""}
+ catch(e){$("conn").textContent="장비 응답 없음";$("chip").textContent="연결 끊김";$("chip").dataset.s="OFF"}
+ busy=false}
+setInterval(poll,500);
+
+function bar(id,p,c){const e=$(id);e.style.width=Math.max(0,Math.min(100,p))+"%";e.className=c||""}
+function render(){
+ const s=S,st=s.state,txt={RUN:"가동 중",WARN:"경고 (가동 유지)",STOP:"정지",OFF:"전원 꺼짐"}[st];
+ $("chip").dataset.s=st;$("chip").textContent=`${st} · ${txt}`;$("stB").textContent=st;$("stT").textContent=txt;
+ $("stB").style.color=st==="OFF"?"var(--mute)":`var(--${st.toLowerCase()})`;
+ const why=[...(s.latch?[`<li class="l">${esc(s.latch)}</li>`]:[]),...(s.remote_stop?['<li class="l">라인 모니터에서 원격 정지</li>']:[]),...s.warnings.map(w=>`<li>${esc(w)}</li>`)];
+ $("why").innerHTML=why.join("");
+ $("reset").disabled=!s.latch;
+ $("hint").textContent=s.latch?(s.blockers.length?"재가동 전에: "+s.blockers.join(" · "):"원인이 해소됐습니다. 재가동을 누르세요."):s.remote_stop?"라인 모니터 화면에서 다시 시작하면 돕니다.":"STOP 은 원인이 사라져도 저절로 풀리지 않습니다. 재가동을 눌러야 합니다.";
+ const es=$("estop");es.setAttribute("aria-pressed",s.estop);es.textContent=s.estop?"비상정지 해제":"비상정지";
+ for(const n in leds){const L=leds[n],lit=n===st;L.dome.setAttribute("fill",lit?L.on:L.off);L.glow.setAttribute("opacity",lit?1:0)}
+ // 장애 버튼 · 대응 절차
+ document.querySelectorAll("#faults button[data-k]").forEach(b=>{if(b.dataset.k)b.setAttribute("aria-pressed",!!s.faults[b.dataset.k])});
+ const act=Object.keys(s.faults).filter(k=>s.faults[k]);
+ const run=act.join()+"|"+s.latch;
+ if(run!==lastRun){lastRun=run;
+  const cards=act.map(k=>card(byKey[k],!!s.latch));
+  if(s.latch&&!act.length){const m=SC.find(x=>(x.a==="power"&&s.latch.includes("정전")));cards.push(m?card(m,true):`<div class="card stop"><h4>${esc(s.latch)}</h4><ol><li>원인을 확인하고 없앱니다.</li><li>재가동합니다.</li></ol></div>`)}
+  $("runbook").innerHTML=cards.join("")||'<p class="hint">장애를 넣으면 그 장애의 대응 절차가 여기에 나옵니다.</p>'}
+ // 센서
+ $("tTxt").textContent=s.temp.toFixed(1)+"℃";$("hTxt").textContent=s.hum.toFixed(0)+"%";$("vTxt").textContent=s.vib.toFixed(1)+" mm/s";
+ $("bTxt").textContent=Math.round(s.bright*100)+"%";$("sTxt").textContent=Math.round(s.sharp*100)+"%";
+ bar("tBar",s.temp/60*100,s.temp>45?"s":s.temp>35?"w":"");bar("hBar",s.hum,s.hum>70?"w":"");bar("vBar",s.vib*10,s.vib>7.1?"s":s.vib>2.8?"w":"");
+ bar("bBar",s.bright*100,s.bright<.75?"w":"");bar("sBar",s.sharp*100,s.sharp<.6?"w":"");
+ $("dhtV").textContent=`${s.temp.toFixed(1)}℃ · ${s.hum.toFixed(0)}%`;$("potV").textContent=s.vib.toFixed(1)+" mm/s";
+ $("wearV").textContent=s.wear>0?`베어링 마모 +${s.wear.toFixed(1)}`:"돌려서 진동 바꾸기";
+ if(!dragging){setKnob(s.dial)}
+ if(document.activeElement!==$("spd")){$("spd").value=s.speed}$("spdTxt").textContent=s.speed.toFixed(1)+"배";
+ if($("pop").hidden){$("tIn").value=s.temp_set;$("hIn").value=s.hum_set}
+ $("tOut").textContent=(+$("tIn").value).toFixed(1)+"℃";$("hOut").textContent=$("hIn").value+"%";
+ // 장비 그림
+ const f=s.faults;
+ $("blades").style.opacity=f.fan?.35:1;
+ $("lightBar").setAttribute("opacity",.25+.75*s.lux/100);$("lightBeam").setAttribute("opacity",.9*s.lux/100);
+ $("haze").setAttribute("opacity",.85*s.haze);
+ $("camLed").setAttribute("fill",f.cable?"#e0322b":"#28d27a");$("wCam").setAttribute("stroke-dasharray",f.cable?"6 8":"");$("wCam").setAttribute("stroke",f.cable?"#e0322b":"#5a6068");
+ $("proxX").setAttribute("opacity",f.prox?1:0);
+ $("net").setAttribute("stroke",f.network?"#e0322b":"#2c8bd6");$("net").setAttribute("stroke-dasharray",f.network?"6 8":"");$("netX").setAttribute("opacity",f.network?1:0);
+ $("srvLed").setAttribute("fill",s.server==="연결됨"?"#28d27a":"#e0322b");$("srvV").textContent=s.server.replace(/ \(.*\)$/,"");
+ $("off").setAttribute("opacity",s.power?0:.6);$("offT").setAttribute("opacity",s.power?0:1);$("pwr").setAttribute("fill",s.power?"#ff4b3e":"#3a1a18");
+ $("camV").textContent=f.cable?"응답 없음":s.shots[0]?`사진 ${s.shots[0].seq}`:"대기";
+ // 서버 전송
+ const c=s.counts;
+ $("stats").innerHTML=[["생산",c.produced],["촬영",c.captured],["전송",c.sent],["불량 판정",c.ng],["판정 대기",s.pending],["촬영 누락",c.missed]].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join("")
+  +`<div>연결<b style="font-size:15px">${esc(s.server)}</b></div><div>방식<b style="font-size:15px">${s.async?"비동기 접수":"즉시 검사"}</b></div>`;
+ bar("oBar",s.outbox/s.outbox_max*100,s.outbox>=s.outbox_max?"s":s.outbox?"w":"");$("oTxt").textContent=`${s.outbox}/${s.outbox_max}건`;
+ // 촬영
+ const key=s.shots.map(x=>x.seq+x.status+x.prediction).join();
+ if(key!==lastShots){lastShots=key;
+  const fresh=s.shots[0]&&!$("shots").querySelector(`img[data-seq="${s.shots[0].seq}"]`);
+  $("shots").innerHTML=Array.from({length:5},(_,i)=>{const x=s.shots[i];if(!x)return '<figure><div class="ph"></div>-</figure>';
+   const ng=x.prediction==="defect",truthNg=x.truth!=="정상";
+   const verdict=x.prediction?`<span class="${ng?"ng":"ok"}">${ng?"불량":"정상"}${x.score!=null?" "+(+x.score).toFixed(2):""}</span>`:`<span class="mute">${esc(x.status)}</span>`;
+   return `<figure><img data-seq="${x.seq}" src="/shots/${x.seq}.png" alt="사진 ${x.seq}"><span class="${truthNg?"ng":"mute"}">실제 ${esc(x.truth)}</span><br>${verdict}</figure>`}).join("");
+  if(fresh&&!reduce){$("flash").setAttribute("opacity",.85);setTimeout(()=>$("flash").setAttribute("opacity",0),120);$("prox").setAttribute("fill","#ff3b30");setTimeout(()=>$("prox").setAttribute("fill","#5a3d00"),250)}}
+ if(!s.images)$("camV").textContent="사진 폴더 없음";
+ $("log").innerHTML=s.events.map(e=>`<li><span class="t num">${esc(e.t)}</span><span>${esc(e.m)}</span></li>`).join("");
+}
+
+// 조작
+document.querySelectorAll("#faults button").forEach(b=>b.addEventListener("click",()=>{
+ if(b.dataset.k)send("fault",b.dataset.k,{on:b.getAttribute("aria-pressed")!=="true"});else send(b.dataset.a)}));
+$("estop").addEventListener("click",()=>send("estop"));
+$("reset").addEventListener("click",()=>send("reset"));
+let tSpd;$("spd").addEventListener("input",e=>{$("spdTxt").textContent=(+e.target.value).toFixed(1)+"배";clearTimeout(tSpd);tSpd=setTimeout(()=>send("speed",+e.target.value),150)});
+{const pop=$("pop"),open=()=>{pop.hidden=false;$("tIn").focus()},close=()=>{pop.hidden=true};
+ $("dht").addEventListener("click",open);$("dht").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open()}});
+ $("popX").addEventListener("click",close);document.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
+ let tt;$("tIn").addEventListener("input",e=>{$("tOut").textContent=(+e.target.value).toFixed(1)+"℃";clearTimeout(tt);tt=setTimeout(()=>send("temp",+e.target.value),150)});
+ let th;$("hIn").addEventListener("input",e=>{$("hOut").textContent=e.target.value+"%";clearTimeout(th);th=setTimeout(()=>send("hum",+e.target.value),150)})}
+
+// 다이얼
+let dragging=false,dial=1.2,tDial;
+function setKnob(v){dial=v;$("knob").setAttribute("transform",`rotate(${-135+v*27} 120 396)`);$("pot").setAttribute("aria-valuenow",v);$("pot").setAttribute("aria-valuetext",v.toFixed(1)+" mm/s")}
+function setDial(v){v=Math.round(Math.max(0,Math.min(10,v))*10)/10;setKnob(v);clearTimeout(tDial);tDial=setTimeout(()=>send("dial",v),120)}
+{const svg=$("b"),pot=$("pot");
+ const ang=e=>{const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const q=p.matrixTransform(svg.getScreenCTM().inverse());return Math.atan2(q.x-120,-(q.y-396))*180/Math.PI};
+ pot.addEventListener("pointerdown",e=>{dragging=true;pot.setPointerCapture(e.pointerId);e.preventDefault()});
+ pot.addEventListener("pointermove",e=>{if(dragging)setDial((Math.max(-135,Math.min(135,ang(e)))+135)/27)});
+ const end=()=>{setTimeout(()=>dragging=false,400)};pot.addEventListener("pointerup",end);pot.addEventListener("pointercancel",end);
+ pot.addEventListener("wheel",e=>{e.preventDefault();setDial(dial+(e.deltaY<0?.2:-.2))},{passive:false});
+ pot.addEventListener("keydown",e=>{const d={ArrowUp:.1,ArrowRight:.1,ArrowDown:-.1,ArrowLeft:-.1,PageUp:1,PageDown:-1}[e.key];if(d!==undefined){e.preventDefault();setDial(dial+d)}})}
+
+// 부저: 브라우저는 클릭 전에는 소리를 막는다
+let ac=null,sound=false,beep=false;
+$("snd").addEventListener("click",()=>{sound=!sound;$("snd").setAttribute("aria-pressed",sound);$("snd").textContent=sound?"소리 끄기":"소리 켜기";
+ if(sound&&!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){ac=null}}ac?.resume?.().catch(()=>{})});
+setInterval(()=>{const stop=S&&S.state==="STOP";beep=stop&&!beep;$("waves").setAttribute("opacity",beep?1:stop?.35:0);
+ if(beep&&sound&&ac){try{const o=ac.createOscillator(),g=ac.createGain();o.type="square";o.frequency.value=2400;g.gain.value=.04;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.22)}catch(e){}}},300);
+
+// 컨베이어 · 서보 · 제품 (그림만, 실제 촬영 시점은 장비가 정함)
+let last=performance.now(),belt=0,horn=0,spawn=0;const items=[];
+function frame(ts){
+ const dt=Math.min(.1,(ts-last)/1000);last=ts;
+ const run=S&&(S.state==="RUN"||S.state==="WARN"),spd=S?S.speed:1;
+ if(run){const px=70*spd*dt;
+  if(!reduce){belt=(belt+px)%24;horn=(horn+170*spd*dt)%360;$("stripes").setAttribute("transform",`translate(${belt} 0)`);$("horn").setAttribute("transform",`rotate(${horn} 646 240)`);
+   $("blades").setAttribute("transform",S.faults.fan?"":`rotate(${(ts/4)%360} 520 310)`)}
+  spawn-=dt;if(spawn<=0){spawn=2.2/spd;const g=el("g",{},$("items"));el("rect",{x:-34,y:-11,width:68,height:22,rx:3,fill:"url(#steel)",stroke:"#6d757d"},g);items.push({x:262,g})}
+  for(const it of items){it.x+=px;it.g.setAttribute("transform",`translate(${it.x} 466)`)}
+  while(items.length&&items[0].x>842)items.shift().g.remove()}
+ const shake=!reduce&&run&&S.vib>2.8?(Math.random()-.5)*Math.min(4,(S.vib-2.8)*.9):0;
+ $("conv").setAttribute("transform",`translate(0 ${shake})`);
+ requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+poll();
+}
+</script>
+</body>
+</html>

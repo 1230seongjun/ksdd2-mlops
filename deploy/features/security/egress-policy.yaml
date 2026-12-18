@@ -50,7 +50,7 @@ spec:
     - toEndpoints: [{matchLabels: {app: model-server}}]
       toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
 ---
-# 4) 라인 시뮬레이터: api 로만 보낸다
+# 4) 라인 시뮬레이터 · 가상 장비(field-devices): api 로만 보낸다
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -58,7 +58,7 @@ metadata:
   annotations: {argocd.argoproj.io/sync-wave: "-1"}
 spec:
   endpointSelector:
-    matchLabels: {app: line}
+    matchExpressions: [{key: app, operator: In, values: [line, field-devices]}]
   egress:
     - toEndpoints: [{matchLabels: {app: api}}]
       toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
