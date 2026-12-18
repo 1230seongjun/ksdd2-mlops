@@ -17,6 +17,8 @@ images:
     newTag: "4ea76d4d26cc"
   - name: registry.zerodefect.internal:5000/ksdd2/web
     newTag: "4ea76d4d26cc"
+  - name: registry.zerodefect.internal:5000/ksdd2/trainer
+    newTag: "4ea76d4d26cc"
 
 patches:
   - patch: |-

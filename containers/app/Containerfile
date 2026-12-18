@@ -18,11 +18,14 @@ COPY containers/app/runtime/ /app/local/
 COPY infra/service/monitoring/prometheus.yml /app/local/prometheus.yml
 COPY infra/service/monitoring/grafana/ /app/local/grafana/
 
-# CPU 학습 설정 (파인튜닝 끔, coreset 후보 축소)
-RUN sed -i \
-      -e 's#^FINE_TUNE_STAGE:.*#FINE_TUNE_STAGE: 0#' \
-      -e 's#^CORESET_POOL_SIZE:.*#CORESET_POOL_SIZE: 100000#' \
-      /app/model/anomaly/config.yaml
+# CPU 학습 설정 (파인튜닝 끔, coreset 후보 축소; GPU trainer 빌드 시 CPU_ONLY=0)
+ARG CPU_ONLY=1
+RUN if [ "$CPU_ONLY" = "1" ]; then \
+      sed -i \
+        -e 's#^FINE_TUNE_STAGE:.*#FINE_TUNE_STAGE: 0#' \
+        -e 's#^CORESET_POOL_SIZE:.*#CORESET_POOL_SIZE: 100000#' \
+        /app/model/anomaly/config.yaml; \
+    fi
 
 ENV GPU_TRAINING_PYTHON=/usr/local/bin/python \
     PYTHONIOENCODING=utf-8
