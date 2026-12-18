@@ -9,8 +9,7 @@
 (Consumer 중단 시 ScrapeTargetDown · ConsumerAbsent 가 함께 떠도 장애 1건). 해결 후 REOPEN_SECONDS 안에 다시 뜨면 다시 연다.
 출처를 읽지 못한 동안에는 그 출처의 장애를 해결로 바꾸지 않는다 (모르는 것을 정상으로 두지 않음).
 facts = 관측 사실, suspected = 규칙 기반 추정 원인(라벨 '추정'), unverified = 확인하지 못한 것.
-TX29 정책 복구(recovery.py)는 같은 타임라인에 kind='recovery' 로, TX31 DMAIC 개선 기록은 kind='note' 로 남는다 (027).
-TX31 운영 품질(quality)은 이 테이블 + 기존 Prometheus 지표로만 계산한다 (새 수집기 · 테이블 없음). LLM 분석(TX28)은 다른 담당.
+LLM 분석(TX28) · 정책 복구는 팀원 연동 예정이다: 장애 id · status · stage · facts 구조를 그대로 입력으로 쓴다 (화면의 복구 흐름은 데모).
 """
 import json
 import logging
@@ -127,7 +126,7 @@ def candidates(overview, inventory, filesystems, now=None):
             stage = resilience.STAGE_OF_APP.get((pod or {}).get("app"))
             target = ({"tab": "monitor", "view": "infra", "type": "pod", "id": name} if kind == "Pod"
                       else {"tab": "monitor", "view": "infra", "type": "node", "id": name} if kind == "Node"
-                      else {"tab": "monitor", "view": "topology", "type": "topology", "id": name})
+                      else {"tab": "monitor", "view": "infra", "type": "topology", "id": name})
             _merge(found, {"fingerprint": f"k8s:{e['object']}", "source": "kubernetes", "rules": [e["reason"]],
                            "severity": "critical" if e["reason"] in CRITICAL_REASONS else "warning",
                            "title": f"{e['object']} {e['reason']}", "stage": stage, "target": target,
@@ -244,12 +243,6 @@ def sync(inventory_fn):
         cands, sources = candidates(overview, inventory, filesystems)
         with db.connect_db() as conn:
             counts = apply(conn, cands, sources, resilience.tracker.since(3600), since)
-        try:   # TX29: 실행 뒤 VERIFY_AFTER 초 지난 복구의 회복 여부 판정 (027 미적용 · 실패해도 동기화는 계속)
-            import recovery
-            with db.connect_db() as conn:
-                counts["recovery_verified"] = recovery.verify_pending(conn)
-        except Exception as exc:
-            log.warning("복구 확인 실패: %s", type(exc).__name__)
         _state.update(last_sync=time.time(), last_error=None)
         return {"candidates": len(cands), "sources": sorted(sources), "changes": counts}
 
@@ -350,101 +343,3 @@ def related(incident, log_query):
                                    if s["id"] == incident["stage"]), None),
             "logs": logs}
 
-
-DMAIC = ("define", "measure", "analyze", "improve", "control")
-
-
-def add_note(incident_id, user_id, sections):
-    """TX31 DMAIC 개선 기록 (정의 · 측정 · 분석 · 개선 ·관리). 타임라인 kind='note'. 반환: 기록 여부."""
-    with db.connect_db() as conn, conn.cursor() as cur:
-        cur.execute("SELECT 1 FROM incidents WHERE id = %s", (incident_id,))
-        if cur.fetchone() is None:
-            return False
-        _event(cur, incident_id, "note", {"dmaic": {k: sections.get(k, "") for k in DMAIC}}, actor=user_id)
-        return True
-
-
-# ---------------------------------------------------------------- TX31 운영 품질 (SLI · SLO · Error Budget · RTO/RPO)
-# 목표값(SLO)은 운영 목표다. 실측은 아래 계산값뿐이며 계산할 수 없으면 None(미측정)으로 둔다.
-SLO = {
-    "availability": float(os.getenv("SLO_AVAILABILITY", "0.995")),       # API 수집 대상 up 비율
-    "success_rate": float(os.getenv("SLO_SUCCESS_RATE", "0.99")),        # Consumer 메시지 처리 성공 비율
-    "e2e_p95_seconds": float(os.getenv("SLO_E2E_P95_SECONDS", "60")),    # 접수 → 결과 저장
-    "mttd_seconds": float(os.getenv("SLO_MTTD_SECONDS", "180")),         # 발생 → 탐지
-    "rto_seconds": float(os.getenv("SLO_RTO_SECONDS", "900")),           # 발생 → 해결 (최대)
-    "rpo_seconds": float(os.getenv("SLO_RPO_SECONDS", "300")),           # DB 기준 데이터 손실 허용 (백업 · 복제)
-}
-API_JOB = os.getenv("SLI_API_JOB", "defectcatch-api")
-SCRAPE_SECONDS = 15
-
-
-def _stats(values):
-    values = [v for v in values if v is not None]
-    return {"count": len(values), "avg": round(sum(values) / len(values), 1) if values else None, "max": round(max(values), 1) if values else None}
-
-
-def quality(days=7):
-    from psycopg.rows import dict_row
-    w = f"{int(days)}d"
-    q = lambda promql: observability._safe(observability._scalar, promql)
-    window_s = days * 86400
-    covered = q(f'max(count_over_time(up{{job="{API_JOB}"}}[{w}]))')
-    covered_s = covered * SCRAPE_SECONDS if covered is not None else None
-    availability = q(f'avg(avg_over_time(up{{job="{API_JOB}"}}[{w}]))')
-    done = q(f'sum(increase(zerodefect_consumer_messages_total{{result="completed"}}[{w}]))')
-    bad = q(f'sum(increase(zerodefect_consumer_messages_total{{result=~"failed|error|lease_lost"}}[{w}]))')
-    total = (done or 0) + (bad or 0) if done is not None or bad is not None else None
-    success = (done or 0) / total if total else None
-    e2e = q(f'quantile_over_time(0.95, max(zerodefect_pipeline_e2e_seconds{{quantile="0.95"}})[{w}:5m])')
-    with db.connect_db() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT id, title, severity, status, stage, extract(epoch FROM detected_at - started_at) AS ttd, "
-                    "extract(epoch FROM resolved_at - started_at) AS ttr FROM incidents "
-                    "WHERE detected_at > now() - make_interval(days => %s) ORDER BY detected_at DESC", (int(days),))
-        rows = cur.fetchall()
-        cur.execute("SELECT e.incident_id, i.title, e.at, e.detail->'dmaic' AS dmaic FROM incident_events e JOIN incidents i ON i.id = e.incident_id "
-                    "WHERE e.kind = 'note' AND e.at > now() - make_interval(days => %s) ORDER BY e.at DESC LIMIT 20", (int(days),))
-        notes = _rows(cur)
-        cur.execute("SELECT detail->>'phase' AS phase, detail->>'ok' AS ok, detail->>'recovered' AS recovered, count(*) AS n "
-                    "FROM incident_events WHERE kind = 'recovery' AND at > now() - make_interval(days => %s) GROUP BY 1, 2, 3", (int(days),))
-        runs = cur.fetchall()
-    ttd = _stats([float(r["ttd"]) for r in rows])
-    ttr = _stats([float(r["ttr"]) for r in rows if r["ttr"] is not None])
-
-    def sli(key, value, good, budget=None):
-        met = None if value is None else (value >= SLO[key] if good == "high" else value <= SLO[key])
-        return {"target": SLO[key], "actual": value, "met": met, **({"error_budget": budget} if budget else {})}
-
-    avail_budget = None
-    if availability is not None and covered_s:
-        allowed = (1 - SLO["availability"]) * covered_s
-        used = (1 - availability) * covered_s
-        avail_budget = {"allowed_seconds": round(allowed), "used_seconds": round(used),
-                        "remaining_ratio": round(1 - used / allowed, 3) if allowed else None}
-    success_budget = None
-    if total:
-        allowed = (1 - SLO["success_rate"]) * total
-        success_budget = {"allowed_failures": round(allowed, 1), "failures": round(bad or 0),
-                          "remaining_ratio": round(1 - (bad or 0) / allowed, 3) if allowed else None}
-    return {
-        "window_days": days, "prometheus_coverage_ratio": round(covered_s / window_s, 3) if covered_s else None,
-        "sli": {
-            "availability": sli("availability", availability, "high", avail_budget),
-            "success_rate": sli("success_rate", success, "high", success_budget),
-            "e2e_p95_seconds": sli("e2e_p95_seconds", e2e, "low"),
-            "mttd_seconds": sli("mttd_seconds", ttd["avg"], "low"),
-            "rto_seconds": sli("rto_seconds", ttr["max"], "low"),
-            "rpo_seconds": {"target": SLO["rpo_seconds"], "actual": None, "met": None,
-                            "note": "미측정: DB 백업 · 복원(PITR) 시험 기록 없음. 접수 작업은 DB 가 원본이라 브로커 유실은 RPO 에 포함하지 않음"},
-        },
-        "definitions": {
-            "availability": f"up{{job=\"{API_JOB}\"}} 평균 (수집된 구간 기준)",
-            "success_rate": "Consumer 처리 성공 / (성공 + 실패 + 오류 + 임대 상실). 재시도도 실패로 세는 보수적 값",
-            "e2e_p95_seconds": "5분 창 E2E p95 의 기간 내 95 백분위",
-            "mttd_seconds": "장애 기록의 발생 → 탐지 평균",
-            "rto_seconds": "해결된 장애의 발생 → 해결 최대 (실측 RTO)",
-        },
-        "incidents": {"total": len(rows), "open": sum(r["status"] != "resolved" for r in rows),
-                      "critical": sum(r["severity"] == "critical" for r in rows), "detect": ttd, "recover": ttr},
-        "recovery_runs": [{k: r[k] for k in ("phase", "ok", "recovered", "n")} for r in runs],
-        "dmaic": notes,
-    }

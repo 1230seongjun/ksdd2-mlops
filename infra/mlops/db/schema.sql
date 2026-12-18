@@ -1,11 +1,12 @@
 -- 불량제로 inference DB 최종 스키마 (신규 구축 전용).
 -- 빈 DB 에 이 파일 하나로 최종 테이블 · 제약 · 인덱스를 만든다. ALTER 를 쌓아 올리지 않는다.
--- 기존 DB 전환은 번호 마이그레이션(001~0NN)이 맡는다. 두 경로의 결과가 같아야 한다:
+-- 기존 DB 전환은 번호 마이그레이션(001~026)이 맡는다. 두 경로의 결과가 같아야 한다:
 --   컬럼 순서 · 제약 이름 · 인덱스 이름을 마이그레이션 체인 결과와 맞췄다 (pg_dump -s 비교로 확인).
--- 이 파일을 적용한 DB 에 004 이후 마이그레이션을 다시 돌려도 바뀌는 것이 없다 (모두 IF NOT EXISTS · 멱등).
+-- 이 파일을 적용한 DB 에 004~026 마이그레이션을 다시 돌려도 바뀌는 것이 없다 (모두 IF NOT EXISTS · 멱등).
 -- 권한(003 grafana_reader)과 소유자(deploy/base/db/900_owner.sql)는 환경별 설정이라 여기 넣지 않는다.
 -- 초기 데이터 없음: 관리자 계정은 앱 bootstrap, 생산라인은 관리자 화면(라인 관리)에서 등록한다.
--- 마지막 반영 마이그레이션: 027
+-- 마지막 반영 마이그레이션: 026 (027 은 DEV 에 적용된 이력이라 파일만 유지: 정책 복구 · DMAIC 기록 종류를 넓힌 것으로,
+--   기능 삭제 후 쓰지 않는다. 027 이 적용된 DB 는 허용 값이 더 넓을 뿐 이 스키마와 호환된다)
 BEGIN;
 
 -- 계정 · 초대 · 세션 (002, 022, 025)
@@ -186,7 +187,7 @@ CREATE TABLE inspection_outbox (
 );
 CREATE INDEX inspection_outbox_pending_idx ON inspection_outbox (available_at, id) WHERE published_at IS NULL;
 
--- 장애 기록 (026, 027: recovery = 정책 복구 실행 이력, note = DMAIC 개선 기록)
+-- 장애 기록 (026)
 CREATE TABLE incidents (
     id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     fingerprint     text NOT NULL,
@@ -220,7 +221,7 @@ CREATE TABLE incident_events (
     actor       bigint REFERENCES users(id),
     detail      jsonb NOT NULL DEFAULT '{}',
     CONSTRAINT incident_events_kind_check CHECK (kind IN (
-        'opened', 'repeated', 'escalated', 'acknowledged', 'resolved', 'reopened', 'change', 'recovery', 'note'))
+        'opened', 'repeated', 'escalated', 'acknowledged', 'resolved', 'reopened', 'change'))
 );
 CREATE INDEX idx_incident_events ON incident_events (incident_id, at);
 
