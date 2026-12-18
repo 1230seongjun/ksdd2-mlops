@@ -15,7 +15,7 @@ import alerts
 import metrics
 from deps import get_current_user
 from model_state import lifespan
-from routes import auth, history, inspection, invite, lines, monitoring, system, training
+from routes import auth, history, inspection, invite, lines, llm, monitoring, system, training
 from routes.training import call_training_gpu
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -28,7 +28,7 @@ app = FastAPI(
 app.middleware("http")(metrics.record_predict_metrics)
 app.include_router(metrics.router)
 
-ROUTERS = (system, auth, inspection, history, monitoring, lines, training, invite)
+ROUTERS = (system, auth, inspection, history, monitoring, lines, training, invite, llm)
 for module in ROUTERS:
     app.include_router(module.router)
 
