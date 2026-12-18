@@ -7,10 +7,13 @@ resources:
   - ../../base
   - ingress.yaml
   - ksdd2-secret.sealed.yaml
+  - cluster-read.yaml
 components:
   - ../../features/security
   - ../../features/async
   - ../../features/model-server
+  - ../../features/observability
+  - ../../features/logging
   - ../../features/llm
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app

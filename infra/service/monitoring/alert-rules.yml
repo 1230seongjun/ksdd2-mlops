@@ -1,0 +1,55 @@
+# TX18 장애 감지 규칙 (DEV/STAGE 공용). Alertmanager 미구성: Prometheus /api/v1/alerts 와 자체 모니터링 화면에서 확인한다.
+# 공유 DB 지표(zerodefect_pipeline_*)는 단일 출처라 max() 로 읽는다. 프로세스 지표는 sum() 이 정확하다.
+groups:
+  - name: zerodefect-pipeline
+    rules:
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.job }} 수집 실패 ({{ $labels.instance }})"}
+      - alert: ConsumerAbsent
+        expr: absent(up{job="inspection-consumer"} == 1)
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "검사 Consumer 가 하나도 수집되지 않음"}
+      - alert: ConsumerWaitingModel
+        expr: max(zerodefect_consumer_state{state="waiting_model"}) == 1
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "Consumer 가 모델 서버 응답을 2분 넘게 기다림"}
+      - alert: PipelineSnapshotDown
+        expr: max(zerodefect_pipeline_db_up) == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "파이프라인 DB 상태 조회 실패"}
+      - alert: PipelineWaitTooLong
+        expr: max(zerodefect_pipeline_oldest_wait_seconds) > 60
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "가장 오래 기다린 작업 {{ $value | humanizeDuration }}"}
+      - alert: OutboxBacklog
+        expr: max(zerodefect_pipeline_outbox_oldest_seconds) > 30
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "Outbox 미전송 {{ $value | humanizeDuration }} (Publisher/RabbitMQ 확인)"}
+      - alert: PipelineFailureRateHigh
+        expr: |
+          max(zerodefect_pipeline_window_jobs{event="failed"})
+            / clamp_min(max(zerodefect_pipeline_window_jobs{event="failed"}) + max(zerodefect_pipeline_window_jobs{event="completed"}), 1) > 0.2
+          and (max(zerodefect_pipeline_window_jobs{event="failed"}) + max(zerodefect_pipeline_window_jobs{event="completed"})) >= 5
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "최근 5분 검사 실패율 20% 초과"}
+      - alert: QueueBacklog
+        expr: max(rabbitmq_queue_messages_ready{queue="zerodefect.inspection.jobs"}) > 100
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "RabbitMQ 대기 메시지 {{ $value }}건"}
+      - alert: PredictErrorRateHigh
+        expr: |
+          sum(rate(defectcatch_predict_requests_total{status_code=~"5.."}[5m]))
+            / clamp_min(sum(rate(defectcatch_predict_requests_total[5m])), 1e-9) > 0.1
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "화면 검사(/predict) 5xx 비율 10% 초과"}

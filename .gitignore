@@ -47,3 +47,6 @@ samples/
 
 # infra/local/up.sh 단계별 출력
 logs/
+
+# Private DEV backups, runtime credentials and generated configuration
+.local-dev/

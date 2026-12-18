@@ -25,13 +25,15 @@ configMapGenerator:
     files: [retention/retention.py]
   - name: inference-schema
     files:
-      - ../../infra/mlops/db/001_inference_schema.sql
-      - ../../infra/mlops/db/002_accounts.sql
+      # 신규 구축: schema.sql → 003 → 900 (postgres.yaml) · 기존 DB 전환: 020~026 (async/publisher.yaml)
+      - ../../infra/mlops/db/schema.sql
       - ../../infra/mlops/db/003_grafana_reader.sql
-      - ../../infra/mlops/db/004_inference_review.sql
-      - ../../infra/mlops/db/005_detector_threshold.sql
-      - ../../infra/mlops/db/006_line_controls.sql
       - ../../infra/mlops/db/020_inspection_jobs.sql
       - ../../infra/mlops/db/021_inspection_outbox.sql
+      - ../../infra/mlops/db/022_account_management.sql
+      - ../../infra/mlops/db/023_line_access.sql
+      - ../../infra/mlops/db/024_review_changes.sql
+      - ../../infra/mlops/db/025_account_activity.sql
+      - ../../infra/mlops/db/026_incidents.sql
       - db/900_owner.sql
     options: {disableNameSuffixHash: true}

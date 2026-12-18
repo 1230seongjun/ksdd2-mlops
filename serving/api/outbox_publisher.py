@@ -13,6 +13,7 @@ import time
 import pika
 
 import db
+import pipeline_metrics as pm   # TX15 지표 (전송 로직과 무관)
 from job_queue import QUEUE, cleanup, close, open_channel, recover_expired, requeue_lost
 
 logger = logging.getLogger("outbox_publisher")
@@ -40,6 +41,7 @@ def publish_one(db, publish):
             return False
         event_id, job_id, attempt_no = row
         publish(job_id, attempt_no)
+        pm.publisher_published.inc()
         conn.execute("UPDATE inspection_jobs SET status = 'QUEUED', next_retry_at = NULL, updated_at = now() "
                      "WHERE job_id = %s", (job_id,))
         conn.execute("UPDATE inspection_outbox SET published_at = now(), publish_attempts = publish_attempts + 1 "
@@ -61,12 +63,15 @@ def main():
                               pika.BasicProperties(delivery_mode=2), mandatory=True)
 
     logger.info("Publisher 시작")
+    pm.init_publisher(db)
+    pm.serve("PUBLISHER_METRICS_PORT", 9102)
     while not stop.is_set():
         try:
             if time.monotonic() >= next_recover:
                 next_recover = time.monotonic() + RECOVER_SECONDS
                 if count := recover_expired(db):
                     logger.warning("Consumer 가 끝내지 못한 작업 %s건 다시 예약", count)
+                    pm.publisher_recovered.labels("lease_expired").inc(count)
             if time.monotonic() >= next_cleanup:
                 next_cleanup = time.monotonic() + CLEANUP_SECONDS
                 logger.info("정리: 작업 %s건, 사진 %s장", *cleanup(db, root))
@@ -77,9 +82,11 @@ def main():
                 continue
             if channel.queue_declare(queue=QUEUE, passive=True).method.message_count == 0 and (count := requeue_lost(db)):
                 logger.warning("큐에서 사라진 작업 %s건 다시 보냄", count)
+                pm.publisher_recovered.labels("lost_message").inc(count)
             connection.sleep(IDLE_SECONDS)
         except Exception as exc:   # 접속 주소(비밀번호)가 로그에 남지 않게 종류만 적는다
             logger.warning("DB 또는 RabbitMQ 오류, 잠시 뒤 다시 시도: %s", type(exc).__name__)
+            pm.publisher_errors.labels(type(exc).__name__).inc()
             close(connection)
             connection = None
             stop.wait(2)

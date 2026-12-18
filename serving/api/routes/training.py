@@ -114,3 +114,32 @@ def read_training_log(job_id: str):
 @router.post("/training/jobs/{job_id}/stop", status_code=202, dependencies=[Depends(require_training_admin)])
 def stop_training_job(job_id: str):
     return call_training_gpu("POST", training_job_path(job_id) + "/stop")
+
+
+# TX09 후속: 재학습 화면 보조 조회 (읽기 전용 · 학습/승격 정책 변경 없음). 계산: training_status.py
+@router.get("/training/overview", dependencies=[Depends(require_training_admin)])
+async def training_overview():
+    import training_status
+    from starlette.concurrency import run_in_threadpool
+
+    try:
+        jobs = await run_in_threadpool(call_training_gpu, "GET", "/jobs")
+        trainer = {"status": "ok"}
+    except HTTPException as exc:
+        jobs, trainer = [], {"status": "unavailable", "reason": exc.detail}
+    last = next((job.get("started_at") for job in jobs if job.get("status") == "succeeded" and job.get("started_at")), None)
+    models, dataset = await run_in_threadpool(training_status.model_versions), None
+    try:
+        dataset = await run_in_threadpool(training_status.dataset_summary, last)
+    except Exception as exc:   # DB 장애: 데이터 구성만 수집 불가로 표시
+        dataset = {"status": "unavailable", "reason": type(exc).__name__}
+    return {"trainer": trainer, "models": models, "dataset": dataset, "last_succeeded_started_at": last}
+
+
+@router.get("/training/jobs/{job_id}/progress", dependencies=[Depends(require_training_admin)])
+async def training_progress(job_id: str):
+    import training_status
+    from starlette.concurrency import run_in_threadpool
+
+    job = await run_in_threadpool(call_training_gpu, "GET", training_job_path(job_id))
+    return await run_in_threadpool(training_status.job_progress, job)
