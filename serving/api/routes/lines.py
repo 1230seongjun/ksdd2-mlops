@@ -2,7 +2,6 @@
 
 관리자는 모든 라인, 작업자는 배정된 라인만 (line_access).
 """
-import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -18,7 +17,6 @@ router = APIRouter()
 router.include_router(jobs.router)   # 라인이 쓰는 비동기 검사 접수
 
 
-LINE_NAME = re.compile(r"line-[0-9]{1,3}")
 LINE_WINDOW_MINUTES = 10
 LINE_FEED_ROWS = 100
 FAILED_HOURS = 24   # 최근 이 시간 동안 실패한 검사만 센다
@@ -26,7 +24,7 @@ LINE_SILENT_SECONDS = 30   # 이 시간 넘게 검사가 안 들어오면 "수�
 
 
 def check_line_name(line: str) -> None:
-    if not LINE_NAME.fullmatch(line):
+    if not line_access.LINE_CODE.fullmatch(line):
         raise HTTPException(404, "라인을 찾을 수 없습니다.")
 
 
