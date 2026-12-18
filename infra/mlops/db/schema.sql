@@ -1,12 +1,13 @@
--- 불량제로 inference DB 최종 스키마 (신규 구축 전용).
+-- 불량제로 inference DB 최종 스키마 (신규 구축 전용, DEV · STAGE 공통).
 -- 빈 DB 에 이 파일 하나로 최종 테이블 · 제약 · 인덱스를 만든다. ALTER 를 쌓아 올리지 않는다.
--- 기존 DB 전환은 번호 마이그레이션(001~026)이 맡는다. 두 경로의 결과가 같아야 한다:
+-- 적용 순서: schema.sql → 003_grafana_reader.sql (→ STAGE 는 deploy/base/db/900_owner.sql)
+--   DEV: containers/db/10-inference.sh (db 이미지 최초 기동) · STAGE: deploy/base/postgres.yaml postInitApplicationSQLRefs
+-- 기존 DB 전환은 번호 마이그레이션(004~026, 모두 IF NOT EXISTS · 멱등)이 맡는다. 두 경로의 결과가 같아야 한다:
 --   컬럼 순서 · 제약 이름 · 인덱스 이름을 마이그레이션 체인 결과와 맞췄다 (pg_dump -s 비교로 확인).
--- 이 파일을 적용한 DB 에 004~026 마이그레이션을 다시 돌려도 바뀌는 것이 없다 (모두 IF NOT EXISTS · 멱등).
--- 권한(003 grafana_reader)과 소유자(deploy/base/db/900_owner.sql)는 환경별 설정이라 여기 넣지 않는다.
+--   DEV: infra/local/up.sh upgrade_inference_db · STAGE: deploy/features/async/publisher.yaml initContainer
+-- 권한(003 grafana_reader)과 소유자(900_owner)는 환경별 설정이라 여기 넣지 않는다.
 -- 초기 데이터 없음: 관리자 계정은 앱 bootstrap, 생산라인은 관리자 화면(라인 관리)에서 등록한다.
--- 마지막 반영 마이그레이션: 026 (027 은 DEV 에 적용된 이력이라 파일만 유지: 정책 복구 · DMAIC 기록 종류를 넓힌 것으로,
---   기능 삭제 후 쓰지 않는다. 027 이 적용된 DB 는 허용 값이 더 넓을 뿐 이 스키마와 호환된다)
+-- 마지막 반영 마이그레이션: 026. 새 컬럼 · 테이블은 이 파일과 번호 마이그레이션에 함께 넣는다.
 BEGIN;
 
 -- 계정 · 초대 · 세션 (002, 022, 025)
