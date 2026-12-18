@@ -14,11 +14,11 @@ components:
   - ../../features/llm
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "4ea76d4d26cc"
+    newTag: "54da01769bbe"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "4ea76d4d26cc"
+    newTag: "54da01769bbe"
   - name: registry.zerodefect.internal:5000/ksdd2/trainer
-    newTag: "4ea76d4d26cc"
+    newTag: "54da01769bbe"
 
 patches:
   - patch: |-
