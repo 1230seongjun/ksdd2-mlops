@@ -27,9 +27,10 @@ patches:
   - target: {kind: Deployment, name: ^inspection-consumer$}
     patch: |-
       - {op: test, path: /spec/template/spec/containers/0/name, value: consumer}
+      - {op: replace, path: /spec/replicas, value: 5}
       - {op: add, path: /spec/template/spec/containers/0/env/-, value: {name: MODEL_SERVER_URL, value: "http://model-server:8000"}}
       - op: replace
         path: /spec/template/spec/containers/0/resources
         value:
           requests: {cpu: 100m, memory: 256Mi}
-          limits: {cpu: 500m, memory: 512Mi}
+          limits: {cpu: 500m, memory: 384Mi}
