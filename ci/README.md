@@ -5,7 +5,7 @@
 ## 1. 서버 없이 실행만 (인터넷 되는 VM 하나)
 
 ```bash
-git clone https://kch-gitea.lab.terminal-lab.kr/zerodefect/ksdd2-mlops.git
+git clone https://git.zerodefect.bond/zerodefect/ksdd2-mlops.git
 cd ksdd2-mlops
 infra/local/up.sh --build
 ```
@@ -30,7 +30,7 @@ infra/local/up.sh --build
 ## 3. 데이터셋 · 모델을 자기 Gitea에 두려면 (빈 저장소 `ksdd2-assets`를 만든 뒤)
 
 ```bash
-git clone --mirror https://kch-gitea.lab.terminal-lab.kr/zerodefect/ksdd2-assets.git
+git clone --mirror https://git.zerodefect.bond/zerodefect/ksdd2-assets.git
 git -C ksdd2-assets.git lfs fetch --all
 git -C ksdd2-assets.git push <자기 Gitea 주소> --all
 git -C ksdd2-assets.git push <자기 Gitea 주소> --tags
