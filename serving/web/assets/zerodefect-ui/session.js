@@ -17,7 +17,13 @@
         const panel = document.getElementById(button.getAttribute("aria-controls"));
         return { button, panel, frames: panel.querySelectorAll("iframe[data-src]") };
       });
+      // 작업자 보기는 버튼 없이 작업자에게만 보인다 (배정 라인 현황, monitor-console.js)
+      monitorViews.push({ button: null, panel: document.getElementById("worker-monitor"), frames: [] });
       let selectedMonitorView = "worker";
+      // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
+      const LAZY = { monitor: "monitor-console.js", training: "training-insight.js" };
+      const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
+        .then(() => ZeroDefectQuery.script(`./assets/zerodefect-ui/${LAZY[name]}`));
 
       function canOpenTab(name) {
         if (name === "inspect" || name === "history") return true;
@@ -193,11 +199,19 @@
         function render(jobs) {
           activeJob = jobs.find(job => ["running", "stopping"].includes(job.status)) || null;
           selectedJob = jobs.find(job => job.job_id === picked) || activeJob || jobs[0] || null;
+          if (lookingFor) {
+            const found = jobs.some(job => job.job_id === lookingFor);
+            notice(found ? "" : "알림의 학습 실행을 찾을 수 없습니다 (이력에서 삭제됐거나 학습 서비스가 바뀜).", !found);
+            if (found) requestAnimationFrame(() => history.querySelector(`[data-training-job="${CSS.escape(lookingFor)}"]`)?.scrollIntoView({block: "nearest"}));
+            lookingFor = null;
+          }
           current.textContent = activeJob
             ? `${models[activeJob.model] ?? activeJob.model} · ${states[activeJob.status]}`
             : "진행 중인 학습이 없습니다.";
           empty.textContent = jobs.length ? "" : "아직 학습 이력이 없습니다.";
           renderProgress(activeJob);
+          // TX09 후속: training-insight.js 가 epoch · 남은 시간 · 평가 비교를 덧붙인다 (MLflow 기록 기반)
+          document.dispatchEvent(new CustomEvent("training-jobs", {detail: {jobs, active: activeJob, selected: selectedJob}}));
 
           const focusedJob = history.contains(document.activeElement)
             ? document.activeElement.dataset.trainingJob : null;
@@ -255,6 +269,13 @@
             retry.hidden = true;
           }
           updateButtons();
+        }
+
+        let lookingFor = null;
+        function select(jobId) {   // 알림 내비게이션: 서버 목록에 있으면 선택, 없으면 안내
+          picked = jobId;
+          lookingFor = jobId;
+          refresh();
         }
 
         async function refresh() {
@@ -386,6 +407,7 @@
         });
 
         return {
+          select,
           setVisible(value) {
             visible = value;
             ready = false;
@@ -424,32 +446,70 @@
       })();
 
       function resetMonitoring() {
-        selectedMonitorView = "worker";
+        selectedMonitorView = currentRole === "admin" ? "pipeline" : "worker";   // 관리자 = 운영 콘솔, 작업자 = 배정 라인 현황
         for (const { panel, frames } of monitorViews) {
           panel.hidden = true;
           for (const frame of frames) frame.removeAttribute("src");
         }
       }
 
+      // 보기 이름 → 열 수 있는 역할. 작업자는 배정 라인 현황만, 나머지(인프라 · 로그 · Grafana)는 관리자만
+      const viewOf = view => view.button?.dataset.monitorView ?? "worker";
       function showMonitorView(name) {
         if (monitorPanel.hidden || !canOpenTab("monitor")) return;
-        if (name === "admin" && currentRole !== "admin") return;
+        if ((name === "worker") !== (currentRole === "worker")) return;
+        if (!monitorViews.some(view => viewOf(view) === name)) return;
 
         selectedMonitorView = name;
-        for (const { button, panel, frames } of monitorViews) {
-          const active = button.dataset.monitorView === name;
-          button.setAttribute("aria-pressed", String(active));
-          panel.hidden = !active;
-          if (!active) continue;
-          for (const frame of frames) {
-            if (!frame.hasAttribute("src")) frame.src = frame.dataset.src;
+        for (const view of monitorViews) {
+          const active = viewOf(view) === name;
+          view.button?.setAttribute("aria-pressed", String(active));
+          view.panel.hidden = !active;
+          // 숨긴 Grafana iframe 은 내려서 30초 갱신 요청이 뒤에서 돌지 않게 한다
+          for (const frame of view.frames) {
+            if (!active) frame.removeAttribute("src");
+            else if (!frame.hasAttribute("src")) frame.src = frame.dataset.src;
           }
         }
       }
 
       for (const { button } of monitorViews) {
-        button.addEventListener("click", () => showMonitorView(button.dataset.monitorView));
+        button?.addEventListener("click", () => showMonitorView(button.dataset.monitorView));
       }
+
+      // ---------------------------------------------------------------- 알림 · Incident 공통 내비게이션
+      // target = {tab, view?, type, id?, filename?}. 내부 탭 · 보기 · 대상 유형만 허용하고 URL 이동은 하지 않는다.
+      // 대상 데이터는 이동한 화면이 기존 API 로 다시 읽으므로 서버 인가가 그대로 적용된다.
+      const NAV_TYPES = new Set(["training-job", "inspection", "lines", "stage", "node", "pod", "storage", "topology", "incident"]);
+      let pendingSelection = null;
+      function navigate(target) {
+        if (!target || typeof target !== "object" || !NAV_TYPES.has(target.type)) return false;
+        const tab = tabs.find(button => button.dataset.tab === target.tab);
+        if (!tab || tab.hidden || !canOpenTab(target.tab)) return false;
+        // 모니터링 대상은 보기가 필수이고, 그 보기를 이 역할이 열 수 있어야 한다 (작업자 → 관리자 보기 거부)
+        if (target.tab === "monitor" && (!monitorViews.some(view => viewOf(view) === target.view)
+          || (target.view === "worker") !== (currentRole === "worker"))) return false;
+        showTab(target.tab);
+        if (target.view) showMonitorView(target.view);
+        const detail = { type: target.type, id: target.id == null ? null : String(target.id), filename: target.filename ?? null };
+        if (target.tab === "training" && detail.id) training.select(detail.id);
+        else if (target.tab === "inspect" && detail.id) window.ZeroDefectInspect?.open(detail.id, detail.filename);   // 판정 화면, 없으면 이력
+        else if (target.tab === "history" && detail.id) openHistoryRecord(detail);
+        else {
+          pendingSelection = detail;   // 지연 로딩된 화면이 데이터를 읽은 뒤 take() 로 가져간다
+          document.dispatchEvent(new CustomEvent("zerodefect:select", { detail }));
+        }
+        return true;
+      }
+      window.ZeroDefectNav = {
+        go: navigate,
+        take(types) {
+          if (!pendingSelection || !types.includes(pendingSelection.type)) return null;
+          const found = pendingSelection;
+          pendingSelection = null;
+          return found;
+        },
+      };
 
 
       // 계정 관리
@@ -538,6 +598,9 @@
         refreshAccounts.disabled = false;
         accountRows.replaceChildren();
         invitationRows.replaceChildren();
+        accountUsers = [];
+        accountRender = null;
+        document.getElementById("profile-lines").hidden = true;
         accountStatus.textContent = "";
         invitationStatus.textContent = "";
         inviteForm.reset();
@@ -546,6 +609,65 @@
         passwordStatus.textContent = "";
         if (passwordDialog.open) passwordDialog.close();
       }
+
+      // TX04 후속: 계정 목록 (역할 · 상태 · 배정 라인 · 마지막 로그인 · 초대) + 검색/필터. 목록이 작아 화면에서 거른다.
+      let accountUsers = [];
+      let accountRender = null;
+      const ACCOUNT_INVITES = {pending: "초대 대기", used: "초대로 가입", revoked: "초대 취소됨", expired: "초대 만료"};
+      function renderAccounts(generation) {
+        const query = document.getElementById("account-search").value.trim().toLowerCase();
+        const role = document.getElementById("account-role-filter").value;
+        const state = document.getElementById("account-state-filter").value;
+        const shown = accountUsers.filter(user => {
+          const lines = user.lines.map(line => `${line.code} ${line.name}`).join(" ").toLowerCase();
+          if (query && !user.email.toLowerCase().includes(query) && !lines.includes(query)) return false;
+          if (role && user.role !== role) return false;
+          if (state === "active" && !user.is_active) return false;
+          if (state === "inactive" && user.is_active) return false;
+          if (state === "no-line" && (user.role !== "worker" || user.lines.length)) return false;
+          if (state === "never" && user.last_login_at) return false;
+          return true;
+        });
+        accountRows.replaceChildren();
+        for (const user of shown) {
+          const worker = user.role === "worker";
+          const button = worker ? accountAction(user.is_active ? "비활성화" : "활성화", async () => {
+            if (generation !== accountGeneration || currentRole !== "admin") return;
+            const next = !user.is_active;
+            if (!window.confirm(document.documentElement.lang === "en"
+              ? `${next ? "Activate" : "Deactivate"} ${user.email}?`
+              : `${user.email} 계정을 ${next ? "활성화" : "비활성화"}하시겠습니까?`)) return;
+            try {
+              await accountRequest(`/api/auth/users/${user.id}/status`, {
+                method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({is_active: next}),
+              });
+              await loadAccountManagement();
+            } catch (error) {
+              if (generation === accountGeneration) accountStatus.textContent = error.message;
+            }
+          }) : "변경 불가";
+          const status = document.createElement("span");
+          status.className = "badge";
+          status.dataset.tone = user.is_active ? "normal" : "";
+          status.textContent = user.is_active ? `활성${user.active_sessions ? ` · 유효 세션 ${user.active_sessions}` : ""}` : "비활성";
+          addAccountRow(accountRows, [
+            user.email,
+            worker ? "작업자" : "관리자",
+            status,
+            worker ? (user.lines.map(line => line.name).join(", ") || "미배정") : "전체 라인",
+            user.last_login_at ? accountDate(user.last_login_at) : "기록 없음",
+            ACCOUNT_INVITES[user.invitation_status] ?? "초대 없음",
+            accountDate(user.created_at),
+            button,
+          ]);
+        }
+        const workers = accountUsers.filter(user => user.role === "worker").length;
+        accountStatus.textContent = `전체 ${accountUsers.length}명 (작업자 ${workers}명) · 표시 ${shown.length}명`;
+      }
+      for (const id of ["account-search", "account-role-filter", "account-state-filter"]) {
+        document.getElementById(id).addEventListener("input", () => accountRender?.());
+      }
+      document.getElementById("account-filter").addEventListener("submit", event => event.preventDefault());
 
       async function loadAccountManagement() {
         if (currentRole !== "admin" || accountLoading) return;
@@ -567,40 +689,9 @@
 
           if (generation !== accountGeneration || currentRole !== "admin") return;
 
-          for (const user of users) {
-            const button = accountAction(
-              user.is_active ? "비활성화" : "활성화",
-              async () => {
-                if (generation !== accountGeneration || currentRole !== "admin") return;
-                const next = !user.is_active;
-                if (!window.confirm(
-                  document.documentElement.lang === "en"
-                    ? `${next ? "Activate" : "Deactivate"} ${user.email}?`
-                    : `${user.email} 계정을 ${next ? "활성화" : "비활성화"}하시겠습니까?`
-                )) return;
-
-                try {
-                  await accountRequest(`/api/auth/users/${user.id}/status`, {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ is_active: next }),
-                  });
-                  await loadAccountManagement();
-                } catch (error) {
-                  if (generation === accountGeneration) {
-                    accountStatus.textContent = error.message;
-                  }
-                }
-              }
-            );
-
-            addAccountRow(accountRows, [
-              user.email,
-              accountDate(user.created_at),
-              user.is_active ? "활성화" : "비활성화",
-              button,
-            ]);
-          }
+          accountUsers = users;
+          accountRender = () => renderAccounts(generation);
+          renderAccounts(generation);
 
           const invitationLabels = {
             pending: "가입 대기",
@@ -644,7 +735,6 @@
             ]);
           }
 
-          accountStatus.textContent = `전체 작업자 ${users.length}명`;
           invitationStatus.textContent = `전체 초대 ${invitations.length}건`;
 
         } catch (error) {
@@ -749,6 +839,12 @@
           button.setAttribute("aria-pressed", String(active));
         }
         if (name === "monitor") showMonitorView(selectedMonitorView);
+        else for (const { frames } of monitorViews) for (const frame of frames) frame.removeAttribute("src");
+        if (LAZY[name]) {   // canOpenTab 을 통과한 역할만 여기 온다 (작업자 = 모니터링의 배정 라인 현황)
+          loadLazy(name).then(() => {
+            if (name === "training") training.setVisible(!document.getElementById("panel-training").hidden);   // 다시 그려 보조 화면에 전달
+          }, () => { /* 보조 화면만 빠지고 기본 화면은 동작한다 */ });
+        }
         training.setVisible(name === "training");
         if (name === "invite") showAccountTab("accounts");
         if (name === "history" && currentRole === "admin") loadHistoryWorkers();
@@ -816,6 +912,10 @@
           profileAvatar.textContent = initial.toUpperCase();
           profileRole.textContent = user.role === "admin"
             ? "관리자 계정" : "작업자 계정";
+          const profileLines = document.getElementById("profile-lines");
+          profileLines.textContent = user.role === "admin" ? "생산라인: 전체 접근"
+            : `배정 생산라인: ${(user.lines || []).map(line => line.name).join(", ") || "미배정 (관리자에게 배정 요청)"}`;
+          profileLines.hidden = false;
           profileAccount.hidden = false;
           setProfileOpen(false);
           syncProfileLanguage();
@@ -1127,24 +1227,31 @@
 
       function addHistoryRecord(record) {
         const row = historyRows.insertRow();
+        row.dataset.id = record.id;
+        // TX07 통합 이력: AI 원본과 최종 상태, 실제 판정자, 원본 보존 여부
+        const statusNames = {normal: "정상", defect: "불량", untyped: "미분류", review: "재검토"};
+        const finalStatus = record.final_status ?? record.prediction;
         const values = [
-          record.worker_account || "계정명 미기록",
-          record.detector_version == null ? "—" : `v${record.detector_version}`,
-          record.classifier_version == null ? "—" : `v${record.classifier_version}`,
-          record.prediction === "normal" ? "정상" : "불량",
-          defectNames[record.defect_type] ?? (record.prediction === "normal" ? "해당 없음" : "분류 결과 없음"),
           historyDate.format(new Date(record.created_at)),
+          record.line ?? "수동",
+          statusNames[record.model_prediction ?? record.prediction] ?? "—",
+          statusNames[finalStatus] ?? "—",
+          defectNames[record.defect_type] ?? (finalStatus === "normal" ? "—" : "분류 없음"),
+          record.has_image ? "있음" : "만료",
+          record.reviewer_account ?? (record.review_status === "pending" ? "대기" : "자동"),
+          record.worker_account || "미기록",
         ];
         const filenameCell = row.insertCell();
-        for (const value of values) row.insertCell().textContent = value;
-        row.cells[4].dataset.verdict = record.prediction === "normal" ? "normal"
-          : defectNames[record.defect_type] ? "defect" : "untyped";
+        for (const value of values) { const cell = row.insertCell(); cell.textContent = value; cell.title = value; }
+        row.cells[4].dataset.verdict = finalStatus === "normal" ? "normal"
+          : finalStatus === "defect" ? "defect" : "untyped";
 
         const button = document.createElement("button");
         button.type = "button";
         button.className = "history-view-button";
-        button.textContent = record.filename;
+        button.textContent = record.line ? record.filename.split("/").pop() : record.filename;   // 라인은 별도 열
         button.setAttribute("aria-label", `${record.filename} 상세 보기`);
+        button.title = record.filename;   // 표에서는 말줄임
         button.setAttribute("aria-controls", "history-detail");
         button.setAttribute("aria-pressed", "false");
         row.addEventListener("click", event => {
@@ -1157,6 +1264,27 @@
           showHistoryDetail(record);
         });
         filenameCell.append(button);
+      }
+
+      // 알림 내비게이션: 파일명으로 다시 조회(서버가 배정 라인 · 본인 검사만 돌려줌)한 뒤 같은 id 행을 연다
+      async function openHistoryRecord({ id, filename }) {
+        historySearch.reset();
+        historySearch.elements.filename.value = filename || "";
+        historySearch.elements.source.value = "";
+        const loaded = new Promise(resolve => {
+          window.addEventListener("history-loaded", resolve, { once: true });
+          setTimeout(resolve, 10000);
+        });
+        historySearch.requestSubmit();
+        await loaded;
+        const row = historyRows.querySelector(`tr[data-id="${CSS.escape(id)}"]`);
+        if (!row) {
+          historyStatus.textContent = "알림의 검사를 찾을 수 없습니다 (보관 기간이 지나 삭제됐거나 접근할 수 없는 라인입니다).";
+          return;
+        }
+        row.querySelector(".history-view-button").click();
+        row.scrollIntoView({ block: "center" });
+        historyDetail.focus?.({ preventScroll: true });
       }
 
       function historyCard(title, fields) {
@@ -1248,6 +1376,7 @@
             ["최종 판정", ({normal: "최종 정상", defect: "최종 불량"})[record.reviewed_label] ?? "작업자 판정 없음"],
             ["작업자 결함 유형", defectNames[record.reviewed_defect_type] ?? null],
             ["최종 판정 시간", record.reviewed_at ? historyDate.format(new Date(record.reviewed_at)) : null],
+            ["판정자", record.reviewer_account ?? (record.review_status === "pending" ? "판정 대기" : null)],
           ]),
           ...(record.reviewed_boxes?.length ? [
             historyCard("작업자 지정 결함 위치", record.reviewed_boxes.map(
@@ -1256,6 +1385,7 @@
           ] : [])
         );
         historyDetailData.hidden = false;
+        window.dispatchEvent(new CustomEvent("history-detail", {detail: record}));   // history-review.js: 원본 · 판정 수정 · 변경 이력
         if (stackedHistory.matches) historyDetail.focus();
       }
 
@@ -1297,7 +1427,7 @@
           if (response.status === 422) throw new Error("검색 조건과 날짜 범위를 확인해 주세요.");
           if (!response.ok) throw new Error(`검사 이력 조회 실패 (${response.status})`);
 
-          const { records, total, total_pages: totalPages } = await response.json();
+          const { records, total, total_pages: totalPages, summary } = await response.json();
           if (session !== historySession) return;
           if (!Number.isInteger(totalPages) || !Number.isInteger(total)) {
             throw new Error("페이지 정보를 반환하는 API 버전을 배포해 주세요.");
@@ -1311,6 +1441,7 @@
           historyDetailData.replaceChildren();
           historyDetailData.hidden = true;
           for (const record of records) addHistoryRecord(record);
+          window.dispatchEvent(new CustomEvent("history-loaded", {detail: {summary, filters}}));
           historyPage = page;
           historyFilters = filters;
           historyTotal = total;
@@ -1376,12 +1507,16 @@
         const formData = new FormData(historySearch);
         const filters = new URLSearchParams();
         const names = [
-          "date_from", "date_to", "filename", "prediction", "worker_id", "reviewed",
+          "date_from", "date_to", "filename", "worker_id", "reviewed", "line", "source",
         ];
         for (const name of names) {
           const value = formData.get(name)?.trim();
           if (value) filters.set(name, value);
         }
+        // 검사 상태(목업 V2): 정상 · 불량은 최종 판정, 미분류 · 재검토는 판정 대기
+        const state = formData.get("state");
+        if (state === "pending") filters.set("status", "pending");
+        else if (state) filters.set("prediction", state);
 
         for (const kind of ["anomaly", "confidence"]) {
           const lower = historySearch.elements[`${kind}_min`];

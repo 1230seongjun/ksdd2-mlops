@@ -645,6 +645,7 @@
       $("clear-button").hidden = !action.hidden;
       $("clear-button").disabled = adding || !items.length;
       renderReview(selected);
+      renderModelSummary();
       for (const role of modelDropdowns) {
         const dropdown = $(`${role}-dropdown`);
         const locked = running || adding;
@@ -680,7 +681,9 @@
     }
 
     async function checkImage(item) {
-      if (item.file.size > MAX_BYTES) throw new Error("5MB 초과");
+      // 전처리하면 크기 제한은 변환된 파일에 적용한다 (카메라 사진은 원본이 5MB 를 넘기 쉽다)
+      const fitMode = document.getElementById("manual-fit")?.value || "strict";
+      if (item.file.size > (fitMode === "strict" ? MAX_BYTES : 40 * 1024 * 1024)) throw new Error("5MB 초과");
 
       let bitmap;
       try {
@@ -690,6 +693,17 @@
       }
 
       try {
+        // TX08: 크기가 다르면 선택한 방식으로 184×597 전처리 (#manual-fit, 기본 중앙 자르기). "원본 크기만"이면 기존 크기 오류 처리
+        const fit = fitMode;
+        if ((bitmap.width !== WIDTH || bitmap.height !== HEIGHT) && fit !== "strict") {
+          item.file = await fitImage(bitmap, fit, item.file);
+          if (item.file.size > MAX_BYTES) throw new Error("5MB 초과");
+          item.preprocessed = `원본 ${bitmap.width}×${bitmap.height} → ${WIDTH}×${HEIGHT} · ${fit === "contain" ? "여백 채우기" : "중앙 자르기"}`;
+          const fitted = await createImageBitmap(item.file);
+          try { paint(item.canvas, fitted, THUMB_SCALE, []); } finally { fitted.close(); }
+          item.btn.title = item.preprocessed;
+          return;
+        }
         if (bitmap.width !== WIDTH || bitmap.height !== HEIGHT) {
           item.state = "size-error";
           item.actual = {width: bitmap.width, height: bitmap.height};
@@ -703,6 +717,22 @@
         bitmap.close();
       }
     }
+
+    async function fitImage(bitmap, fit, original) {
+      const canvas = document.createElement("canvas");
+      canvas.width = WIDTH; canvas.height = HEIGHT;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#000"; context.fillRect(0, 0, WIDTH, HEIGHT);
+      const scale = (fit === "contain" ? Math.min : Math.max)(WIDTH / bitmap.width, HEIGHT / bitmap.height);
+      const w = bitmap.width * scale, h = bitmap.height * scale;
+      context.drawImage(bitmap, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("전처리 실패");
+      return new File([blob], original.name.replace(/\.[^.]+$/, "") + ".png", {type: "image/png", lastModified: original.lastModified});
+    }
+
+    // 폴더 · 카메라 · 웹캠 입력 (manual-capture.js)
+    window.addEventListener("manual-files", event => addFiles(event.detail));
 
     function isImageFile(file) {
       return IMAGE_TYPES.includes(file.type) || (!file.type && /\.(png|jpe?g)$/i.test(file.name));
@@ -955,8 +985,9 @@
         }
         if (request !== healthRequest) return;
         setInspectionServiceState(selectedModelChoice() || inspectionBatch?.choice
-          ? "검사 서버 연결됨 · 시작 시 모델 확인"
-          : "검사 서버 연결됨 · 모델 버전 선택");
+          ? "검사 서버 연결됨"
+          : "검사 서버 연결됨 · 고급 설정의 모델 버전 확인");
+        loadChampionSummary();
       } catch {
         if (request === healthRequest) {
           setInspectionServiceState("검사 서버 상태 확인 실패", "connection");
@@ -1168,10 +1199,48 @@
     }
 
     // ---------- 모델 정보 ----------
+    // 기본은 운영 모델(@champion, 모델 서버가 별칭 변경을 따라 교체). 고급 설정에서 두 버전을 모두 고르면 그 버전으로 검사
     function selectedModelChoice() {
       const { detector, classifier } = chosenVersions;
-      return detector && classifier ? `registry-d${detector}-c${classifier}` : "";
+      if (detector && classifier) return `registry-d${detector}-c${classifier}`;
+      return !detector && !classifier ? "champion" : "";
     }
+
+    let championSummary = "운영 모델(@champion)";
+    async function loadChampionSummary() {
+      try {
+        const response = await fetch("/api/models", {cache: "no-store", signal: AbortSignal.timeout(8000)});
+        if (!response.ok) throw new Error(String(response.status));
+        const champion = (await response.json()).models.find(model => model.id === "champion");
+        const version = uri => uri?.match(/\/(\d+)$/)?.[1];
+        championSummary = champion
+          ? `운영 모델(@champion) · 탐지 v${version(champion.model_name) ?? "?"} · 분류 v${version(champion.classifier_name) ?? "?"}${champion.status === "ready" ? "" : " · 불러오는 중"}`
+          : "운영 모델(@champion) 정보 없음";
+      } catch {
+        championSummary = "운영 모델(@champion) · 버전 조회 실패";
+      }
+      renderModelSummary();
+    }
+
+    function renderModelSummary() {
+      const { detector, classifier } = chosenVersions;
+      $("manual-model").textContent = detector && classifier
+        ? `선택 버전 · 탐지 v${detector} · 분류 v${classifier} (고급 설정)`
+        : detector || classifier ? "고급 설정에서 두 모델 버전을 모두 선택하거나 운영 모델로 되돌리세요." : championSummary;
+      $("mi-use-champion").disabled = !detector && !classifier;
+    }
+
+    $("mi-use-champion").addEventListener("click", () => {
+      chosenVersions.detector = chosenVersions.classifier = "";
+      for (const role of ["detector", "classifier"]) {
+        $(`${role}-label`).textContent = "버전 선택";
+        for (const input of $(`${role}-options`).querySelectorAll("input")) input.checked = false;
+      }
+      modelPreparation?.controller.abort();
+      modelPreparation = null;
+      syncControls();
+      checkInspectionService();
+    });
 
     function needsInspection(item, choice) {
       return !item.reviewDismissed && !item.reviewPending && (
@@ -1216,6 +1285,7 @@
     }
 
     async function loadModelInfo() {
+      if (document.hidden || !$("panel-inspect").offsetParent) return;
       if (modelRefreshPending) return;
       modelRefreshPending = true;
       const message = $("model-info");
@@ -1248,17 +1318,20 @@
       }
     }
 
+    function syncModelRefresh() {
+      clearInterval(modelRefreshTimer);
+      modelRefreshTimer = null;
+      if (!document.hidden && $("panel-inspect").offsetParent &&
+          modelDropdowns.some((name) => $(`${name}-dropdown`).open)) {
+        loadModelInfo();
+        modelRefreshTimer = setInterval(loadModelInfo, 10000);
+      }
+    }
+    new MutationObserver(syncModelRefresh).observe($("panel-inspect"), { attributes: true, attributeFilter: ["hidden"] });
+    document.addEventListener("visibilitychange", syncModelRefresh);
     for (const role of modelDropdowns) {
       const dropdown = $(`${role}-dropdown`);
-      dropdown.addEventListener("toggle", () => {
-        if (dropdown.open) {
-          loadModelInfo();
-          if (modelRefreshTimer === null) modelRefreshTimer = setInterval(loadModelInfo, 10000);
-        } else if (!modelDropdowns.some((name) => $(`${name}-dropdown`).open)) {
-          clearInterval(modelRefreshTimer);
-          modelRefreshTimer = null;
-        }
-      });
+      dropdown.addEventListener("toggle", syncModelRefresh);
     }
 
     $("inspection-action").addEventListener("click", () => {

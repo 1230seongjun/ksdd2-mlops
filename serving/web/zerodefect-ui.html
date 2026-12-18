@@ -6,23 +6,28 @@
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <title>ZeroDefect | 품질 검사</title>
+<link rel="stylesheet" href="./assets/zerodefect-ui/styles/tokens.css">
+<link rel="stylesheet" href="./assets/zerodefect-ui/styles/base.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/console.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/night-mode.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/alert-banner.css">
+<link rel="stylesheet" href="./assets/zerodefect-ui/styles/shell.css">
+<link rel="stylesheet" href="./assets/zerodefect-ui/styles/design-system.css">
+<link rel="stylesheet" href="./assets/zerodefect-ui/styles/integrated-inspection.css">
 </head>
 <body>
-<header>
-<div class="header-title">
-  <strong>ZERO<span>DEFECT</span></strong>
+<header class="console-header">
+<button id="toggle-sidebar" class="secondary icon-toggle" type="button" aria-expanded="true" aria-controls="console-sidebar" aria-label="메뉴 접기" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<a class="header-title console-home" href="/" aria-label="ZeroDefect 홈">
+  <strong>Zero<span>Defect</span></strong>
   <span class="console-label">CONSOLE</span>
-</div>
+</a>
 <div class="header-actions">
-  <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">☾ 야간 모드</button>
-  <div class="text-size-controls" role="group" aria-labelledby="text-size-label">
-    <span id="text-size-label">글자 크기</span>
-    <button id="text-size-decrease" type="button" aria-label="글자 크기 줄이기">−</button>
+  <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">☾</button>
+  <div class="text-size-controls" role="group" aria-label="글자 크기">
+    <button id="text-size-decrease" type="button" aria-label="글자 크기 줄이기" title="글자 크기 줄이기">A−</button>
     <button id="text-size-reset" type="button" aria-label="기본 크기로 재설정, 현재 100%">100%</button>
-    <button id="text-size-increase" type="button" aria-label="글자 크기 키우기">+</button>
+    <button id="text-size-increase" type="button" aria-label="글자 크기 키우기" title="글자 크기 키우기">A+</button>
     <span class="text-size-status" id="text-size-status" role="status"></span>
   </div>
   <div class="header-account" id="profile-account" hidden>
@@ -35,6 +40,7 @@
         <div id="profile-avatar" aria-hidden="true">A</div>
         <span id="account-name" hidden></span>
         <span id="profile-role"></span>
+        <span id="profile-lines" class="hint" hidden></span>
         <button hidden id="logout-button" type="button">로그아웃</button>
       </div>
 
@@ -75,29 +81,44 @@
 <button type="submit">로그인</button>
 <p id="login-status" role="status"></p>
 </form>
-<main id="inspection-screen" style="display: none"><nav aria-label="서비스 메뉴" class="tabs"><button aria-pressed="true" data-tab="inspect" type="button">이미지 검사</button><button aria-pressed="false" data-tab="history" type="button">검사 이력</button><button aria-pressed="false" data-tab="monitor" hidden="" type="button">모니터링</button>
-<button aria-pressed="false" data-tab="lines" hidden type="button">라인 모니터</button>
-<button aria-pressed="false" data-tab="training" hidden type="button">재학습</button>
-<button aria-pressed="false" data-tab="invite" hidden="" type="button">계정 관리</button></nav>
-<div class="layout" id="panel-inspect">
+<main id="inspection-screen" class="console-shell" style="display: none"><aside id="console-sidebar" class="console-sidebar" aria-label="콘솔 내비게이션"><nav class="console-nav tabs" aria-label="서비스 메뉴">
+<section class="console-nav-group" aria-label="품질 검사"><h2 class="sidebar-section-label">품질 검사</h2>
+<button type="button" data-tab="inspect" aria-pressed="true" title="이미지 검사" aria-label="이미지 검사"><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><rect height="16" rx="2" width="16" x="4" y="4"></rect><path d="m7 15 3-3 3 3 3-5 3 5"></path></svg><span class="nav-text">이미지 검사</span></button>
+<button type="button" data-tab="history" aria-pressed="false" title="검사 이력" aria-label="검사 이력"><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M4 5h16v15H4zM8 2v6M16 2v6M4 10h16M8 14h4M8 17h7"></path></svg><span class="nav-text">검사 이력</span></button>
+</section>
+<section class="console-nav-group" aria-label="운영"><h2 class="sidebar-section-label">운영</h2>
+<button type="button" data-tab="lines" aria-pressed="false" title="생산라인 관리" aria-label="생산라인 관리" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M3 21V9l6 3V6l6 3V3h6v18zM6 17h2M11 17h2M16 17h2"></path></svg><span class="nav-text">생산라인 관리</span></button>
+<button type="button" data-tab="monitor" aria-pressed="false" title="모니터링" aria-label="모니터링" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M3 3v18h18M6 16l4-5 4 3 6-8"></path></svg><span class="nav-text">모니터링</span></button>
+<button type="button" data-tab="training" aria-pressed="false" title="재학습" aria-label="재학습" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M20 7a8 8 0 0 0-14-1L3 9M3 3v6h6M4 17a8 8 0 0 0 14 1l3-3M15 15h6v6"></path></svg><span class="nav-text">재학습</span></button>
+</section>
+<section class="console-nav-group" aria-label="관리"><h2 class="sidebar-section-label">관리</h2>
+<button type="button" data-tab="invite" aria-pressed="false" title="계정 관리" aria-label="계정 관리" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"></circle><path d="M2 21v-3a7 7 0 0 1 14 0v3M19 7v8M15 11h8"></path></svg><span class="nav-text">계정 관리</span></button>
+</section>
+</nav><div class="sidebar-footer"><span id="sidebar-role-badge" class="sidebar-role-badge"></span></div></aside>
+<div class="console-content console-workspace">
+<div class="console-page-heading"><p id="console-breadcrumb" class="hint">품질 검사 / 이미지 검사</p><h1 id="console-page-title">이미지 검사</h1><p id="console-page-note" class="hint">이상치 탐지·결함 분류 모델을 선택하고 이미지를 검사합니다.</p></div>
+<section id="panel-inspect"><div id="integrated-inspection" hidden></div><details id="manual-inspection" open><summary>수동 이미지 검사</summary><div class="layout" id="manual-inspection-layout">
 <!-- 검사 이미지 -->
 <section class="card side">
 <div class="inspection-heading"><h2>검사 이미지</h2><div class="selection-tools"><label><input checked id="follow-progress" type="checkbox"/> 검사 진행 따라가기</label></div></div>
-<details class="model-dropdown" id="detector-dropdown">
-<summary><span>이상치 탐지 모델</span><strong id="detector-label">버전 선택</strong></summary>
-<div class="model-options" id="detector-options" role="group" aria-label="이상치 탐지 모델 버전"></div>
-</details>
-<details class="model-dropdown" id="classifier-dropdown">
-<summary><span>결함 분류 모델</span><strong id="classifier-label">버전 선택</strong></summary>
-<div class="model-options" id="classifier-options" role="group" aria-label="결함 분류 모델 버전"></div>
-</details>
-<p class="hint" id="model-info" role="status" hidden></p>
-<p>PNG 또는 JPEG · 가로 184px × 세로 597px · 장당 5MB 이하</p>
-<div class="row" id="drop-zone">
+<p class="mi-model" id="manual-model" role="status">운영 모델(@champion) 확인 중</p>
+<div id="drop-zone" class="mi-intake">
+<div class="mi-buttons">
 <button class="secondary" id="pick-files" type="button"><span aria-hidden="true">＋</span> 이미지 추가</button>
-<p class="hint">이미지는 버튼으로 선택하거나 끌어놓으세요. 폴더는 끌어놓아 추가하세요.</p>
-<div id="added-image-count" role="status" hidden></div></div>
+<button class="secondary" id="mc-folder-pick" type="button">폴더</button>
+<button class="secondary" id="mc-camera-pick" type="button">카메라</button>
+<button class="secondary" id="mc-webcam" type="button">웹캠 켜기</button>
+<button class="secondary" id="mc-capture" type="button" disabled hidden>촬영</button>
+</div>
+<p class="hint">PNG·JPEG · 5MB 이하 · 파일과 폴더를 끌어놓아도 됩니다. 결과는 생산라인 통계에 반영되지 않습니다.</p>
+<div id="added-image-count" role="status" hidden></div>
+</div>
+<video id="mc-video" class="mc-video" autoplay playsinline muted hidden></video>
+<p class="hint" id="mc-status" role="status"></p>
+<label class="mi-fit">184×597 맞춤 <select id="manual-fit"><option value="crop">비율 유지 · 중앙 자르기</option><option value="contain">비율 유지 · 여백 채우기</option><option value="strict">184×597 원본만 허용</option></select></label>
 <input accept="image/png,image/jpeg" hidden id="files" multiple type="file"/>
+<input id="mc-folder" type="file" accept="image/png,image/jpeg" webkitdirectory multiple hidden>
+<input id="mc-camera" type="file" accept="image/*" capture="environment" hidden>
 <details hidden="" id="skipped">
 <summary id="skipped-summary"></summary>
 <ul id="skipped-list"></ul>
@@ -114,7 +135,21 @@
   <p aria-live="polite" class="status" id="status" role="status" hidden></p>
 </div>
 <button class="secondary" id="clear-button" type="button" disabled>이미지 삭제</button>
+<details class="mi-advanced" id="manual-advanced">
+<summary>고급 설정</summary>
+<p class="hint">기본은 MLflow <b>@champion</b> 운영 모델입니다. 특정 버전을 비교할 때만 두 모델 버전을 모두 선택하세요.</p>
+<details class="model-dropdown" id="detector-dropdown">
+<summary><span>이상치 탐지 모델</span><strong id="detector-label">버전 선택</strong></summary>
+<div class="model-options" id="detector-options" role="group" aria-label="이상치 탐지 모델 버전"></div>
+</details>
+<details class="model-dropdown" id="classifier-dropdown">
+<summary><span>결함 분류 모델</span><strong id="classifier-label">버전 선택</strong></summary>
+<div class="model-options" id="classifier-options" role="group" aria-label="결함 분류 모델 버전"></div>
+</details>
+<p class="hint" id="model-info" role="status" hidden></p>
+<button class="secondary" id="mi-use-champion" type="button">운영 모델로 되돌리기</button>
 <button class="secondary" id="swap-inspection-panels" type="button" aria-pressed="false"><span aria-hidden="true">⇄</span> <span id="swap-inspection-label">목록을 가운데로</span></button>
+</details>
 <div id="inspection-left">
 <section class="inspection-list-panel" aria-label="검사 이미지 목록">
 <input type="hidden" id="type-filter" value="all"/><h3 class="list-title">검사 이미지 목록</h3><div aria-label="결과 분류" class="categories" id="category-tabs"></div><select id="category-select" aria-label="검사 결과 유형"></select><p class="hint" id="list-empty">선택한 이미지가 없습니다.</p><div class="list" id="list"></div></section></div></section>
@@ -151,7 +186,7 @@
 <details id="verdict-details" hidden><summary>판정 근거</summary><div id="verdict-extra"></div></details>
 <button class="secondary" disabled id="download-image" type="button">이미지 JSON 저장</button>
 <details open id="json-panel"><summary>응답 JSON</summary><pre id="json"></pre></details>
-</div></aside></div>
+</div></aside></div></details></section>
 <!-- Grafana 모니터링 -->
 <section aria-labelledby="history-title" class="card history" hidden="" id="panel-history">
 <h2 id="history-title">검사 이력</h2>
@@ -177,8 +212,18 @@
       </fieldset>
     </div>
   </details>
-  <label class="history-filename-filter">파일명 <input name="filename" type="search" maxlength="255"></label>
-  <label>판정 <select name="prediction"><option value="">전체</option><option value="normal">정상</option><option value="defect">불량</option></select></label>
+  <label>생산라인 <select name="line" id="history-line"><option value="">전체 허용 라인</option></select></label>
+  <label>검사 구분 <select name="source"><option value="line" selected>생산라인</option><option value="manual">수동 검사</option><option value="">전체</option></select></label>
+  <label>검사 상태 <select name="state"><option value="">전체</option><option value="normal">정상</option><option value="defect">불량</option><option value="pending">미분류 · 재검토</option></select></label>
+  <label class="history-filename-filter">파일명 <input name="filename" type="search" maxlength="255" placeholder="파일명 일부"></label>
+  <div class="hf-actions">
+    <button id="load-history" type="submit">조회</button>
+    <button id="history-reset" type="button" class="secondary">초기화</button>
+    <button id="export-history" type="button" class="secondary" disabled>CSV 내보내기</button>
+  </div>
+  <details id="history-advanced" class="hf-advanced">
+    <summary>고급 필터 <span id="history-advanced-count" class="badge" hidden></span></summary>
+    <div class="hf-advanced-fields">
   <label>최종 판정
     <select name="reviewed">
       <option value="">전체</option>
@@ -211,10 +256,12 @@
       <output class="history-score-values">0.0000 ~ 1.0000</output>
     </fieldset>
   </div>
-  <button id="load-history" type="submit">검사 이력 불러오기</button>
-  <button id="export-history" type="button" disabled>CSV 내보내기</button>
+    </div>
+  </details>
+  <p id="history-advanced-summary" class="hf-summary" hidden><span id="history-advanced-text"></span> <button id="history-advanced-reset" type="button" class="link">고급 필터 초기화</button></p>
 </form>
 <p id="history-status" role="status"></p>
+<div id="history-summary" class="hr-summary" hidden></div>
 <div id="history-layout">
 <div id="history-list">
 <nav id="history-pagination" aria-label="검사 이력 페이지" hidden></nav>
@@ -223,12 +270,14 @@
 <thead>
 <tr>
 <th scope="col">파일명</th>
-<th scope="col">작업자</th>
-<th scope="col">이상치 탐지 버전</th>
-<th scope="col">분류 버전</th>
-<th scope="col">판정</th>
-<th scope="col">결함 종류</th>
 <th scope="col">검사 시각</th>
+<th scope="col">라인</th>
+<th scope="col">AI 판정</th>
+<th scope="col">최종 상태</th>
+<th scope="col">결함 종류</th>
+<th scope="col">원본</th>
+<th scope="col">판정자</th>
+<th scope="col">작업자</th>
 </tr>
 </thead>
 <tbody id="history-rows"></tbody>
@@ -244,67 +293,120 @@
 </section><section class="card monitor" hidden="" id="panel-monitor">
 <h2>모니터링</h2>
 <div class="tabs" id="monitoring-views" role="group" aria-label="모니터링 보기" hidden>
-  <button type="button" data-monitor-view="worker" aria-controls="worker-monitor-dashboard" aria-pressed="true">작업자</button>
-  <button type="button" data-monitor-view="admin" aria-controls="admin-monitor-dashboard" aria-pressed="false">관리자</button>
+  <button type="button" data-monitor-view="pipeline" aria-controls="pipeline-monitor" aria-pressed="true">파이프라인</button>
+  <button type="button" data-monitor-view="infra" aria-controls="infra-monitor" aria-pressed="false">인프라 · 리소스</button>
+  <button type="button" data-monitor-view="topology" aria-controls="topology-monitor" aria-pressed="false">토폴로지</button>
+  <button type="button" data-monitor-view="incidents" aria-controls="incident-monitor" aria-pressed="false">장애</button>
+  <button type="button" data-monitor-view="logs" aria-controls="log-monitor" aria-pressed="false">로그</button>
+  <button type="button" data-monitor-view="admin" aria-controls="admin-monitor-dashboard" aria-pressed="false">시계열 분석</button>
 </div>
-<div class="worker-monitor-grid" id="worker-monitor-dashboard" hidden>
-  <iframe class="worker-monitor-flow" title="검사처리 흐름" loading="lazy"
-    data-src="/grafana/d-solo/worker-dashboard/ec9e91-ec9785-ec9e90-eb8c80-ec8b9c-ebb3b4-eb939c?from=now-15m&amp;to=now&amp;timezone=browser&amp;var-low_conf=0.88&amp;refresh=10s&amp;orgId=1&amp;panelId=panel-1"></iframe>
-  <iframe title="오늘 검사" loading="lazy"
-    data-src="/grafana/d-solo/worker-dashboard/ec9e91-ec9785-ec9e90-eb8c80-ec8b9c-ebb3b4-eb939c?from=now/d&amp;to=now&amp;timezone=browser&amp;var-low_conf=0.88&amp;refresh=10s&amp;orgId=1&amp;panelId=panel-2"></iframe>
-  <iframe title="오늘 불량" loading="lazy"
-    data-src="/grafana/d-solo/worker-dashboard/ec9e91-ec9785-ec9e90-eb8c80-ec8b9c-ebb3b4-eb939c?from=now/d&amp;to=now&amp;timezone=browser&amp;var-low_conf=0.88&amp;refresh=10s&amp;orgId=1&amp;panelId=panel-3"></iframe>
-  <iframe title="불량률 (오늘 / 지난 7일)" loading="lazy"
-    data-src="/grafana/d-solo/worker-dashboard/ec9e91-ec9785-ec9e90-eb8c80-ec8b9c-ebb3b4-eb939c?from=now-7d&amp;to=now&amp;timezone=browser&amp;var-low_conf=0.88&amp;refresh=10s&amp;orgId=1&amp;panelId=panel-4"></iframe>
-  <iframe title="확인 필요 (오늘)" loading="lazy"
-    data-src="/grafana/d-solo/worker-dashboard/ec9e91-ec9785-ec9e90-eb8c80-ec8b9c-ebb3b4-eb939c?from=now/d&amp;to=now&amp;timezone=browser&amp;var-low_conf=0.88&amp;refresh=10s&amp;orgId=1&amp;panelId=panel-5"></iframe>
-  <iframe class="worker-monitor-chart" title="시간대별 검사·불량 (최근 24시간)" loading="lazy"
-    data-src="/grafana/d-solo/worker-dashboard/ec9e91-ec9785-ec9e90-eb8c80-ec8b9c-ebb3b4-eb939c?from=now-24h&amp;to=now&amp;timezone=browser&amp;var-low_conf=0.88&amp;refresh=10s&amp;orgId=1&amp;panelId=panel-6"></iframe>
-  <iframe class="worker-monitor-table" title="확인이 필요한 판정 (오늘)" loading="lazy"
-    data-src="/grafana/d-solo/worker-dashboard/ec9e91-ec9785-ec9e90-eb8c80-ec8b9c-ebb3b4-eb939c?from=now/d&amp;to=now&amp;timezone=browser&amp;var-low_conf=0.88&amp;refresh=10s&amp;orgId=1&amp;panelId=panel-7"></iframe>
-  <iframe class="worker-monitor-table" title="최근 불량 판정 30건" loading="lazy"
-    data-src="/grafana/d-solo/worker-dashboard/ec9e91-ec9785-ec9e90-eb8c80-ec8b9c-ebb3b4-eb939c?from=now-7d&amp;to=now&amp;timezone=browser&amp;var-low_conf=0.88&amp;refresh=10s&amp;orgId=1&amp;panelId=panel-8"></iframe>
-</div>
+<section id="pipeline-monitor" class="sm" aria-labelledby="pl-title" hidden>
+  <div class="ii-bar"><h3 id="pl-title">비동기 검사 파이프라인</h3>
+    <div class="row"><span id="pl-updated" class="hint" role="status"></span><button type="button" class="secondary" data-refresh="pipeline">새로고침</button></div></div>
+  <div id="pl-alerts" aria-live="polite"></div>
+  <div id="pl-kpis" class="pl-kpis"></div>
+  <ol id="pl-flow" class="pl-flow" aria-label="처리 단계 (왼쪽부터 순서대로)"></ol>
+  <section id="pl-detail" class="rm-detail" aria-live="polite" tabindex="-1"><h4>단계 상세</h4><p class="hint">단계를 선택하면 관련 지표 · 경보 · 로그 · 리소스를 봅니다.</p></section>
+  <details class="hr-more"><summary>지표 기준</summary><ul class="tr-policy">
+    <li>접수 · 완료 · 실패 · 실패율 · 최장 대기 · E2E 지연: 공유 DB 단일 출처 (Publisher 수집, 최근 5분). 처리 건이 없으면 실패율을 내지 않습니다.</li>
+    <li>건/분 값: 프로세스 지표 합계 (Prometheus rate 5분). 큐 대기: RabbitMQ ready / unacked.</li>
+    <li>상태: 정상(근거 있음) · 지연 · 장애 · 미수집(지표 없음) · 미연결(수집 대상 없음). 병목 의심은 흐름상 첫 장애 단계(없으면 첫 지연 단계)이며 추정입니다. 장애 앞단의 적체는 증상으로 봅니다.</li>
+  </ul></details>
+</section>
+<section id="infra-monitor" class="sm" aria-labelledby="rm-title" hidden>
+  <div class="ii-bar"><h3 id="rm-title">인프라 · 리소스</h3>
+    <div class="row"><span id="rm-updated" class="hint" role="status"></span><button type="button" class="secondary" data-refresh="infra">새로고침</button></div></div>
+  <div id="rm-sources" class="rm-sources"></div>
+  <div class="sm-grid">
+    <section aria-labelledby="rm-targets-title"><h4 id="rm-targets-title">수집 대상 (Prometheus)</h4><div id="rm-targets"></div></section>
+    <section id="rm-storage-section" aria-labelledby="rm-storage-title" tabindex="-1"><h4 id="rm-storage-title">저장 공간</h4><div id="rm-storage"></div></section>
+  </div>
+  <section id="rm-resilience" aria-labelledby="rm-res-title" tabindex="-1">
+    <h4 id="rm-res-title">가용성 · 장애 복구</h4>
+    <div id="rm-spof"></div>
+    <div id="rm-recovery"></div>
+    <details class="hr-more"><summary>판정 기준 · 복구 주체</summary><ul class="hint">
+      <li>SPOF: 최소 복제본 1개, 또는 Ready Pod 가 한 노드에만 있음(실측). 경고: 노드 분산 없음 · PDB 없음 · requests 없음 · RWO 공유.</li>
+      <li>근거 표시: 설정(매니페스트 · K8s spec) · 실측(현재 Pod 배치) · 추정(N-1 은 bin-packing · 다른 namespace 미반영).</li>
+      <li>변화 추적: API 가 조회할 때마다 이전 스냅샷과 비교합니다 (Prometheus 수집 대상 · Node · Pod · EndpointSlice). 프로세스 메모리라 재시작하면 비워집니다.</li>
+      <li>복구 주체: K8s 자가 복구(ReplicaSet 교체 · kubelet 재시작), 앱 자체 복구(임대 만료 재예약 · 사라진 메시지 재발행 · 재시도), 정책 자동 복구는 없음(TX29 예정). 수집 대상 회복은 주체를 알 수 없어 '미확인'으로 둡니다.</li>
+      <li>장애 전후 지표: 직전(-60초) · 장애 중 최댓값 · 회복 120초 뒤. 처리량은 5분 이동 평균이라 짧은 장애는 덜 드러납니다.</li>
+    </ul></details>
+  </section>
+  <form id="rm-filter" class="acc-filter" role="search" aria-label="Node · Pod 검색">
+    <label>검색 <input id="rm-search" type="search" placeholder="Node · Pod · 앱 이름" autocomplete="off"></label>
+    <label>Pod 상태 <select id="rm-state"><option value="">전체</option><option value="running">정상 실행</option><option value="not_ready">준비 안 됨</option><option value="pending">대기(Pending)</option><option value="crashloop">재시작 반복 · 이미지 오류</option><option value="failed">실패</option><option value="succeeded">완료</option></select></label>
+    <label>Node <select id="rm-node"><option value="">전체 Node</option></select></label>
+  </form>
+  <div class="rm-layout">
+    <div class="rm-main">
+      <section aria-labelledby="rm-nodes-title"><h4 id="rm-nodes-title">Node</h4><div id="rm-nodes"></div></section>
+      <section aria-labelledby="rm-pods-title"><h4 id="rm-pods-title">Pod</h4><div id="rm-pods"></div></section>
+      <div id="rm-objects"></div>
+    </div>
+    <aside id="rm-detail" class="rm-detail" aria-live="polite" tabindex="-1"><h4>상세</h4><p class="hint">Node 또는 Pod 행을 선택하세요.</p></aside>
+  </div>
+</section>
+<section id="topology-monitor" class="sm" aria-labelledby="tp-title" hidden>
+  <div class="ii-bar"><h3 id="tp-title">토폴로지</h3><span id="tp-updated" class="hint" role="status"></span></div>
+  <details class="hr-more"><summary>보는 법</summary><p class="hint">Service → Pod 은 EndpointSlice(설정상 연결), 실제 통신은 Hubble Flow(관측) 표로 구분합니다. 빨간 테두리 = 장애 리소스. Service 에 포인터를 올리면 연결 Pod 가 강조됩니다.</p></details>
+  <div id="tp-body"></div>
+</section>
+<section id="log-monitor" class="sm" aria-labelledby="lg-title" hidden>
+  <div class="ii-bar"><h3 id="lg-title">로그</h3><span id="lg-updated" class="hint" role="status"></span></div>
+  <form id="lg-filter" class="acc-filter" role="search" aria-label="로그 검색">
+    <label>서비스 <select id="lg-service"><option value="">전체</option></select></label>
+    <label>수준 <select id="lg-level"><option value="">전체</option><option value="error">error</option><option value="warning">warning</option><option value="info">info</option><option value="critical">critical</option></select></label>
+    <label>검색 <input id="lg-text" type="search" maxlength="100" placeholder="메시지 일부" autocomplete="off"></label>
+    <label>기간 <select id="lg-minutes"><option value="15">최근 15분</option><option value="60">최근 1시간</option><option value="360">최근 6시간</option><option value="1440">최근 24시간</option></select></label>
+    <label class="lg-auto"><input id="lg-auto" type="checkbox" checked> 15초마다 갱신</label>
+  </form>
+  <div id="lg-counts"></div>
+  <div id="lg-body"></div>
+</section>
+<section id="incident-monitor" class="sm" aria-labelledby="ic-title" hidden>
+  <div class="ii-bar"><h3 id="ic-title">장애 기록</h3>
+    <div class="row"><span id="ic-updated" class="hint" role="status"></span>
+      <label>상태 <select id="ic-status"><option value="open">진행 중</option><option value="all">전체</option><option value="resolved">해결됨</option></select></label>
+      <button type="button" class="secondary" data-refresh="incidents">새로고침</button></div></div>
+  <div class="rm-layout">
+    <div class="rm-main"><div id="ic-list"></div></div>
+    <aside id="ic-detail" class="rm-detail" aria-live="polite" tabindex="-1"><h4>장애 상세</h4><p class="hint">장애를 선택하면 근거 · 타임라인 · 전후 지표 · 로그를 봅니다.</p></aside>
+  </div>
+  <details class="hr-more"><summary>기록 기준</summary><ul class="hint">
+    <li>출처: Prometheus 발생 중 경보, K8s Node 상태 · Warning 이벤트(최근 10분), 저장 공간 사용률. 30초마다 서버가 동기화합니다.</li>
+    <li>같은 원인은 한 건: 파이프라인 단계에 걸린 경보는 단계 단위로 묶고, 해결 후 10분 안에 다시 뜨면 같은 기록을 다시 엽니다.</li>
+    <li>발생 = 경보가 처음 조건을 넘은 시각(Prometheus activeAt) · 탐지 = 이 시스템이 기록한 시각 · 해결 = 조건이 사라진 시각. 출처를 읽지 못하는 동안에는 해결로 바꾸지 않습니다.</li>
+    <li>관측 사실 · 추정 원인(규칙 기반) · 미확인을 나눠 둡니다. 자동 분석(LLM) · 자동 복구는 아직 없습니다.</li>
+  </ul></details>
+</section>
+<section id="worker-monitor" class="sm" aria-labelledby="wm-title" hidden>
+  <div class="ii-bar"><h3 id="wm-title">배정 라인 현황</h3>
+    <div class="row"><span id="wm-updated" class="hint" role="status"></span><button type="button" class="secondary" id="wm-refresh">새로고침</button></div></div>
+  <div id="wm-lines"></div>
+  <section aria-labelledby="wm-reviews-title"><h4 id="wm-reviews-title">검토 대기</h4><ul id="wm-reviews" class="sm-alert-list"></ul></section>
+  <p class="hint">배정된 라인만 표시합니다 (서버에서 거름). 처리량 · 불량률 · 처리 지연은 최근 10분, 실패는 최근 24시간 기준입니다.</p>
+</section>
 <div id="admin-monitor-dashboard" hidden>
+  <div class="row gf-bar"><label>대시보드 <select id="grafana-dashboard">
+    <option value="/grafana/d/pipeline-dashboard?refresh=30s&amp;kiosk">비동기 파이프라인 · 네트워크 · 자원 (시계열)</option>
+    <option value="/grafana/d/admin-dashboard?refresh=30s">검사 현황 (관리자)</option>
+  </select></label><span class="hint">상세 분석용 단일 대시보드 · 이 보기를 열 때만 불러오고 다른 보기로 가면 내립니다 · 30초 갱신</span></div>
   <iframe class="monitor-dashboard" id="monitor-dashboard"
-    data-src="/grafana/d/admin-dashboard?refresh=1m" title="Grafana 관리자 대시보드"></iframe>
+    data-src="/grafana/d/pipeline-dashboard?refresh=30s&amp;kiosk" title="Grafana 시계열 분석 대시보드"></iframe>
 </div>
-<p class="hint">대시보드가 보이지 않으면 조회 권한이 있는 계정으로 <a href="/grafana/" target="_blank" rel="noopener">Grafana</a>에 로그인한 뒤 이 페이지를 새로고침하세요.</p>
 </section>
-<section class="card line-monitor" hidden id="panel-lines" aria-labelledby="lines-title">
-  <h2 id="lines-title">라인 모니터</h2>
-  <div class="row line-refresh">
-    <label for="lines-refresh">갱신</label>
-    <select id="lines-refresh">
-      <option value="3000">3초</option>
-      <option value="10000">10초</option>
-      <option value="30000">30초</option>
-      <option value="0">자동 갱신 안 함</option>
-    </select>
-    <button class="secondary" id="lines-refresh-now" type="button">지금 갱신</button>
-    <p class="hint" id="lines-status" role="status"></p>
-  </div>
-  <div class="line-cards" id="line-cards"></div>
-  <div class="line-columns">
-    <section aria-labelledby="line-feed-title">
-      <h3 id="line-feed-title">실시간 검사</h3>
-      <label class="line-filter"><input id="line-defects-only" type="checkbox"> 불량만 보기</label>
-      <table>
-        <thead><tr><th>시각</th><th>라인</th><th>파일</th><th>판정</th><th>이상 점수</th><th>유형</th></tr></thead>
-        <tbody id="line-feed"></tbody>
-      </table>
-    </section>
-    <section aria-labelledby="line-reviews-title">
-      <h3 id="line-reviews-title">미분류</h3>
-      <ul class="line-reviews" id="line-reviews"></ul>
-    </section>
-  </div>
+<section class="card line-manage" hidden id="panel-lines" aria-labelledby="lines-title">
+  <div class="ii-bar"><h2 id="lines-title">등록 생산라인</h2><button class="secondary" id="lm-refresh" type="button">새로고침</button></div>
+  <form class="row lm-form" id="lm-form">
+    <label>라인 코드 <input name="code" required pattern="line-[0-9]{1,3}" placeholder="line-2" aria-describedby="lm-code-hint"></label>
+    <label>표시 이름 <input name="name" required maxlength="50" placeholder="Line-2"></label>
+    <button class="primary" type="submit">라인 등록 · 이름 변경</button>
+    <small class="hint" id="lm-code-hint">코드는 라인 시뮬레이터 파일명 앞부분(line-N/)과 같아야 합니다.</small>
+  </form>
+  <p class="hint" id="lm-status" role="status"></p>
+  <div class="lm-grid" id="lm-lines"></div>
 </section>
-<dialog id="line-image-dialog" aria-labelledby="line-image-title">
-  <h2 id="line-image-title"></h2>
-  <img id="line-image" alt="">
-  <form method="dialog" class="row"><button class="secondary">닫기</button></form>
-</dialog>
 <section id="panel-training" hidden aria-labelledby="training-title">
   <h2 id="training-title">재학습</h2>
   <form id="training-form" class="card">
@@ -339,9 +441,21 @@
       <progress id="training-progress-bar" max="100" aria-labelledby="training-progress-title"
         aria-describedby="training-progress-phase"></progress>
       <p id="training-progress-phase">학습 상태를 확인하는 중입니다.</p>
+      <p id="training-progress-epoch" class="hint" hidden></p>
     </section>
     </div>
   </form>
+  <div class="training-grid training-secondary" id="training-insight">
+    <section class="card" aria-labelledby="training-models-title">
+      <div class="ii-bar"><h3 id="training-models-title">운영 · 후보 모델</h3><span id="training-models-status" class="hint" role="status"></span></div>
+      <div id="training-models"></div>
+      <p class="hint">등록하면 @challenger(후보)가 되고, 운영 반영(@champion 승격)은 관리자가 MLflow에서 수동으로 합니다. 모델 서버는 30초마다 @champion을 확인해 교체합니다.</p>
+    </section>
+    <section class="card" aria-labelledby="training-data-title">
+      <div class="ii-bar"><h3 id="training-data-title">학습 대상 데이터</h3><span id="training-data-status" class="hint" role="status"></span></div>
+      <div id="training-data"></div>
+    </section>
+  </div>
   <div class="training-grid training-secondary">
     <section class="card" aria-labelledby="training-history-title">
       <h3 id="training-history-title">학습 이력</h3>
@@ -361,6 +475,7 @@
       <h3 id="training-detail-title">학습 상세</h3>
       <p id="training-detail">선택한 작업이 없습니다.</p>
       <button id="training-retry" type="button" class="secondary" hidden>같은 설정으로 다시 실행</button>
+      <div id="training-compare"></div>
       <h4 id="training-log-title">로그</h4>
       <pre id="training-log" class="training-log" aria-labelledby="training-log-title"></pre>
     </section>
@@ -373,19 +488,28 @@
 <button type="button" data-account-tab="accounts" aria-pressed="true">계정 관리</button>
 <button type="button" data-account-tab="invite" aria-pressed="false">작업자 초대</button>
 <button type="button" data-account-tab="history" aria-pressed="false">초대 내역</button>
+<button type="button" data-account-tab="lines" aria-pressed="false">라인 배정</button>
 </nav>
 
 <div id="account-subpanel-accounts">
-<h3>작업자 목록</h3>
-<button class="secondary" id="refresh-accounts" type="button">새로고침</button>
+<div class="ii-bar"><h3>계정 목록</h3><button class="secondary" id="refresh-accounts" type="button">새로고침</button></div>
+<form class="acc-filter" id="account-filter" role="search" aria-label="계정 검색">
+  <label>검색 <input id="account-search" type="search" placeholder="이메일 · 라인" autocomplete="off"></label>
+  <label>역할 <select id="account-role-filter"><option value="">전체</option><option value="worker">작업자</option><option value="admin">관리자</option></select></label>
+  <label>상태 <select id="account-state-filter"><option value="">전체</option><option value="active">활성</option><option value="inactive">비활성</option><option value="no-line">라인 미배정 작업자</option><option value="never">로그인 기록 없음</option></select></label>
+</form>
 <p id="account-management-status" role="status"></p>
-<div style="overflow-x: auto">
-<table>
+<div class="acc-scroll">
+<table class="acc-table">
 <thead>
 <tr>
 <th scope="col">이메일</th>
-<th scope="col">가입 일시</th>
+<th scope="col">역할</th>
 <th scope="col">계정 상태</th>
+<th scope="col">배정 생산라인</th>
+<th scope="col">마지막 로그인</th>
+<th scope="col">초대</th>
+<th scope="col">가입 일시</th>
 <th scope="col">관리</th>
 </tr>
 </thead>
@@ -426,7 +550,15 @@
 </table>
 </div>
 </div>
-</section></main>
+<div id="account-subpanel-lines" hidden>
+<h3>라인 배정</h3>
+<p class="hint">관리자는 모든 라인에 접근합니다. 작업자는 배정된 라인의 검사 결과만 조회 · 판정할 수 있습니다.</p>
+<p id="la-status" role="status"></p>
+<div class="table-wrap" id="la-table"></div>
+</div>
+</section>
+</div>
+</main>
 <dialog id="password-change-dialog" aria-labelledby="password-change-title">
 <h2 id="password-change-title">비밀번호 변경</h2>
 <form id="password-change-form">
@@ -484,12 +616,17 @@
     <button class="secondary">닫기</button>
   </form>
 </dialog>
+<script src="./assets/zerodefect-ui/web-query.js"></script>
 <script src="./assets/zerodefect-ui/inspection.js"></script>
 <script src="./assets/zerodefect-ui/session.js"></script>
-<script src="./assets/zerodefect-ui/line-monitor.js"></script>
+<script src="./assets/zerodefect-ui/integrated-inspection.js"></script>
+<script src="./assets/zerodefect-ui/line-admin.js"></script>
+<script src="./assets/zerodefect-ui/history-review.js"></script>
+<script src="./assets/zerodefect-ui/manual-capture.js"></script>
 <script src="./assets/zerodefect-ui/alert-banner.js"></script>
 <script src="./assets/zerodefect-ui/text-size.js"></script>
 <script src="./assets/zerodefect-ui/night-mode.js"></script>
+<script src="./assets/zerodefect-ui/console-shell.js"></script>
 <script src="./assets/zerodefect-ui/i18n.js"></script>
 </body>
 </html>
