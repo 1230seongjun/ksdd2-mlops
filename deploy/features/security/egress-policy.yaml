@@ -49,6 +49,8 @@ spec:
       toPorts: [{ports: [{port: "8100", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: model-server}}]
       toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: llm}}]
+      toPorts: [{ports: [{port: "8090", protocol: TCP}]}]
 ---
 # 4) 라인 시뮬레이터 · 가상 장비(field-devices): api 로만 보낸다
 apiVersion: cilium.io/v2

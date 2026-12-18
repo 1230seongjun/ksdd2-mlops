@@ -12,11 +12,12 @@ components:
   - ../../features/async
   - ../../features/model-server
   - ../../features/field-devices
+  - ../../features/llm
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "d2fa4fceedbb"
+    newTag: "4ea76d4d26cc"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "d2fa4fceedbb"
+    newTag: "4ea76d4d26cc"
 
 patches:
   - patch: |-
