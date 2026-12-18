@@ -14,7 +14,6 @@ resources:
   - prometheus-config.yaml
   - grafana-datasources.yaml
   - monitoring.yaml
-  - experiments-ui.yaml
   - line-simulator.yaml
   - retention.yaml
 configMapGenerator:

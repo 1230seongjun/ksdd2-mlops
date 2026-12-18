@@ -1,4 +1,4 @@
-# app 이미지 라이브러리 (추론 API · 학습 · MLflow 서버 · 실험 대시보드)
+# app 이미지 라이브러리 (추론 API · 학습 · MLflow 서버)
 
 # 추론 API
 fastapi
@@ -32,8 +32,5 @@ mlflow==3.6.0
 psycopg2-binary==2.9.11
 SQLAlchemy==2.0.44
 
-# 실험 대시보드
-streamlit==1.52.2
-altair==5.5.0
+# 버전 고정 (지금 이미지와 같은 pandas)
 pandas==2.2.3
-mlflow-skinny==3.6.0
