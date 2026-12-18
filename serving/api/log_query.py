@@ -66,7 +66,7 @@ def query(service=None, level=None, text=None, minutes=15, limit=200, until=None
     entries.sort(key=lambda e: e["ts"], reverse=True)
     counts = _get("/loki/api/v1/query", query=f'sum by (service, level) (count_over_time({selector}{_line_filter(text)}[{minutes}m]))',
                   time=end)["result"]
-    return {"status": "ok", "source": "loki (Alloy · journald)", "services": sorted(services), "levels": list(LEVELS),
+    return {"status": "ok", "source": "loki (Alloy)", "services": sorted(services), "levels": list(LEVELS),
             "window_minutes": minutes, "entries": entries[:limit], "truncated": len(entries) >= limit,
             "counts": [{"service": c["metric"].get("service"), "level": c["metric"].get("level"), "count": int(float(c["value"][1]))}
                        for c in counts]}

@@ -1,0 +1,13 @@
+# API 모니터링 계정(features/observability 의 api-monitor)이 Node 와 Node 사용량을 읽는 권한. 클러스터 범위라 환경 이름을 붙인다
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: zerodefect-stage-node-reader}
+rules:
+  - {apiGroups: [""], resources: [nodes], verbs: [get, list]}
+  - {apiGroups: [metrics.k8s.io], resources: [nodes], verbs: [get, list]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: zerodefect-stage-node-reader}
+subjects: [{kind: ServiceAccount, name: api-monitor, namespace: stage}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: zerodefect-stage-node-reader}

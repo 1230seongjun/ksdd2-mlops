@@ -1,0 +1,19 @@
+# 프로젝트 로그 수집 · 조회 (로그 화면 · 파이프라인 단계 로그 · 장애 상세가 쓰는 /api/monitoring/logs 의 저장소).
+# 클러스터에 이미 Loki 가 있으면 이 줄을 overlay 에서 빼고 API 의 LOKI_URL 만 그 주소로 둔다.
+# - Alloy: 같은 네임스페이스 Pod 로그만 Kubernetes API 로 읽는다 (hostPath · DaemonSet 없음). 라벨 service = app 라벨
+# - Loki: 단일 Pod, 72시간 보관, PVC 5Gi. Grafana 데이터 소스로 등록하지 않는다 (작업자 Viewer 의 전체 로그 열람 방지)
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - loki.yaml
+  - alloy.yaml
+configMapGenerator:
+  - name: loki-config
+    files: [loki-config.yaml]
+  - name: alloy-config
+    files: [config.alloy]
+patches:
+  - target: {kind: Deployment, name: ^api$}
+    patch: |-
+      - {op: test, path: /spec/template/spec/containers/0/name, value: api}
+      - {op: add, path: /spec/template/spec/containers/0/env/-, value: {name: LOKI_URL, value: "http://loki:3100"}}
