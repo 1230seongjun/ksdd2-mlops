@@ -141,7 +141,10 @@
 
   let lastActive = null;
   document.addEventListener('training-jobs', ({detail: {active, selected}}) => {
-    const redraw = () => { applyProgress(selected, active); renderCompare(selected); };
+    const redraw = () => {
+      applyProgress(selected, active); renderCompare(selected);
+      $('training-current').hidden = $('training-current').textContent === $('training-progress-phase').textContent;
+    };
     redraw();
     if (lastActive && !active) loadOverview();   // 학습이 끝나면 모델 · 데이터 다시 읽기
     lastActive = active;

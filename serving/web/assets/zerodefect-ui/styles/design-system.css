@@ -78,7 +78,7 @@
 #panel-training .tr-dataset-grid > section { min-width:0; }
 #panel-training .tr-summary-group { padding:var(--space-3); background:var(--surface-subtle); border-top:1px solid var(--line); }
 #panel-training .tr-summary-group h4 { margin:0 0 var(--space-2); }
-#panel-training .tr-summary-grid { margin-bottom:var(--space-3); }
+#panel-training .tr-summary-grid { margin-bottom:var(--space-3); align-items:stretch; }
 #panel-training .tr-data-summary { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-1); }
 #panel-training .tr-data-summary b { overflow-wrap:anywhere; }
 #panel-training .tr-excluded-counts { list-style:none; padding:0; margin:0; display:grid; gap:var(--space-1); }
@@ -88,7 +88,7 @@
 #panel-training #training-data details { margin-top:var(--space-3); }
 #panel-training .training-results #training-log { max-height:240px; }
 #panel-training .training-results .training-scroll { max-height:280px; overflow:auto; }
-#panel-training .training-results .training-run-id { max-width:18ch; }
+#panel-training .training-results .training-run-id { max-width:18ch; white-space:normal; overflow-wrap:anywhere; }
 @container workspace (min-width:840px) {
   #panel-training .training-top-grid { grid-template-columns:minmax(0,3fr) minmax(0,2fr); }
   #panel-training .tr-dataset-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
