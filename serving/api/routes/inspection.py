@@ -12,7 +12,8 @@ from starlette.concurrency import run_in_threadpool
 
 import db
 import image_store
-from deps import get_current_user
+from deps import get_current_user, require_admin
+from line_access import manual_filename
 from model_service import build_boxes
 from model_state import (
     MLFLOW_TRACKING_URI,
@@ -136,9 +137,10 @@ async def predict(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     model_choice: str = Form("champion"),
-    user: tuple[int, str] = Depends(get_current_user),
+    user: tuple[int, str] = Depends(require_admin),   # 수동 이미지 검사는 관리자 기능 (목업 V2 · TX08)
 ):
     user_id, _ = user
+    filename = manual_filename(file.filename)   # 수동 검사는 라인 통계와 분리 (line-N/ 접두사 불가)
     started_at = time.perf_counter()
 
     registry_pair = request.app.state.registry_models.get(model_choice)
@@ -187,7 +189,7 @@ async def predict(
     try:
         record, review_required = await run_in_threadpool(
             run_inference, state["detector"], state["classifier"], selected_model_name, classifier_name,
-            data, width, height, request_id=request_id, user_id=user_id, filename=file.filename or "",
+            data, width, height, request_id=request_id, user_id=user_id, filename=filename,
         )
     except Exception:
         logger.exception("Prediction failed")
@@ -209,7 +211,7 @@ async def predict(
 
     return {
         "id": request_id,
-        "filename": file.filename,
+        "filename": filename,
         "model_name": selected_model_name,
         "prediction": record["prediction"],
         "anomaly_score": detected["anomaly_score"],

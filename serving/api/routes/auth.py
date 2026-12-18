@@ -26,6 +26,7 @@ def login(payload: LoginRequest, response: Response):
                 )
 
             session_token = create_session(conn, user_id)
+            conn.execute("UPDATE users SET last_login_at = now() WHERE id = %s", (user_id,))   # 계정 관리 화면 (025)
 
     response.set_cookie(
         key="defectcatch_session",
@@ -50,6 +51,11 @@ def read_current_user(
             "SELECT email FROM users WHERE id = %s",
             (user_id,),
         ).fetchone()
+        # 프로필: 배정 생산라인 (관리자는 전체 라인 접근이라 null)
+        lines = None if role == "admin" else [
+            {"code": code, "name": name} for code, name in conn.execute(
+                "SELECT p.code, p.name FROM user_line_assignments a JOIN production_lines p ON p.id = a.line_id "
+                "WHERE a.user_id = %s AND p.is_active ORDER BY p.code", (user_id,)).fetchall()]
 
     if row is None:
         raise HTTPException(401, "로그인이 필요합니다.")
@@ -58,6 +64,7 @@ def read_current_user(
         "id": user_id,
         "role": role,
         "account_name": row[0].split("@", 1)[0],
+        "lines": lines,
     }
 
 @router.post("/auth/logout")
@@ -87,13 +94,20 @@ def list_users(
     with db.connect_db() as conn:
         rows = conn.execute(
             """
-            SELECT id, email, role, is_active, created_at
-            FROM users
-            WHERE role = 'worker'
-            ORDER BY created_at DESC, id DESC
+            SELECT u.id, u.email, u.role, u.is_active, u.created_at, u.last_login_at,
+                   COALESCE((SELECT json_agg(json_build_object('code', p.code, 'name', p.name) ORDER BY p.code)
+                               FROM user_line_assignments a JOIN production_lines p ON p.id = a.line_id
+                              WHERE a.user_id = u.id), '[]'::json),
+                   (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now()),
+                   (SELECT CASE WHEN i.used_at IS NOT NULL THEN 'used' WHEN i.revoked_at IS NOT NULL THEN 'revoked'
+                                WHEN i.expires_at <= now() THEN 'expired' ELSE 'pending' END
+                      FROM invitations i WHERE lower(i.email) = lower(u.email) ORDER BY i.id DESC LIMIT 1)
+            FROM users u
+            ORDER BY (u.role = 'admin') DESC, u.created_at DESC, u.id DESC
             """
         ).fetchall()
 
+    # TX04 후속: 관리자 계정도 목록에 보이지만 상태 변경 API 는 작업자만 허용한다 (PATCH 그대로)
     return [
         {
             "id": row[0],
@@ -101,6 +115,10 @@ def list_users(
             "role": row[2],
             "is_active": row[3],
             "created_at": row[4],
+            "last_login_at": row[5],
+            "lines": row[6],
+            "active_sessions": row[7],
+            "invitation_status": row[8],   # None = 초대 없이 만든 계정 (예: 초기 관리자)
         }
         for row in rows
     ]
