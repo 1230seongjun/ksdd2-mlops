@@ -121,3 +121,47 @@ spec:
           podSelector:
             matchLabels: {app.kubernetes.io/name: cloudnative-pg}
       ports: [{protocol: TCP, port: 8000}]
+---
+# 모델 서버(features/model-server): web · api · consumer · prometheus 가 들어오고, 모델 서버는 mlflow 와 DB 로 나간다
+# sync-wave -1: 모델 서버와 같은 순서로 적용해야 한다. 늦으면 모델 서버가 DB 에 못 붙어 배포가 멈춘다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: model-server, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {app: model-server}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [web, api, inspection-consumer, prometheus]}
+      ports: [{protocol: TCP, port: 8000}]
+---
+# 모델 서버 → mlflow: 모델 받기
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: mlflow-from-model-server, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {app: mlflow}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: model-server}
+      ports: [{protocol: TCP, port: 5000}]
+---
+# 모델 서버 → DB: 로그인 확인, 화면 검사 결과 저장
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: zd-pg-from-model-server, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: zd-pg}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: model-server}
+      ports: [{protocol: TCP, port: 5432}]

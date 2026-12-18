@@ -18,6 +18,7 @@ from psycopg.types.json import Jsonb
 
 import db
 import image_store
+import model_client
 from job_images import ImageIntegrityError, image_relative_path, read_image
 from job_queue import QUEUE, close, open_channel, retry_or_fail
 from model_service import load_model
@@ -131,6 +132,14 @@ def load_models():
     return infer
 
 
+def infer_remote(job, data):
+    """모델 서버에 검사를 맡긴다. 잘못된 사진은 보내기 전에 거른다."""
+    validate_image(data, MAX_FILE_SIZE)
+    record, review_required = model_client.infer(data)
+    record.update(id=str(job["job_id"]), user_id=job["user_id"], filename=job["filename"])
+    return record, review_required
+
+
 def champion_changed(client, uris):
     """지금 쓰는 모델(models:/이름/번호)이 MLflow 의 @champion 과 다르면 True. 확인하지 못하면 그대로 쓴다."""
     for uri in filter(None, uris):
@@ -160,8 +169,11 @@ def main():
     root = os.environ["INSPECTION_STORAGE_DIR"]
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())   # 파드를 줄일 때: 하던 검사를 끝내고 꺼진다
-    infer = load_models()
-    threading.Thread(target=watch_model, args=(stop,), daemon=True).start()   # MLflow 가 느려도 검사는 계속된다
+    if model_client.MODEL_SERVER_URL:
+        infer = infer_remote
+    else:
+        infer = load_models()
+        threading.Thread(target=watch_model, args=(stop,), daemon=True).start()   # MLflow 가 느려도 검사는 계속된다
     logger.info("Consumer 시작")
     while not stop.is_set():
         connection = None
@@ -169,6 +181,10 @@ def main():
             connection, channel = open_channel()
             logger.info("RabbitMQ 연결됨")
             while not stop.is_set():
+                if infer is infer_remote and not model_client.ready():   # 꺼내지 않고 기다려야 재시도 횟수를 쓰지 않는다
+                    logger.warning("모델 서버가 답하지 않아 기다림")
+                    connection.sleep(3)
+                    continue
                 method, _, body = channel.basic_get(QUEUE)   # 한 번에 하나만 꺼내서, 바쁜 Consumer 에 쌓이지 않는다
                 if method is None:
                     connection.sleep(0.5)

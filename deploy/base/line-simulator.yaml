@@ -12,6 +12,7 @@ metadata:
   name: line
   labels: {app: line}
 spec:
+  revisionHistoryLimit: 3
   serviceName: line
   replicas: 0
   podManagementPolicy: Parallel
