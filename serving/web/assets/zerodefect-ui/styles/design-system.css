@@ -55,13 +55,14 @@
   #inspection-center .thumb canvas { width: 28px; }
 }
 
-/* UI-011: account page only; reuse the console tokens and controls. */
+/* Account and training layouts: scoped to their own panels. */
 #panel-invite .acc-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-3); margin-bottom:var(--space-4); }
-#panel-invite .acc-summary > div { display:flex; flex-direction:column; padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius-sm); }
-#panel-invite .acc-summary strong { font-size:calc(22px * var(--text-scale,1)); }
+#panel-invite .acc-summary > div { display:flex; flex-direction:column; padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface); }
+#panel-invite .acc-summary strong, #panel-training .tr-summary-value { font-size:calc(22px * var(--text-scale,1)); }
 #panel-invite .acc-summary small { color:var(--muted); }
-#panel-invite [id^="account-subpanel-"] { padding:var(--space-4) 0 0; }
-#panel-invite [id^="account-subpanel-"] + [id^="account-subpanel-"] { margin-top:var(--space-4); border-top:1px solid var(--line); }
+#panel-invite [id^="account-subpanel-"] { min-width:0; padding:var(--space-4); }
+#panel-invite .account-invitation-grid, #panel-training .training-top-grid, #panel-training #training-insight, #panel-training .training-results { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-3); }
+#panel-invite .account-invitation-grid, #panel-invite #account-subpanel-lines { margin-top:var(--space-3); }
 #panel-invite #account-filter { display:flex; flex-wrap:wrap; align-items:end; gap:var(--space-3); }
 #panel-invite #account-filter label { margin:0; min-width:0; }
 #panel-invite #account-filter label:first-child { flex:1 1 16em; }
@@ -71,24 +72,37 @@
 #panel-invite #invite-form input { margin:0; }
 #panel-invite #invite-form button { width:auto; margin:0; }
 #panel-invite #invite-link, #panel-invite #invite-status { grid-column:1 / -1; }
+#panel-training .training-top-grid > *, #panel-training .training-results > *, #panel-training .tr-summary-grid > * { min-width:0; }
+#panel-training .training-top-grid .training-progress { padding:var(--space-4); border:1px solid var(--line); }
+#panel-training .training-top-grid .training-controls { margin-top:0; }
+#panel-training .training-secondary { margin-top:var(--space-3); }
+#panel-training .tr-dataset-grid, #panel-training .tr-summary-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-3); align-items:start; }
+#panel-training .tr-dataset-grid > section { min-width:0; }
+#panel-training .tr-summary-group { padding:var(--space-3); background:var(--surface-subtle); border-top:1px solid var(--line); }
+#panel-training .tr-summary-group h4 { margin:0 0 var(--space-2); }
+#panel-training .tr-summary-grid { margin-bottom:var(--space-3); }
+#panel-training .tr-data-summary { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-1); }
+#panel-training .tr-data-summary b { overflow-wrap:anywhere; }
+#panel-training .tr-excluded-counts { list-style:none; padding:0; margin:0; display:grid; gap:var(--space-1); }
+#panel-training .tr-excluded-counts li { display:flex; justify-content:space-between; gap:var(--space-2); }
+#panel-training .tr-excluded-counts b { flex-shrink:0; }
+#panel-training .tr-exclusions .sm-scroll { margin-top:var(--space-2); }
+#panel-training #training-data details { margin-top:var(--space-3); }
+#panel-training .training-results #training-log { max-height:240px; }
+#panel-training .training-results .training-scroll { max-height:280px; overflow:auto; }
+#panel-training .training-results .training-run-id { max-width:18ch; }
+@container workspace (min-width:840px) {
+  #panel-training .training-top-grid { grid-template-columns:minmax(0,3fr) minmax(0,2fr); }
+  #panel-training .tr-dataset-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #panel-training .tr-summary-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #panel-invite .account-invitation-grid { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
+}
+@container workspace (min-width:1040px) {
+  #panel-training .training-results { grid-template-columns:minmax(0,2fr) minmax(0,3fr); align-items:start; }
+}
 @container workspace (max-width:480px) {
   #panel-invite .acc-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #panel-invite #account-filter > label { flex:1 1 100%; }
   #panel-invite #account-filter select { width:100%; }
   #panel-invite #invite-form { grid-template-columns:minmax(0,1fr); }
-}
-
-/* UI-012: training layout only; retain the existing workspace breakpoints. */
-#panel-training #training-insight, #panel-training .training-results { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-4); }
-#panel-training .tr-dataset-grid, #panel-training .training-detail-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-4); align-items:start; }
-#panel-training .tr-dataset-grid > section, #panel-training .training-detail-grid > * { min-width:0; }
-#panel-training .tr-data-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16em),1fr)); gap:var(--space-2) var(--space-4); }
-#panel-training .tr-data-summary b { overflow-wrap:anywhere; }
-#panel-training .training-detail-grid h4 { margin-top:var(--space-3); }
-#panel-training #training-data > details { margin-top:var(--space-3); }
-@container workspace (min-width:840px) {
-  #panel-training .tr-dataset-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-}
-@container workspace (min-width:1040px) {
-  #panel-training .training-detail-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }

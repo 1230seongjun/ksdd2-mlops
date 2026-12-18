@@ -420,9 +420,8 @@
 </section>
 <section id="panel-training" hidden aria-labelledby="training-title">
   <h2 id="training-title" hidden>재학습</h2>
+  <div class="training-top-grid">
   <form id="training-form" class="card">
-    <div class="training-settings-grid">
-    <div>
     <h3>학습 설정</h3>
     <div class="training-form-row">
       <div><label for="training-model">모델</label>
@@ -442,20 +441,19 @@
       </div>
     </div>
     <p id="training-feedback" class="status" role="status"></p>
-    <p id="training-current" role="status">학습 상태를 불러오는 중입니다.</p>
-    </div>
-    <section class="training-progress" aria-labelledby="training-progress-title">
+  </form>
+    <section class="card training-progress" aria-labelledby="training-progress-title">
       <div class="training-progress-line">
-        <strong id="training-progress-title">현재 학습 진행</strong>
+        <strong id="training-progress-title">학습 진행</strong>
         <output id="training-progress-percent"></output>
       </div>
+      <p id="training-current" role="status">학습 상태를 불러오는 중입니다.</p>
       <progress id="training-progress-bar" max="100" aria-labelledby="training-progress-title"
         aria-describedby="training-progress-phase"></progress>
       <p id="training-progress-phase">학습 상태를 확인하는 중입니다.</p>
       <p id="training-progress-epoch" class="hint" hidden></p>
     </section>
-    </div>
-  </form>
+  </div>
   <div class="training-secondary" id="training-insight">
     <section class="card" aria-labelledby="training-models-title">
       <div class="ii-bar"><h3 id="training-models-title">운영 · 후보 모델</h3><span id="training-models-status" class="hint" role="status"></span></div>
@@ -468,6 +466,12 @@
     </section>
   </div>
   <div class="training-secondary training-results">
+    <section class="card training-detail" aria-labelledby="training-detail-title">
+      <h3 id="training-detail-title">모델 성능 비교</h3>
+      <p id="training-detail">선택한 작업이 없습니다.</p>
+      <button id="training-retry" type="button" class="secondary" hidden>같은 설정으로 다시 실행</button>
+      <div id="training-compare"></div>
+    </section>
     <section class="card" aria-labelledby="training-history-title">
       <h3 id="training-history-title">학습 이력</h3>
       <p id="training-empty" class="status">학습 이력을 불러오는 중입니다.</p>
@@ -481,22 +485,14 @@
           <tbody id="training-history"></tbody>
         </table>
       </div>
-    </section>
-    <section class="card training-detail" aria-labelledby="training-detail-title">
-      <h3 id="training-detail-title">학습 상세</h3>
-      <p id="training-detail">선택한 작업이 없습니다.</p>
-      <button id="training-retry" type="button" class="secondary" hidden>같은 설정으로 다시 실행</button>
-      <div class="training-detail-grid">
-        <div id="training-compare"></div>
         <section aria-labelledby="training-log-title">
           <h4 id="training-log-title">로그</h4>
           <pre id="training-log" class="training-log" aria-labelledby="training-log-title"></pre>
         </section>
-      </div>
     </section>
   </div>
 </section>
-<section class="card" hidden="" id="panel-invite" aria-labelledby="console-page-title">
+<section hidden="" id="panel-invite" aria-labelledby="console-page-title">
 
 <div id="account-summary" class="acc-summary" aria-label="계정 요약">
   <div><small>전체 사용자</small><strong id="account-total">—</strong></div>
@@ -505,7 +501,7 @@
   <div><small>유효 세션</small><strong id="account-sessions">—</strong><small>현재 접속 인원과 다릅니다.</small></div>
 </div>
 
-<div id="account-subpanel-accounts">
+<div id="account-subpanel-accounts" class="card">
 <h3>계정 목록</h3>
 <form class="acc-filter" id="account-filter" role="search" aria-label="계정 검색">
   <label>검색 <input id="account-search" type="search" placeholder="이메일 · 라인" autocomplete="off"></label>
@@ -534,7 +530,8 @@
 
 </div>
 
-<div id="account-subpanel-invite">
+<div class="account-invitation-grid">
+<div id="account-subpanel-invite" class="card">
 <h3>작업자 초대</h3>
 <form hidden="" id="invite-form">
 <label for="invite-email">초대할 작업자 이메일</label>
@@ -547,7 +544,7 @@
 
 </div>
 
-<div id="account-subpanel-history">
+<div id="account-subpanel-history" class="card">
 <h3>초대 내역</h3>
 <p id="invitation-management-status" role="status"></p>
 <div style="overflow-x: auto">
@@ -565,7 +562,8 @@
 </table>
 </div>
 </div>
-<div id="account-subpanel-lines">
+</div>
+<div id="account-subpanel-lines" class="card">
 <h3>생산라인 배정</h3>
 <p class="hint">관리자는 모든 라인에 접근합니다. 작업자는 배정된 라인의 검사 결과만 조회 · 판정할 수 있습니다.</p>
 <p id="la-status" role="status"></p>

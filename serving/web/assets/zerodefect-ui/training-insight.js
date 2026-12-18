@@ -37,23 +37,28 @@
     const since = d.new_since_last_training;
     const headers = ['구분', '기본 데이터셋', '작업자 확정 추가', '학습 시 합계'];
     const datasetTable = (title, rows) => el('section', {}, el('h4', {textContent: title}), table(headers, rows));
-    const excludedSummary = d.excluded.map(x => `${x.reason}: ${count(x.count)}건 (${x.scope})`).join(' · ');
+    const excluded = el('details', {className: 'hr-more tr-exclusions'},
+      el('summary', {textContent: '제외 데이터 상세'}),
+      table(['사유', '건수', '제외 범위'], d.excluded.map(x => [x.reason, count(x.count), x.scope])));
+    const summaryGroup = (title, ...nodes) => el('section', {className: 'tr-summary-group'}, el('h4', {textContent: title}), ...nodes);
     $('training-data').replaceChildren(
-      el('div', {className: 'ii-keyval tr-data-summary'},
-        kv('최종 확정', `${count(d.finalized_total)}건`),
-        kv('출처 (원본 보존분)', `라인 ${count(d.sources.line)} · 수동 ${count(d.sources.manual)}`),
-        kv('확정 판정 기간', d.period.from ? `${when(d.period.from)} ~ ${when(d.period.to)}` : '확정 데이터 없음'),
-        kv('지난 성공 학습 이후 신규', since.since ? `${count(since.count)}건 (${when(since.since)} 이후)` : '성공한 학습 기록 없음'),
-        kv('확정 결함 유형', types)),
+      el('div', {className: 'tr-summary-grid'},
+        summaryGroup('확정 데이터', el('strong', {className: 'tr-summary-value', textContent: `${count(d.finalized_total)}건`}),
+          el('div', {className: 'ii-keyval tr-data-summary'},
+            kv('원본 보존분', `라인 ${count(d.sources.line)} · 수동 ${count(d.sources.manual)}`),
+            kv('확정 기간', d.period.from ? `${when(d.period.from)} ~ ${when(d.period.to)}` : '확정 데이터 없음'),
+            kv('확정 결함 유형', types))),
+        summaryGroup('신규 데이터', el('strong', {className: 'tr-summary-value', textContent: since.since ? `${count(since.count)}건` : '—'}),
+          el('p', {className: 'hint', textContent: since.since ? `지난 성공 학습 시작 ${when(since.since)} 이후` : '성공한 학습 기록 없음'})),
+        summaryGroup('제외 데이터',
+          el('ul', {className: 'tr-excluded-counts'}, ...d.excluded.map(x => el('li', {},
+            el('span', {textContent: `${x.reason} · ${x.scope}`}), el('b', {textContent: `${count(x.count)}건`})) )), excluded)),
       el('div', {className: 'tr-dataset-grid'},
         datasetTable('이상치 탐지', [
           ['정상', count(base['정상']), count(u.anomaly.normal), total(base['정상'], u.anomaly.normal)],
           ['결함', count(baseAnomaly), count(u.anomaly.anomaly), '기본은 중복 제외 후 합산'],
         ]),
         datasetTable('결함 분류', ['정상', ...baseDefect].map(k => [k, count(base[k]), count(u.classifier[k]), total(base[k], u.classifier[k])]))),
-      el('details', {className: 'hr-more'},
-        el('summary', {textContent: `제외 데이터 · ${excludedSummary || '제외 항목 없음'}`}),
-        table(['사유', '건수', '제외 범위'], d.excluded.map(x => [x.reason, count(x.count), x.scope]))),
       el('details', {className: 'hr-more'}, el('summary', {textContent: '학습 데이터 정책 (build_dataset.py)'}),
         el('ul', {className: 'tr-policy'}, ...d.policy.map(t => el('li', {textContent: t})))));
     $('training-data-status').textContent = `확정 ${count(d.finalized_total)}건`;
