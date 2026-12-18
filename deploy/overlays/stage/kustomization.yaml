@@ -14,11 +14,12 @@ components:
   - ../../features/model-server
   - ../../features/observability
   - ../../features/logging
+  - ../../features/llm
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "b54f6193d039"
+    newTag: "4ea76d4d26cc"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "b54f6193d039"
+    newTag: "4ea76d4d26cc"
 
 patches:
   - patch: |-

@@ -31,6 +31,9 @@ router = APIRouter()
 
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
+# 사진을 받은 모델 서버에 고른 모델이 아직 없을 때, 그 자리에서 불러오며 기다리는 최대 시간(초).
+# nginx 가 응답을 기다리는 기본 시간(60초)보다 짧아야 한다. 넘으면 지금처럼 503 "불러오는 중"으로 답한다.
+REGISTRY_WAIT = 40
 
 @router.get("/models/versions")
 def list_model_versions():
@@ -79,17 +82,23 @@ async def prepare_model(
     model_choice: str,
     user: tuple[int, str] = Depends(get_current_user),
 ):
-    async with request.app.state.registry_prepare_lock:
-        prepared = request.app.state.registry_models
+    return {"status": await start_registry_pair(request.app, model_choice)}
+
+
+async def start_registry_pair(app, model_choice):
+    """고른 모델을 이 서버에 불러오기 시작하고 상태(loading · ready · failed · busy)를 돌려준다.
+    모델 서버가 여러 대면 서버마다 따로 불러온다."""
+    async with app.state.registry_prepare_lock:
+        prepared = app.state.registry_models
         current = prepared.get(model_choice)
         if current is not None and (
             current["status"] != "failed" or time.monotonic() < current["retry_at"]
         ):
-            return {"status": current["status"]}
+            return current["status"]
 
-        task = request.app.state.registry_load_task
+        task = app.state.registry_load_task
         if task is not None and not task.done():
-            return {"status": "busy"}
+            return "busy"
 
         match = re.fullmatch(r"registry-d([1-9][0-9]*)-c([1-9][0-9]*)", model_choice)
         if match is None:
@@ -127,8 +136,17 @@ async def prepare_model(
 
         selection = {**option, "status": "loading"}
         prepared[model_choice] = selection
-        request.app.state.registry_load_task = asyncio.create_task(load_registry_pair(selection))
-        return {"status": "loading"}
+        app.state.registry_load_task = asyncio.create_task(load_registry_pair(selection))
+        return "loading"
+
+
+async def wait_registry_pair(app, model_choice):
+    """화면은 한 서버에서 준비 완료를 받으면 사진을 보내는데, 사진은 다른 서버로 갈 수 있다.
+    그 서버에 모델이 없으면 409 로 거절하지 않고 여기서 불러오며 REGISTRY_WAIT 초까지 기다린다."""
+    deadline = time.monotonic() + REGISTRY_WAIT
+    while await start_registry_pair(app, model_choice) not in ("ready", "failed") and time.monotonic() < deadline:
+        await asyncio.sleep(0.5)
+    return app.state.registry_models.get(model_choice)
 
 
 @router.post("/predict")
@@ -144,10 +162,9 @@ async def predict(
     started_at = time.perf_counter()
 
     registry_pair = request.app.state.registry_models.get(model_choice)
+    registry = model_choice not in request.app.state.sets and model_choice.startswith("registry-")
 
-    if model_choice not in request.app.state.sets and registry_pair is None:
-        if model_choice.startswith("registry-"):
-            raise HTTPException(409, "선택한 모델을 먼저 준비해 주세요.")
+    if model_choice not in request.app.state.sets and not registry:
         raise HTTPException(422, "지원하지 않는 모델 선택값입니다.")
 
     try:
@@ -156,6 +173,11 @@ async def predict(
         width, height = validate_image(data, MAX_FILE_SIZE)
     except ImageInputError as exc:
         raise HTTPException(exc.status_code, str(exc)) from None
+
+    if registry and (registry_pair is None or registry_pair["status"] != "ready"):
+        registry_pair = await wait_registry_pair(request.app, model_choice)
+        if registry_pair is None:   # 기다리는 사이 이 서버가 다른 모델에 자리를 내줌 (서버마다 2쌍까지)
+            raise HTTPException(503, "모델을 불러오는 중입니다. 잠시 후 다시 시도해 주세요.", headers={"Retry-After": "30"})
 
     status = (
         registry_pair["status"]

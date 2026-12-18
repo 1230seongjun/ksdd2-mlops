@@ -5,9 +5,9 @@ metadata: {name: ksdd2}
 spec:
   hard:
     requests.cpu: "20"
-    requests.memory: 16Gi
-    limits.cpu: "48"
-    limits.memory: 40Gi
+    requests.memory: 20Gi
+    limits.cpu: "64"
+    limits.memory: 48Gi
     persistentvolumeclaims: "12"
     requests.storage: 60Gi
 ---

@@ -85,7 +85,7 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 ### 1. 빌드하고 실행하기
 
 ```bash
-git clone https://kch-gitea.lab.terminal-lab.kr/zerodefect/ksdd2-mlops.git
+git clone https://git.zerodefect.bond/zerodefect/ksdd2-mlops.git
 cd ksdd2-mlops
 infra/local/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
 ```

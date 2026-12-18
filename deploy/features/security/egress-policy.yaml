@@ -1,0 +1,226 @@
+# 파드 방화벽 (나가는 쪽): 기본은 나가는 통신을 모두 막고, 실제로 쓰는 목적지만 연다
+# 근거: Hubble 로 stage 를 기록한 결과 (10분 SYN + 3분 전체 패킷). 바깥 인터넷(world)은 아무 파드에도 열지 않는다
+# Cilium 정책(CiliumNetworkPolicy)을 쓰는 이유: 쿠버네티스 기본 정책으로는 "API 서버" 를 목적지로 적을 수 없다
+#
+# 1) 기본 차단: 모든 파드를 골라 나가는 통신을 막고 DNS(kube-dns) 만 연다. 아래 정책에 없는 목적지는 전부 막힌다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny-egress
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector: {}
+  egress:
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system, "k8s:k8s-app": kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+---
+# 2) web(nginx): api, grafana, 모델 서버(/api/predict · models · health)
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-web
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: web}
+  egress:
+    - toEndpoints: [{matchLabels: {app: api}}, {matchLabels: {app: model-server}}]
+      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: grafana}}]
+      toPorts: [{ports: [{port: "3000", protocol: TCP}]}]
+---
+# 3) api: DB, MLflow, 학습 서버, 모델 서버
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-api
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: api}
+  egress:
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: mlflow}}]
+      toPorts: [{ports: [{port: "5000", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: trainer}}]
+      toPorts: [{ports: [{port: "8100", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: model-server}}]
+      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: llm}}]
+      toPorts: [{ports: [{port: "8090", protocol: TCP}]}]
+---
+# 4) 라인 시뮬레이터: api 로만 보낸다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-line
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: line}
+  egress:
+    - toEndpoints: [{matchLabels: {app: api}}]
+      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+---
+# 5) 모델 서버: 모델을 MLflow 에서 받고, 결과를 DB 에 쓴다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-model-server
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: model-server}
+  egress:
+    - toEndpoints: [{matchLabels: {app: mlflow}}]
+      toPorts: [{ports: [{port: "5000", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+---
+# 6) 검사 Consumer: 큐에서 꺼내 모델 서버로 추론하고 DB 에 쓴다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-inspection-consumer
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: inspection-consumer}
+  egress:
+    - toEndpoints: [{matchLabels: {app: rabbitmq}}]
+      toPorts: [{ports: [{port: "5672", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: model-server}}]
+      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: mlflow}}]
+      toPorts: [{ports: [{port: "5000", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+---
+# 7) 검사 Publisher: DB 의 대기 건을 큐에 넣는다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-inspection-publisher
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: inspection-publisher}
+  egress:
+    - toEndpoints: [{matchLabels: {app: rabbitmq}}]
+      toPorts: [{ports: [{port: "5672", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+---
+# 8) MLflow: 실험 기록은 DB, 모델 파일은 공유 볼륨이라 네트워크는 DB 만
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-mlflow
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: mlflow}
+  egress:
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+---
+# 9) 학습 서버: MLflow, DB. 사전학습 가중치는 assets 볼륨에 있으므로(HF_HUB_OFFLINE=1) 인터넷 불필요
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-trainer
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: trainer}
+  egress:
+    - toEndpoints: [{matchLabels: {app: mlflow}}]
+      toPorts: [{ports: [{port: "5000", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+---
+# 10) 실험 대시보드: MLflow 만
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-experiments-ui
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: experiments-ui}
+  egress:
+    - toEndpoints: [{matchLabels: {app: mlflow}}]
+      toPorts: [{ports: [{port: "5000", protocol: TCP}]}]
+---
+# 11) grafana: prometheus, DB. 업데이트 확인용 인터넷(443)은 막는다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-grafana
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: grafana}
+  egress:
+    - toEndpoints: [{matchLabels: {app: prometheus}}]
+      toPorts: [{ports: [{port: "9090", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+---
+# 12) prometheus: 추론 지표 (api-pods 이름이 모델 서버를 켜면 model-server, 끄면 api 를 가리킨다)
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-prometheus
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: prometheus}
+  egress:
+    - toEndpoints: [{matchLabels: {app: model-server}}, {matchLabels: {app: api}}]
+      toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+---
+# 13) 보존 기간 정리 CronJob: DB 만
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-inference-retention
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: inference-retention}
+  egress:
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+---
+# 14) DB(CNPG): 서로 복제(5432)·상태 확인(8000), 그리고 API 서버(6443)로 리더 선출·상태 보고
+#     API 서버를 막으면 장애 때 대기 DB 가 주 DB 로 올라서지 못한다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-zd-pg
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {cnpg.io/cluster: zd-pg}
+  egress:
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}, {port: "8000", protocol: TCP}]}]
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
+---
+# 15) RabbitMQ: 3대 클러스터라 RabbitMQ 끼리만 클러스터 포트로 연결한다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-rabbitmq
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: rabbitmq}
+  egress:
+    - toEndpoints: [{matchLabels: {app: rabbitmq}}]
+      toPorts: [{ports: [{port: "4369", protocol: TCP}, {port: "25672", protocol: TCP}]}]
