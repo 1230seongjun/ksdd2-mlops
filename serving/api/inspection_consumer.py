@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 import db
 import image_store
 import model_client
+import pipeline_metrics as pm   # TX15 지표 (검사 로직과 무관)
 from job_images import ImageIntegrityError, image_relative_path, read_image
 from job_queue import QUEUE, close, open_channel, retry_or_fail
 from model_service import load_model
@@ -90,9 +91,11 @@ def process(db, root, body, infer):
         job_id, attempt_no = UUID(message["job_id"]), int(message["attempt_no"])
     except (ValueError, TypeError, KeyError, AttributeError):
         logger.warning("형식이 잘못된 메시지를 버림")
+        pm.consumer_messages.labels("invalid").inc()
         return
     job = claim_job(db, job_id, attempt_no)
     if job is None:
+        pm.consumer_messages.labels("duplicate").inc()
         return   # 중복 메시지. 남은 일이 있으면 DB 에 예약돼 있다
     try:
         data = read_photo(root, job)
@@ -100,18 +103,22 @@ def process(db, root, body, infer):
     except ImageInputError as exc:   # 다시 해도 같은 결과라 재시도하지 않는다
         logger.warning("검사할 수 없는 사진 %s: %s", job_id, exc)
         fail_job(db, job, type(exc).__name__, permanent=True)
+        pm.consumer_messages.labels("failed").inc()
         return
     except Exception as exc:
         logger.exception("검사 실패 %s (%s번째 시도)", job_id, attempt_no)
         fail_job(db, job, type(exc).__name__)
+        pm.consumer_messages.labels("error").inc()   # 재시도 또는 최대 횟수 초과 시 실패 (DB 지표로 구분)
         return
     # 이력 · 재검토 화면이 사진을 찾는 자리에 저장 (/predict 와 같음)
     image_store.save_image(str(job_id), data, "image/png" if data.startswith(b"\x89PNG") else "image/jpeg")
     if complete_job(db, job, record, review_required):
         Path(root, image_relative_path(job_id, job["digest"])).unlink(missing_ok=True)
         logger.info("검사 완료 %s %s %s", job_id, job["filename"], record["prediction"])
+        pm.consumer_messages.labels("completed").inc()
     else:
         logger.warning("임대 시간이 지나 결과를 버림 %s", job_id)
+        pm.consumer_messages.labels("lease_lost").inc()
 
 
 def load_models():
@@ -175,21 +182,28 @@ def main():
         infer = load_models()
         threading.Thread(target=watch_model, args=(stop,), daemon=True).start()   # MLflow 가 느려도 검사는 계속된다
     logger.info("Consumer 시작")
+    pm.init_consumer()
+    pm.serve("CONSUMER_METRICS_PORT", 9101)
     while not stop.is_set():
         connection = None
+        pm.set_consumer_state("connecting")
         try:
             connection, channel = open_channel()
             logger.info("RabbitMQ 연결됨")
             while not stop.is_set():
                 if infer is infer_remote and not model_client.ready():   # 꺼내지 않고 기다려야 재시도 횟수를 쓰지 않는다
                     logger.warning("모델 서버가 답하지 않아 기다림")
+                    pm.set_consumer_state("waiting_model")
                     connection.sleep(3)
                     continue
                 method, _, body = channel.basic_get(QUEUE)   # 한 번에 하나만 꺼내서, 바쁜 Consumer 에 쌓이지 않는다
                 if method is None:
+                    pm.set_consumer_state("idle")
                     connection.sleep(0.5)
                     continue
-                process(db, root, body, infer)
+                pm.set_consumer_state("busy")
+                with pm.consumer_duration.time():
+                    process(db, root, body, infer)
                 channel.basic_ack(method.delivery_tag)
         except Exception as exc:   # 확인(ack)하지 않은 메시지는 연결이 끊기면 큐로 돌아간다
             logger.warning("DB 또는 RabbitMQ 오류, 잠시 뒤 다시 시도: %s", type(exc).__name__)
