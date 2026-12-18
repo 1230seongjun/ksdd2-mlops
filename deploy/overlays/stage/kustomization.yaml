@@ -17,6 +17,8 @@ images:
     newTag: "d2fa4fceedbb"
   - name: registry.zerodefect.internal:5000/ksdd2/web
     newTag: "d2fa4fceedbb"
+  - name: registry.zerodefect.internal:5000/ksdd2/trainer
+    newTag: "d2fa4fceedbb"
 
 patches:
   - patch: |-

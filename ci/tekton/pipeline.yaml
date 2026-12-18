@@ -37,6 +37,7 @@ metadata: {name: base-image}
 spec:
   params:
     - {name: registry, type: string}
+    - {name: name, type: string, default: zd-torch-base-cpu}
   workspaces:
     - {name: source}
   results:
@@ -50,8 +51,8 @@ spec:
       script: |
         #!/bin/sh
         set -eu
-        tag=$(cat containers/zd-torch-base-cpu/Containerfile containers/app/requirements.txt | sha256sum | cut -c1-12)
-        printf %s "$(params.registry)/ksdd2/zd-torch-base-cpu:$tag" > "$(results.image.path)"
+        tag=$(cat "containers/$(params.name)/Containerfile" containers/app/requirements.txt | sha256sum | cut -c1-12)
+        printf %s "$(params.registry)/ksdd2/$(params.name):$tag" > "$(results.image.path)"
     - name: build-if-missing
       image: quay.io/buildah/stable:v1.46.1
       workingDir: $(workspaces.source.path)
@@ -63,7 +64,7 @@ spec:
         set -eu
         base=$(cat "$(results.image.path)")
         buildah pull -q --tls-verify=false "docker://$base" && exit 0
-        buildah build --format oci --network host --tls-verify=false -f containers/zd-torch-base-cpu/Containerfile -t "$base" .
+        buildah build --format oci --network host --tls-verify=false -f "containers/$(params.name)/Containerfile" -t "$base" .
         buildah push --retry 3 --tls-verify=false "$base" "docker://$base"
 ---
 apiVersion: tekton.dev/v1
@@ -75,6 +76,8 @@ spec:
     - {name: tag, type: string}
     - {name: image, type: string}
     - {name: base, type: string}
+    - {name: dockerfile, type: string, default: ""}
+    - {name: cpu_only, type: string, default: "1"}
   workspaces:
     - {name: source}
   volumes:
@@ -91,7 +94,12 @@ spec:
     - name: build
       script: |
         #!/bin/sh
-        buildah build --format oci --network host --tls-verify=false --build-arg BASE_IMAGE="$(params.base)" -f "containers/$(params.image)/Containerfile" -t "$TARGET" .
+        df="$(params.dockerfile)"
+        [ -n "$df" ] || df="containers/$(params.image)/Containerfile"
+        buildah build --format oci --network host --tls-verify=false \
+          --build-arg BASE_IMAGE="$(params.base)" \
+          --build-arg CPU_ONLY="$(params.cpu_only)" \
+          -f "$df" -t "$TARGET" .
     - name: push
       script: |
         #!/bin/sh
@@ -153,7 +161,16 @@ spec:
     - name: base
       runAfter: [test]
       taskRef: {name: base-image}
-      params: [{name: registry, value: $(params.registry)}]
+      params:
+        - {name: registry, value: $(params.registry)}
+        - {name: name, value: zd-torch-base-cpu}
+      workspaces: [{name: source, workspace: source}]
+    - name: base-gpu
+      runAfter: [test]
+      taskRef: {name: base-image}
+      params:
+        - {name: registry, value: $(params.registry)}
+        - {name: name, value: zd-torch-base-gpu}
       workspaces: [{name: source, workspace: source}]
     - name: build
       runAfter: [base]
@@ -166,8 +183,19 @@ spec:
         - {name: tag, value: $(tasks.clone.results.tag)}
         - {name: base, value: $(tasks.base.results.image)}
       workspaces: [{name: source, workspace: source}]
+    - name: build-trainer
+      runAfter: [base-gpu]
+      taskRef: {name: build-image}
+      params:
+        - {name: registry, value: $(params.registry)}
+        - {name: tag, value: $(tasks.clone.results.tag)}
+        - {name: image, value: trainer}
+        - {name: base, value: $(tasks.base-gpu.results.image)}
+        - {name: dockerfile, value: containers/app/Containerfile}
+        - {name: cpu_only, value: "0"}
+      workspaces: [{name: source, workspace: source}]
     - name: stage
-      runAfter: [build]
+      runAfter: [build, build-trainer]
       taskRef: {name: deploy-stage}
       params: [{name: tag, value: $(tasks.clone.results.tag)}]
       workspaces: [{name: source, workspace: source}, {name: ssh, workspace: git-write}]
