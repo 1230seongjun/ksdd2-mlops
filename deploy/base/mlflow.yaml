@@ -1,4 +1,4 @@
-# MLflow 계층: 실험 기록 · 모델 레지스트리 (Deployment 1개), 다른 티어는 http://mlflow:5000
+# MLflow 계층: 실험 기록 · 모델 레지스트리 (Deployment 2개, 서로 다른 노드), 다른 티어는 http://mlflow:5000
 apiVersion: v1
 kind: Service
 metadata:
@@ -17,13 +17,20 @@ metadata:
   labels: {app: mlflow}
 spec:
   revisionHistoryLimit: 3
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels: {app: mlflow}
   template:
     metadata:
       labels: {app: mlflow}
     spec:
+      topologySpreadConstraints:   # 2대를 서로 다른 노드에
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels: {app: mlflow}
       containers:
         - name: mlflow
           image: registry.zerodefect.internal:5000/ksdd2/app
@@ -59,3 +66,12 @@ spec:
             - {name: mlartifacts, mountPath: /mlartifacts}
       volumes:
         - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts-shared}}
+---
+# 노드를 비울 때(drain) 한 대씩만 내려가게
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: mlflow}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: mlflow}
