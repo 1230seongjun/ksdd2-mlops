@@ -11,6 +11,7 @@ components:
   - ../../features/security
   - ../../features/async
   - ../../features/model-server
+  - ../../features/llm
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
     newTag: "d2fa4fceedbb"
