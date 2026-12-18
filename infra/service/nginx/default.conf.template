@@ -6,6 +6,12 @@ server {
     client_max_body_size 6m;
 
     server_tokens off;
+    # 정적 파일만 압축 (프록시 응답은 압축하지 않음: gzip_proxied 기본 off → API 응답의 BREACH 류 위험을 늘리지 않는다)
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript image/svg+xml;
+    gzip_vary on;
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;

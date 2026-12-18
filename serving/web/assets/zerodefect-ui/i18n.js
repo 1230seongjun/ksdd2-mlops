@@ -159,15 +159,11 @@
     "학습 시작 요청을 접수했습니다.": "Training start request accepted.",
     "설정을 불러왔습니다. 검토한 뒤 학습 시작을 누르세요.": "Settings loaded. Review them, then press Start training.",
     "학습 중단을 요청했습니다.": "Training stop requested.",
-    // 라인 모니터 (line-monitor.js)
-    "라인 모니터": "Line monitor", "갱신": "Refresh", "3초": "3 s", "10초": "10 s", "30초": "30 s",
-    "자동 갱신 안 함": "No auto refresh", "지금 갱신": "Refresh now", "실시간 검사": "Live inspections",
-    "시각": "Time", "라인": "Line", "파일": "File", "유형": "Type", "미분류": "Unclassified",
-    "미분류 검사가 없습니다.": "No unclassified inspections.", "가동": "Running", "정지": "Stopped",
-    "신호 없음": "No signal", "재개": "Resume", "불량률": "Defect rate", "마지막 수신": "Last received",
-    "최근 사진": "Latest photo", "최근 검사가 없습니다.": "No recent inspection.", "불량만 보기": "Defects only",
-    "검사 대기": "Waiting", "검사 실패 (24시간)": "Failed (24 h)",
-    "최근 하루 동안 신호를 보낸 라인이 없습니다.": "No line has sent a signal in the last day.",
+    // 라인 현황 공통 문구 (integrated-inspection.js · monitor-console.js 작업자 보기)
+    "갱신": "Refresh", "10초": "10 s", "30초": "30 s", "실시간 검사": "Live inspections",
+    "시각": "Time", "라인": "Line", "파일": "File", "유형": "Type",
+    "미분류": "Unclassified", "가동": "Running", "재개": "Resume", "불량률": "Defect rate",
+    "마지막 수신": "Last received", "최근 하루 동안 신호를 보낸 라인이 없습니다.": "No line has sent a signal in the last day.",
     // 계정 관리 · 비밀번호 변경 · CSV
     "내 계정": "My account",
     "관리자 계정": "Administrator account",
