@@ -103,7 +103,7 @@ spec:
     - name: push
       script: |
         #!/bin/sh
-        buildah push --retry 3 --compression-format zstd --tls-verify=false "$TARGET" "docker://$TARGET"
+        buildah push --retry 3 --tls-verify=false "$TARGET" "docker://$TARGET"
 ---
 apiVersion: tekton.dev/v1
 kind: Task
