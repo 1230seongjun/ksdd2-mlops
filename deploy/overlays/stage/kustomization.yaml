@@ -18,11 +18,11 @@ components:
   - ../../features/gpu-trainer
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "54da01769bbe"
+    newTag: "db779f47f602"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "54da01769bbe"
+    newTag: "db779f47f602"
   - name: registry.zerodefect.internal:5000/ksdd2/trainer
-    newTag: "54da01769bbe"
+    newTag: "db779f47f602"
 
 patches:
   - patch: |-
