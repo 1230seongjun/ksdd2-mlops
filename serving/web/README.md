@@ -44,22 +44,3 @@ UI는 관리자에게 작업자·관리자 모니터링 선택을 제공하고 �
 정상·불량·크기 오류, 검사 중단·재개, 재검토 확정·취소, 필터·페이지와 DB를 요청 ID로 대조하는 것이 기능 검증입니다. 이번 문서 정리에서 이를 모두 다시 실행하지 않았습니다.
 
 운영 작업자 패널 SQL·변수와 iframe URL에는 폐기한 `low_conf=0.88`이 남아 있습니다. 별도 패널 담당자와 집계 의미를 합의한 뒤 SQL·변수·색상·URL·관련 알림을 함께 정리할 후속 항목입니다. 현재 패널의 확인 필요 수치를 API 재검토 대기 건수와 동일하다고 보장하지 않습니다. LOT·작업자 간 검사 공유는 별도 검토 사항입니다.
-
-## TX 01 콘솔 디자인 시스템
-
-콘솔 셸은 지정된 개인 저장소 커밋 `e59509e9c9cd1e0cf2d0e17226e2749138362511`의 토큰·SVG와 Console Mockup V2를 기준으로 팀 기능에 맞게 이식했습니다. 원본 앱의 API·페이지 기능을 덮어쓰지 않습니다.
-
-| 파일 | 소유 범위 |
-| --- | --- |
-| `assets/zerodefect-ui/styles/tokens.css` | 색상·간격·모서리·그림자·주간/야간 토큰 |
-| `assets/zerodefect-ui/styles/base.css` | 기본 글꼴·입력·버튼·포커스 |
-| `assets/zerodefect-ui/styles/shell.css` | 헤더·사이드바·프로필·페이지 제목 구조 |
-| `assets/zerodefect-ui/styles/design-system.css` | 공통 카드·작업 공간 너비에 따른 컨테이너 쿼리 |
-| `assets/zerodefect-ui/console.css` | 기존 검사·이력·운영 컴포넌트 |
-| `assets/zerodefect-ui/console-shell.js` | 메뉴 접기 상태·페이지 제목·헤더 높이 측정. API 호출·권한 판단 없음 |
-
-기존 DOM ID, `data-tab`, `session.js`의 역할별 탭 제어를 유지합니다. 새 페이지는 실제 API와 권한 처리를 구현한 후 같은 작업 공간에 연결합니다. 목업의 생산라인 샘플·가상 지표는 서비스에 넣지 않습니다. 모바일 560px 이하에서는 목업처럼 아이콘 메뉴를 가로로 배치합니다. 로고는 `/`를 다시 여는 링크이므로 업로드·판정 초안을 보존하는 화면 전환이 아닙니다.
-
-실행 중인 로컬 `ksdd2-web`은 소스 마운트가 없으므로 작업 트리가 자동 반영되지 않습니다. 검증 시 웹 파일을 백업한 후 `podman cp serving/web/. ksdd2-web:/usr/share/nginx/html/`로 반영했습니다. 이는 컨테이너 재생성 후에도 유지되는 이미지 빌드를 대신하지 않습니다. [TX 01 검증 기록](../../docs/tx01-design-system-validation.md)에 범위·증거·미확인 사항을 기록합니다.
-
-TX 01 마감에서는 [디자인 계약](DESIGN.md)에 따라 색상·서체·간격을 유지하고 그림자·중첩 박스·라운딩을 정리했습니다. 컨트롤 4px, 카드/패널 6px, 작은 상태 배지 2px 반경을 공통 토큰으로 사용합니다. [전후 화면과 UX 검수 결과](../../docs/tx01-finish-validation.md)를 참고합니다.

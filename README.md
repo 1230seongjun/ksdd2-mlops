@@ -211,18 +211,18 @@ sequenceDiagram
   participant Argo as Argo CD
   Dev->>Git: main에 코드 push
   Git->>Tk: 웹훅 (서명 검증, deploy/만 바뀐 push는 무시)
-  Tk->>Tk: clone → 테스트(serving/tests) → 베이스 이미지(해시로 재사용) → app·web 병렬 빌드
+  Tk->>Tk: clone → 베이스 이미지(해시로 재사용) → db·app·web 병렬 빌드
   Tk->>Zot: 이미지 push (태그 = 커밋 12자리)
-  Tk->>Git: main 에 stage 이미지 태그 커밋 (deploy/overlays/stage)
-  Git->>Argo: main 변경 감지 → stage 자동 동기화
-  Rev->>Git: stage 확인 후 prod 태그 PR 머지 (deploy/overlays/prod)
-  Git->>Argo: prod 동기화
+  Tk->>Git: ci/<태그> 브랜치에 이미지 태그 변경 커밋
+  Rev->>Git: PR 검토 후 머지
+  Git->>Argo: main 변경 감지
+  Argo->>Argo: dev 네임스페이스 자동 동기화
 ```
 
 | 결정 | 이유 |
 |---|---|
 | Jenkins를 버리고 **Tekton** | Jenkins VM은 클러스터 밖에서 kubeconfig를 들고 있어야 했음. Tekton은 클러스터 안에서 파드로 빌드하고, 파이프라인 자체도 YAML이라 Git으로 관리됨 |
-| CI는 **stage 태그만** 올리고 prod는 **배포 PR** | 빌드 성공이 곧 운영 배포면 잘못된 이미지가 공장에 바로 나감. stage에서 확인한 태그만 PR 한 단계로 승인 기록을 남겨 prod에 올리고, 되돌릴 때도 PR revert면 됨 |
+| CI가 직접 배포하지 않고 **배포 PR** | 빌드 성공이 곧 배포면 잘못된 이미지가 공장에 바로 나감. PR 한 단계로 승인 기록을 남기고, 되돌릴 때도 PR revert면 됨 |
 | 태그 = **커밋 해시** | `latest`를 쓰면 어떤 코드가 돌고 있는지 알 수 없음. 해시면 이미지 ↔ 코드가 1:1 |
 | `deploy/`만 바뀐 push 무시 | 배포 PR 머지가 다시 빌드를 부르는 무한 반복을 막음 |
 | 쓰기 키는 **마지막 단계에만** 마운트 | 빌드 단계에서 쓰기 권한이 새지 않게 최소 권한 |
@@ -312,72 +312,6 @@ lb.yaml                     LB VM에 HAProxy (백엔드는 인벤토리 ingress 
 | 저장소 | 내용 | 주요 경로 |
 |---|---|---|
 | `platform` | 클러스터와 플랫폼 서버 구축 | `ansible/k8s-cluster/` (플레이북, `group_vars/all.yaml`, `templates/`), `repo-server/` (Gitea·zot·devpi Quadlet) |
-| `ksdd2-mlops` | 앱과 배포 설정 | `serving/` (api·web), `containers/` (Containerfile), `ci/tekton/` (파이프라인·트리거), `deploy/` (kustomize base · features · overlays, Argo CD가 main 감시), `deploy/argocd/` (Application) |
+| `ksdd2-mlops` | 앱과 배포 설정 | `serving/` (api·web), `containers/` (Containerfile), `ci/tekton/` (파이프라인·트리거), `deploy/dev/` (kustomize, Argo CD가 감시), `deploy/argocd/` (Application) |
 
-이미지 태그는 `deploy/overlays/stage/kustomization.yaml`(Tekton이 main에 자동 커밋)과 `deploy/overlays/prod/kustomization.yaml`(관리자 PR)에서만 바뀝니다. 각각 app · web 두 줄입니다.
-
-### 디렉터리
-
-```text
-ksdd2-mlops/
-├── serving/            공통 앱 소스 (DEV · STAGE · PROD 같은 코드)
-│   ├── api/            FastAPI: 검사 · 라인 · 계정 · 모니터링 API, Publisher · Consumer
-│   ├── web/            검사 화면 (HTML · JS · CSS, 번들러 없음)
-│   └── tests/          CI(Tekton test 단계)가 돌리는 pytest
-├── model/              학습 · 추론 모델 코드 (anomaly, classifier)
-├── containers/         이미지 정의: app · web · db(DEV 전용) · zd-torch-base-cpu
-├── infra/
-│   ├── local/          DEV 실행: up.sh · down.sh · ksdd2.yaml(Pod) · demo-config.yaml
-│   ├── mlops/db/       inference DB SQL: schema.sql(신규 구축) · 003(읽기 권한) · 001~026(기존 DB 전환)
-│   └── service/        nginx · Prometheus · Grafana 설정 (app 이미지에 포함)
-├── deploy/
-│   ├── base/           공통 매니페스트 (api · web · CNPG · 라인 시뮬레이터 · 모니터링 …)
-│   ├── features/       선택 구성: security · async(RabbitMQ · Publisher · Consumer) · model-server
-│   ├── overlays/       stage(features 3개 포함, 태그 자동) · prod(base만, 태그 PR)
-│   └── argocd/         Argo CD Application (main 감시)
-├── ci/tekton/          CI 파이프라인 · 트리거 · 정리 작업
-└── docs/               설계 문서 · 그림
-```
-
----
-
-## 12. 환경별 구성 (DEV · STAGE · PROD)
-
-세 환경 모두 같은 `serving/` · `model/` 코드를 같은 Containerfile로 빌드합니다. 다른 것은 실행 기반 · DB 구축 방식 · 켜는 구성 요소뿐입니다.
-
-| 항목 | DEV (노트북) | STAGE | PROD |
-|---|---|---|---|
-| 실행 기반 | Podman Pod `ksdd2` (`infra/local/ksdd2.yaml`) | k8s `stage` 네임스페이스 | k8s `prod` 네임스페이스 |
-| 실행 · 반영 | `infra/local/up.sh [--build]` · `down.sh` | Argo CD `ksdd2-stage` (main · `deploy/overlays/stage`, 자동 동기화 · prune · selfHeal) | Argo CD `ksdd2-prod` (main · `deploy/overlays/prod`) |
-| 이미지 빌드 | 로컬 Podman: db · app · web | Tekton: app · web (태그 = 커밋 12자리), 베이스 이미지는 해시 태그 재사용 | STAGE에서 확인한 태그를 그대로 사용 |
-| 이미지 태그 변경 | 로컬 태그 | Tekton이 main에 자동 커밋 | 관리자 PR |
-| DB | db 이미지 (PostgreSQL 16) 1개 | CNPG `zd-pg` 2대 (primary + replica) | STAGE와 같은 base |
-| DB 신규 구축 | `containers/db/10-inference.sh`: `schema.sql` → `003` | `postgres.yaml` postInit: `schema.sql` → `003` → `900_owner` | STAGE와 같음 |
-| 기존 DB 전환 | `up.sh`가 실행마다 `003~026` 적용 (멱등) | Publisher initContainer가 시작마다 `020~026` 적용 (멱등) | 없음 (아래 확인 항목) |
-| 네트워크 | Pod 안 `127.0.0.1`, 포트는 localhost에만 | Traefik Ingress + NetworkPolicy(들어오는 것) + CiliumNetworkPolicy(나가는 것) | Traefik Ingress, 정책 없음 |
-| 저장소 | Podman 볼륨 | PVC (SeaweedFS RWX 공유) | STAGE와 같은 base |
-| 설정 | `demo-config.yaml` (로컬 데모 값) | ConfigMap: web-config · prometheus-config · grafana-datasources · inference-schema · line-simulator | 같음 |
-| 비밀값 | 로컬 파일 (커밋하지 않음) | SealedSecret: `ksdd2-secret` · `zd-pg-app` · `zd-pg-grafana` · `rabbitmq` | SealedSecret: `ksdd2-secret` · `zd-pg-app` · `zd-pg-grafana` |
-| 비동기 검사 · 모델 서버 | 로컬 추가 구성 (저장소 밖) | `features/async` · `features/model-server` 켬 | 끔 (api 안에서 동기 추론) |
-| 모니터링 | Prometheus · Grafana (+ 로컬 추가: Loki · Alloy · 경보 규칙) | Prometheus · Grafana (api 수집만) | 같음 |
-
-### DB 스키마 경로
-
-- **신규 구축**은 최종 CREATE TABLE 파일 `infra/mlops/db/schema.sql` 하나를 씁니다. ALTER를 쌓지 않습니다. DEV와 STAGE가 같은 파일입니다.
-- **기존 DB 전환**은 번호 마이그레이션(004~026)이 맡습니다. 모두 `IF NOT EXISTS` 형식이라 다시 돌려도 바뀌는 것이 없습니다.
-- 두 경로의 결과(테이블 · 제약 · 인덱스 · 소유자 · 권한)가 같은지 `pg_dump -s`로 비교했습니다.
-- 새 컬럼이나 테이블은 `schema.sql`과 새 번호 마이그레이션에 함께 넣습니다.
-- `003_grafana_reader.sql`(Grafana 읽기 계정 권한)과 `deploy/base/db/900_owner.sql`(CNPG에서 테이블 소유자를 앱 계정으로 바꿈)은 환경별 설정이라 `schema.sql`에 넣지 않습니다.
-
-### 생산라인 늘리기 (예: 5개)
-
-라인 이름은 StatefulSet `line`의 파드 이름(`line-0` … `line-4`)이고, 검사 파일명 접두어로 API에 전달됩니다. 라인 수를 코드에 고정한 곳은 없습니다. RabbitMQ 큐와 Consumer · 모델 서버는 라인 수와 관계없이 공용입니다.
-
-1. 라인 시뮬레이터 수를 늘립니다: `kubectl -n stage scale statefulset line --replicas=5`. Argo CD가 `replicas`를 무시하도록 설정되어 있어 매니페스트(`replicas: 0`)는 바꾸지 않습니다.
-2. 관리자 화면의 라인 관리에서 `line-0` ~ `line-4`를 등록하고 작업자를 배정합니다. 등록하지 않은 라인도 검사는 기록되지만 이름과 배정이 없습니다.
-3. 라인별 속도나 불량 비율이 다르면 `deploy/base/line-simulator/lines.json`에 파드 이름을 키로 추가합니다(선택).
-
-### 문서와 실제 구성의 차이
-
-- **CNI:** §6.1은 Calico(VXLAN)로 적혀 있습니다. STAGE 매니페스트는 Cilium을 전제로 합니다(CiliumNetworkPolicy, Hubble 흐름 수집). 실제 클러스터 CNI는 `platform` 저장소 기준으로 확인이 필요합니다.
-- **CI:** Jenkins는 쓰지 않습니다. CI는 Tekton(`ci/tekton/`)이고, 이미지 저장소는 zot, 배포는 Argo CD입니다.
+`deploy/dev/kustomization.yaml`이 이미지 태그를 바꾸는 **유일한 위치**입니다. 배포 PR은 이 파일의 태그 세 줄만 바꿉니다.
