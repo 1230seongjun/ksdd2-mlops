@@ -12,8 +12,9 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 import db
+import line_access
 from deps import get_current_user
-from routes.lines import LINE_NAME, LINE_WINDOW_MINUTES, count_line_jobs
+from routes.lines import LINE_WINDOW_MINUTES, count_line_jobs
 
 router = APIRouter()
 
@@ -106,11 +107,11 @@ def _clean_sensor(line: str, raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _build_context(target_line: str | None, system_queue: dict[str, Any] | None = None) -> dict[str, Any]:
-    if target_line and not LINE_NAME.fullmatch(target_line):
+    if target_line and not line_access.LINE_CODE.fullmatch(target_line):
         raise HTTPException(400, "유효하지 않은 라인 이름입니다.")
 
     with db.connect_db() as conn:
-        summaries = db.list_line_summary(conn, LINE_WINDOW_MINUTES)
+        summaries = line_access.list_line_summary(conn, LINE_WINDOW_MINUTES, None)
         jobs_by_line = count_line_jobs(conn)
 
     lines_info = []
@@ -120,7 +121,7 @@ def _build_context(target_line: str | None, system_queue: dict[str, Any] | None 
             continue
         processed = item.get("processed") or 0
         defects = item.get("defects") or 0
-        waiting, failed = jobs_by_line.get(name, (0, 0))
+        waiting, failed, oldest = jobs_by_line.get(name, (0, 0, None))
         lines_info.append({
             "line": name,
             "stopped": bool(item.get("stopped")),
@@ -129,6 +130,7 @@ def _build_context(target_line: str | None, system_queue: dict[str, Any] | None 
             "defect_rate_pct": round(defects / processed * 100, 1) if processed else 0.0,
             "reviews_10m": item.get("reviews") or 0,
             "queued_jobs": waiting,
+            "oldest_wait_sec": round(oldest, 1) if oldest is not None else 0.0,
             "failed_24h": failed,
         })
 
@@ -188,7 +190,7 @@ def llm_health(response: Response, user: tuple[int, str] = Depends(get_current_u
 
 @router.post("/llm/telemetry")
 def receive_telemetry(payload: TelemetryPayload, user: tuple[int, str] = Depends(get_current_user)):
-    if not LINE_NAME.fullmatch(payload.line):
+    if not line_access.LINE_CODE.fullmatch(payload.line):
         raise HTTPException(400, "유효하지 않은 라인 이름입니다.")
     active_faults = [k for k, v in payload.faults.items() if v]
     with _telemetry_lock:
