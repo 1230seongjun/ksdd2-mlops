@@ -1,4 +1,4 @@
-# Publisher: DB 에 쌓인 작업을 RabbitMQ 로 보내고, 멈춘 작업을 되살리고, 오래된 것을 정리한다 (1개면 충분)
+# Publisher: DB 에 쌓인 작업을 RabbitMQ 로 보내고, 멈춘 작업을 되살리고, 오래된 것을 정리한다 (2개를 서로 다른 노드에 띄워 하나가 죽어도 계속 보낸다)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,8 +6,8 @@ metadata:
   labels: {app: inspection-publisher}
 spec:
   revisionHistoryLimit: 3
-  replicas: 1
-  strategy: {type: Recreate}
+  replicas: 2
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 0, maxUnavailable: 1}}   # 바꿀 때도 하나는 계속 돈다
   selector:
     matchLabels: {app: inspection-publisher}
   template:
@@ -15,6 +15,12 @@ spec:
       labels: {app: inspection-publisher}
     spec:
       enableServiceLinks: false
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {app: inspection-publisher}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001

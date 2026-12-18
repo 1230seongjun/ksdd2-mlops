@@ -19,7 +19,7 @@ ORPHAN_SECONDS = 3600        # 작업이 없는 사진을 지우기까지
 
 def open_channel():
     params = pika.URLParameters(os.environ["RABBITMQ_URL"])
-    params.heartbeat = 60
+    params.heartbeat = 30   # 죽은 연결을 알아채는 시간. Consumer 가 사진 한 장을 쥐고 있는 최대 시간(약 25초)보다 길어야 한다
     params.socket_timeout = params.blocked_connection_timeout = 10
     connection = pika.BlockingConnection(params)
     channel = connection.channel()
