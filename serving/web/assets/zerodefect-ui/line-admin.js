@@ -55,7 +55,10 @@
   $('lm-refresh').onclick = () => loadLines();
 
   // ---------------------------------------------------------------- 라인 배정
+  let assignmentsLoading = false;
   async function loadAssignments(message) {
+    if (assignmentsLoading) return;
+    assignmentsLoading = true;
     $('la-status').textContent = '불러오는 중';
     try {
       const [{users}, {lines}] = await Promise.all([api('GET', '/api/lines/assignments'), api('GET', '/api/lines/registry')]);
@@ -70,7 +73,7 @@
           box.onchange = async () => {
             const next = box.checked ? [...new Set([...u.lines, l.code])] : u.lines.filter(c => c !== l.code);
             box.disabled = true;
-            try { await api('PUT', `/api/lines/assignments/${u.id}`, {lines: next}); await loadAssignments(`${u.account} 배정 변경`); }
+            try { await api('PUT', `/api/lines/assignments/${u.id}`, {lines: next}); await loadAssignments(`${u.account} 배정 변경`); window.dispatchEvent(new Event('account-assignments-changed')); }
             catch (error) { box.checked = !box.checked; box.disabled = false; $('la-status').textContent = error.message; }
           };
           return el('td', {}, el('label', {className: 'checkline'}, box, '배정'));
@@ -82,10 +85,20 @@
       $('la-table').replaceChildren(el('table', {}, el('thead', {}, head), el('tbody', {}, ...rows)));
       $('la-status').textContent = message || (active.length ? '' : '등록된 활성 라인이 없습니다. 생산라인 관리에서 먼저 등록하세요.');
     } catch (error) { $('la-status').textContent = error.message; }
+    finally { assignmentsLoading = false; }
   }
 
   // 패널이 열릴 때만 불러온다 (session.js 가 hidden 을 바꾼다)
   const watch = (id, load) => new MutationObserver(() => { if (!$(id).hidden) load(); }).observe($(id), {attributes: true, attributeFilter: ['hidden']});
   watch('panel-lines', () => loadLines());
-  watch('account-subpanel-lines', () => loadAssignments());
+  let accountVisible = false;
+  const syncAssignments = () => {
+    const visible = !$('panel-invite').hidden && !$('logout-button').hidden;
+    if (visible && !accountVisible) loadAssignments();
+    accountVisible = visible;
+  };
+  new MutationObserver(syncAssignments).observe($('panel-invite'), {attributes: true, attributeFilter: ['hidden']});
+  new MutationObserver(syncAssignments).observe($('logout-button'), {attributes: true, attributeFilter: ['hidden']});
+  window.addEventListener('account-users-changed', () => { if (accountVisible) loadAssignments(); });
+  syncAssignments();
 })();

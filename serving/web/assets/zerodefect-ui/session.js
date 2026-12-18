@@ -602,6 +602,7 @@
         invitationRows.replaceChildren();
         accountUsers = [];
         accountRender = null;
+        renderAccountSummary(null);
         document.getElementById("profile-lines").hidden = true;
         accountStatus.textContent = "";
         invitationStatus.textContent = "";
@@ -610,6 +611,16 @@
         passwordForm.reset();
         passwordStatus.textContent = "";
         if (passwordDialog.open) passwordDialog.close();
+      }
+
+      function renderAccountSummary(users) {
+        const values = users ? [users.length, users.filter(user => user.role === "admin").length,
+          users.filter(user => user.role === "worker").length,
+          users.every(user => Number.isInteger(user.active_sessions) && user.active_sessions >= 0)
+            ? users.reduce((sum, user) => sum + user.active_sessions, 0) : null] : [];
+        ["account-total", "account-admins", "account-workers", "account-sessions"].forEach((id, index) => {
+          document.getElementById(id).textContent = values[index] == null ? "—" : values[index].toLocaleString("ko-KR");
+        });
       }
 
       // TX04 후속: 계정 목록 (역할 · 상태 · 배정 라인 · 마지막 로그인 · 초대) + 검색/필터. 목록이 작아 화면에서 거른다.
@@ -643,6 +654,7 @@
               await accountRequest(`/api/auth/users/${user.id}/status`, {
                 method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({is_active: next}),
               });
+              window.dispatchEvent(new Event("account-users-changed"));
               await loadAccountManagement();
             } catch (error) {
               if (generation === accountGeneration) accountStatus.textContent = error.message;
@@ -651,11 +663,17 @@
           const status = document.createElement("span");
           status.className = "badge";
           status.dataset.tone = user.is_active ? "normal" : "";
-          status.textContent = user.is_active ? `활성${user.active_sessions ? ` · 유효 세션 ${user.active_sessions}` : ""}` : "비활성";
+          status.textContent = user.is_active ? "활성" : "비활성";
+          const accountState = document.createElement("div");
+          accountState.append(status);
+          const sessions = document.createElement("small");
+          sessions.className = "hint";
+          sessions.textContent = `유효 세션 ${Number.isInteger(user.active_sessions) ? user.active_sessions : "—"}`;
+          accountState.append(document.createElement("br"), sessions);
           addAccountRow(accountRows, [
             user.email,
             worker ? "작업자" : "관리자",
-            status,
+            accountState,
             worker ? (user.lines.map(line => line.name).join(", ") || "미배정") : "전체 라인",
             user.last_login_at ? accountDate(user.last_login_at) : "기록 없음",
             ACCOUNT_INVITES[user.invitation_status] ?? "초대 없음",
@@ -678,6 +696,7 @@
         refreshAccounts.disabled = true;
         const generation = accountGeneration;
 
+        renderAccountSummary(null);
         accountStatus.textContent = "조회 중...";
         invitationStatus.textContent = "조회 중...";
         accountRows.replaceChildren();
@@ -692,6 +711,7 @@
           if (generation !== accountGeneration || currentRole !== "admin") return;
 
           accountUsers = users;
+          renderAccountSummary(users);
           accountRender = () => renderAccounts(generation);
           renderAccounts(generation);
 
@@ -752,7 +772,11 @@
         }
       }
 
-      refreshAccounts.addEventListener("click", loadAccountManagement);
+      refreshAccounts.addEventListener("click", () => {
+        loadAccountManagement();
+        window.dispatchEvent(new Event("account-users-changed"));
+      });
+      window.addEventListener("account-assignments-changed", loadAccountManagement);
 
       // 비밀번호 변경
       passwordButton.addEventListener("click", () => {
@@ -806,33 +830,6 @@
         }
       });
 
-      // 계정 관리 하위 탭
-      const accountTabs = document.querySelectorAll(
-        "#panel-invite [data-account-tab]"
-      );
-
-      function showAccountTab(name) {
-        if (currentRole !== "admin") return;
-
-        for (const button of accountTabs) {
-          const active = button.dataset.accountTab === name;
-
-          document.getElementById(
-            `account-subpanel-${button.dataset.accountTab}`
-          ).hidden = !active;
-
-          button.setAttribute("aria-pressed", String(active));
-        }
-
-        if (name !== "invite") loadAccountManagement();
-      }
-
-      for (const button of accountTabs) {
-        button.addEventListener("click", () => {
-          showAccountTab(button.dataset.accountTab);
-        });
-      }
-
       function showTab(name) {
         if (!canOpenTab(name)) return;
         for (const button of tabs) {
@@ -848,7 +845,7 @@
           }, () => { /* 보조 화면만 빠지고 기본 화면은 동작한다 */ });
         }
         training.setVisible(name === "training");
-        if (name === "invite") showAccountTab("accounts");
+        if (name === "invite") loadAccountManagement();
         if (name === "history" && currentRole === "admin") loadHistoryWorkers();
       }
       for (const button of tabs) {

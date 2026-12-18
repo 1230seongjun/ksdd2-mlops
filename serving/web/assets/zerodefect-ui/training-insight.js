@@ -27,27 +27,36 @@
 
   function renderData() {
     const d = overview?.dataset;
-    if (!d || d.status === 'unavailable') { $('training-data').replaceChildren(el('p', {className: 'sm-na'}, badge('수집 불가', 'defect'), ' ', d?.reason || '')); return; }
+    if (!d || d.status === 'unavailable') { $('training-data-status').textContent = ''; $('training-data').replaceChildren(el('p', {className: 'sm-na'}, badge('수집 불가', 'defect'), ' ', d?.reason || '')); return; }
     const u = d.usable, base = d.base, baseDefect = ['갈적색결함', '청색 결함', '표면 결함', '흑색 결함'];
-    const sum = obj => Object.values(obj).reduce((a, b) => a + (b || 0), 0);
-    const types = Object.entries(d.defect_types).map(([k, v]) => `${TYPES[k] ?? k} ${v}`).join(' · ') || '없음';
+    const count = value => value == null ? '—' : String(value);
+    const total = (a, b) => a == null || b == null ? '—' : String(a + b);
+    const baseCounts = baseDefect.map(k => base[k]);
+    const baseAnomaly = baseCounts.every(v => v != null) ? baseCounts.reduce((a, b) => a + b, 0) : null;
+    const types = Object.entries(d.defect_types).map(([k, v]) => `${TYPES[k] ?? k} ${count(v)}`).join(' · ') || '없음';
     const since = d.new_since_last_training;
+    const headers = ['구분', '기본 데이터셋', '작업자 확정 추가', '학습 시 합계'];
+    const datasetTable = (title, rows) => el('section', {}, el('h4', {textContent: title}), table(headers, rows));
+    const excludedSummary = d.excluded.map(x => `${x.reason}: ${count(x.count)}건 (${x.scope})`).join(' · ');
     $('training-data').replaceChildren(
-      el('div', {className: 'ii-keyval'},
+      el('div', {className: 'ii-keyval tr-data-summary'},
+        kv('최종 확정', `${count(d.finalized_total)}건`),
+        kv('출처 (원본 보존분)', `라인 ${count(d.sources.line)} · 수동 ${count(d.sources.manual)}`),
         kv('확정 판정 기간', d.period.from ? `${when(d.period.from)} ~ ${when(d.period.to)}` : '확정 데이터 없음'),
-        kv('출처 (원본 보존분)', `라인 ${d.sources.line} · 수동 ${d.sources.manual}`),
-        kv('확정 결함 유형', types),
-        kv('지난 성공 학습 이후 신규', since.since ? `${since.count}건 (${when(since.since)} 이후)` : '성공한 학습 기록 없음')),
-      table(['구분', '기본 데이터셋', '작업자 확정 추가', '학습 시 합계'], [
-        ['이상치 · 정상', String(base['정상'] ?? '—'), String(u.anomaly.normal), String((base['정상'] || 0) + u.anomaly.normal)],
-        ['이상치 · 결함', String(sum(Object.fromEntries(baseDefect.map(k => [k, base[k]])))), String(u.anomaly.anomaly), '기본은 중복 제외 후 합산'],
-        ...['정상', ...baseDefect].map(k => [`분류 · ${k}`, String(base[k] ?? '—'), String(u.classifier[k]), String((base[k] || 0) + u.classifier[k])]),
-      ]),
-      el('h4', {textContent: '제외된 데이터'}),
-      table(['사유', '건수', '제외 범위'], d.excluded.map(x => [x.reason, String(x.count), x.scope])),
+        kv('지난 성공 학습 이후 신규', since.since ? `${count(since.count)}건 (${when(since.since)} 이후)` : '성공한 학습 기록 없음'),
+        kv('확정 결함 유형', types)),
+      el('div', {className: 'tr-dataset-grid'},
+        datasetTable('이상치 탐지', [
+          ['정상', count(base['정상']), count(u.anomaly.normal), total(base['정상'], u.anomaly.normal)],
+          ['결함', count(baseAnomaly), count(u.anomaly.anomaly), '기본은 중복 제외 후 합산'],
+        ]),
+        datasetTable('결함 분류', ['정상', ...baseDefect].map(k => [k, count(base[k]), count(u.classifier[k]), total(base[k], u.classifier[k])]))),
+      el('details', {className: 'hr-more'},
+        el('summary', {textContent: `제외 데이터 · ${excludedSummary || '제외 항목 없음'}`}),
+        table(['사유', '건수', '제외 범위'], d.excluded.map(x => [x.reason, count(x.count), x.scope]))),
       el('details', {className: 'hr-more'}, el('summary', {textContent: '학습 데이터 정책 (build_dataset.py)'}),
         el('ul', {className: 'tr-policy'}, ...d.policy.map(t => el('li', {textContent: t})))));
-    $('training-data-status').textContent = `확정 ${d.finalized_total}건`;
+    $('training-data-status').textContent = `확정 ${count(d.finalized_total)}건`;
   }
 
   let loading = null;

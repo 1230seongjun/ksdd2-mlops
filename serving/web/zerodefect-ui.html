@@ -419,11 +419,11 @@
   <div class="lm-grid" id="lm-lines"></div>
 </section>
 <section id="panel-training" hidden aria-labelledby="training-title">
-  <h2 id="training-title">재학습</h2>
+  <h2 id="training-title" hidden>재학습</h2>
   <form id="training-form" class="card">
-    <h3>학습 설정</h3>
     <div class="training-settings-grid">
     <div>
+    <h3>학습 설정</h3>
     <div class="training-form-row">
       <div><label for="training-model">모델</label>
       <select id="training-model">
@@ -456,18 +456,18 @@
     </section>
     </div>
   </form>
-  <div class="training-grid training-secondary" id="training-insight">
+  <div class="training-secondary" id="training-insight">
     <section class="card" aria-labelledby="training-models-title">
       <div class="ii-bar"><h3 id="training-models-title">운영 · 후보 모델</h3><span id="training-models-status" class="hint" role="status"></span></div>
       <div id="training-models"></div>
-      <p class="hint">등록하면 @challenger(후보)가 되고, 운영 반영(@champion 승격)은 관리자가 MLflow에서 수동으로 합니다. 모델 서버는 30초마다 @champion을 확인해 교체합니다.</p>
+      <p class="hint">등록 → @challenger(후보) · @champion 승격은 MLflow에서 관리자 수동 처리 · 모델 서버는 30초마다 운영 모델 확인·교체</p>
     </section>
     <section class="card" aria-labelledby="training-data-title">
       <div class="ii-bar"><h3 id="training-data-title">학습 대상 데이터</h3><span id="training-data-status" class="hint" role="status"></span></div>
       <div id="training-data"></div>
     </section>
   </div>
-  <div class="training-grid training-secondary">
+  <div class="training-secondary training-results">
     <section class="card" aria-labelledby="training-history-title">
       <h3 id="training-history-title">학습 이력</h3>
       <p id="training-empty" class="status">학습 이력을 불러오는 중입니다.</p>
@@ -486,28 +486,32 @@
       <h3 id="training-detail-title">학습 상세</h3>
       <p id="training-detail">선택한 작업이 없습니다.</p>
       <button id="training-retry" type="button" class="secondary" hidden>같은 설정으로 다시 실행</button>
-      <div id="training-compare"></div>
-      <h4 id="training-log-title">로그</h4>
-      <pre id="training-log" class="training-log" aria-labelledby="training-log-title"></pre>
+      <div class="training-detail-grid">
+        <div id="training-compare"></div>
+        <section aria-labelledby="training-log-title">
+          <h4 id="training-log-title">로그</h4>
+          <pre id="training-log" class="training-log" aria-labelledby="training-log-title"></pre>
+        </section>
+      </div>
     </section>
   </div>
 </section>
-<section class="card" hidden="" id="panel-invite">
-<h2>계정 관리</h2>
+<section class="card" hidden="" id="panel-invite" aria-labelledby="console-page-title">
 
-<nav class="tabs account-subtabs" aria-label="계정 관리 메뉴">
-<button type="button" data-account-tab="accounts" aria-pressed="true">계정 관리</button>
-<button type="button" data-account-tab="invite" aria-pressed="false">작업자 초대</button>
-<button type="button" data-account-tab="history" aria-pressed="false">초대 내역</button>
-<button type="button" data-account-tab="lines" aria-pressed="false">라인 배정</button>
-</nav>
+<div id="account-summary" class="acc-summary" aria-label="계정 요약">
+  <div><small>전체 사용자</small><strong id="account-total">—</strong></div>
+  <div><small>관리자</small><strong id="account-admins">—</strong></div>
+  <div><small>작업자</small><strong id="account-workers">—</strong></div>
+  <div><small>유효 세션</small><strong id="account-sessions">—</strong><small>현재 접속 인원과 다릅니다.</small></div>
+</div>
 
 <div id="account-subpanel-accounts">
-<div class="ii-bar"><h3>계정 목록</h3><button class="secondary" id="refresh-accounts" type="button">새로고침</button></div>
+<h3>계정 목록</h3>
 <form class="acc-filter" id="account-filter" role="search" aria-label="계정 검색">
   <label>검색 <input id="account-search" type="search" placeholder="이메일 · 라인" autocomplete="off"></label>
   <label>역할 <select id="account-role-filter"><option value="">전체</option><option value="worker">작업자</option><option value="admin">관리자</option></select></label>
   <label>상태 <select id="account-state-filter"><option value="">전체</option><option value="active">활성</option><option value="inactive">비활성</option><option value="no-line">라인 미배정 작업자</option><option value="never">로그인 기록 없음</option></select></label>
+  <button class="secondary" id="refresh-accounts" type="button">새로고침</button>
 </form>
 <p id="account-management-status" role="status"></p>
 <div class="acc-scroll">
@@ -530,7 +534,7 @@
 
 </div>
 
-<div id="account-subpanel-invite" hidden>
+<div id="account-subpanel-invite">
 <h3>작업자 초대</h3>
 <form hidden="" id="invite-form">
 <label for="invite-email">초대할 작업자 이메일</label>
@@ -543,7 +547,7 @@
 
 </div>
 
-<div id="account-subpanel-history" hidden>
+<div id="account-subpanel-history">
 <h3>초대 내역</h3>
 <p id="invitation-management-status" role="status"></p>
 <div style="overflow-x: auto">
@@ -561,8 +565,8 @@
 </table>
 </div>
 </div>
-<div id="account-subpanel-lines" hidden>
-<h3>라인 배정</h3>
+<div id="account-subpanel-lines">
+<h3>생산라인 배정</h3>
 <p class="hint">관리자는 모든 라인에 접근합니다. 작업자는 배정된 라인의 검사 결과만 조회 · 판정할 수 있습니다.</p>
 <p id="la-status" role="status"></p>
 <div class="table-wrap" id="la-table"></div>
