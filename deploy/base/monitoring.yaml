@@ -98,6 +98,9 @@ spec:
             - {name: GF_AUTH_PROXY_WHITELIST, value: 10.244.0.0/16}
             - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
             - {name: GF_USERS_AUTO_ASSIGN_ORG_ROLE, value: Viewer}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false"}
             - name: GRAFANA_READER_PASSWORD
               valueFrom: {secretKeyRef: {name: ksdd2-secret, key: grafana-reader-password}}
           readinessProbe:
