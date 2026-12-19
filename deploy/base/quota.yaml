@@ -7,7 +7,7 @@ spec:
     requests.cpu: "20"
     requests.memory: 20Gi
     limits.cpu: "64"
-    limits.memory: 48Gi
+    limits.memory: 56Gi
     persistentvolumeclaims: "16"
     requests.storage: 60Gi
 ---
