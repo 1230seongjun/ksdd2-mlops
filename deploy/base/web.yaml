@@ -28,7 +28,8 @@ spec:
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
           labelSelector:
             matchLabels: {app: web}
       containers:
@@ -47,3 +48,12 @@ spec:
             - {name: web-nginx, mountPath: /etc/nginx/templates}
       volumes:
         - {name: web-nginx, configMap: {name: web-nginx}}
+---
+# 노드를 비울 때(drain) 한 대씩만 내려가게
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: web}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: web}

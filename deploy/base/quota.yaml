@@ -8,7 +8,7 @@ spec:
     requests.memory: 20Gi
     limits.cpu: "64"
     limits.memory: 48Gi
-    persistentvolumeclaims: "12"
+    persistentvolumeclaims: "16"
     requests.storage: 60Gi
 ---
 apiVersion: v1

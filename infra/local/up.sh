@@ -37,7 +37,7 @@ for arg in "$@"; do
         *) echo "알 수 없는 옵션: $arg (infra/local/up.sh --help)" >&2; exit 2 ;;
     esac
 done
-PORTS=(8080 5001 8502) # 검사 화면 · MLflow · 실험 대시보드 (모두 127.0.0.1 에만 열림)
+PORTS=(8080 5001) # 검사 화면 · MLflow (모두 127.0.0.1 에만 열림)
 
 # ---------- 출력 ----------
 ok()      { printf '  ✓ %s\n' "$*"; }
@@ -295,8 +295,7 @@ cat <<'MSG'
   검사 화면     http://localhost:8080          데모 관리자 admin@example.com / localdemo-admin
   Grafana       http://localhost:8080/grafana/ (검사 화면에 로그인한 뒤)
   MLflow        http://localhost:5001
-  실험 대시보드  http://localhost:8502
 
-  가상머신이면 내 PC에서: ssh -L 8080:127.0.0.1:8080 -L 5001:127.0.0.1:5001 -L 8502:127.0.0.1:8502 <계정>@<서버>
+  가상머신이면 내 PC에서: ssh -L 8080:127.0.0.1:8080 -L 5001:127.0.0.1:5001 <계정>@<서버>
   로그: podman logs ksdd2-api · 단계별 출력: logs/ · 종료: infra/local/down.sh
 MSG

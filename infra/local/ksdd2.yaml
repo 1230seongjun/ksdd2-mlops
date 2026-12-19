@@ -1,5 +1,5 @@
 # 불량제로 Pod 하나: web · app · db (컨테이너끼리 localhost 로 통신)
-# 바깥에 열리는 포트: 8080 검사 화면, 5001 MLflow, 8502 실험 대시보드 (모두 127.0.0.1)
+# 바깥에 열리는 포트: 8080 검사 화면, 5001 MLflow (모두 127.0.0.1)
 
 # ---------- 볼륨 ----------
 apiVersion: v1
@@ -182,19 +182,6 @@ spec:
         - {name: train-work, mountPath: /work}
         - {name: mlartifacts, mountPath: /mlartifacts}
         - {name: assets, mountPath: /opt/ksdd2}
-
-    # ---------- app: 실험 대시보드 ----------
-    - name: experiments-ui
-      image: localhost/ksdd2/app:v1
-      imagePullPolicy: IfNotPresent
-      workingDir: /app/experiments-ui
-      command: [streamlit, run, app.py, --server.port, "8501", --server.address, 0.0.0.0]
-      env:
-        - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
-      ports:
-        - {containerPort: 8501, hostPort: 8502, hostIP: 127.0.0.1}
-      volumeMounts:
-        - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
 
     # ---------- app: 모니터링 ----------
     - name: prometheus

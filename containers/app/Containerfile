@@ -1,4 +1,4 @@
-# app 계층: 추론 API · MLflow · 학습 서버 · 실험 대시보드 (실행 명령만 다르게, infra/local/ksdd2.yaml)
+# app 계층: 추론 API · MLflow · 학습 서버 (실행 명령만 다르게, infra/local/ksdd2.yaml)
 ARG BASE_IMAGE=localhost/ksdd2/zd-torch-base-cpu:v1
 FROM ${BASE_IMAGE}
 
@@ -13,7 +13,6 @@ ENV TORCH_HOME=/opt/ksdd2/cache/torch \
 # 코드 · 실행 스크립트 · 모니터링 설정
 COPY serving/api/ /app/api/
 COPY model/ /app/model/
-COPY infra/mlops/experiments-ui/ /app/experiments-ui/
 COPY containers/app/runtime/ /app/local/
 COPY infra/service/monitoring/prometheus.yml /app/local/prometheus.yml
 COPY infra/service/monitoring/grafana/ /app/local/grafana/

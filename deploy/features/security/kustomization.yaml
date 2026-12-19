@@ -77,30 +77,6 @@ patches:
             drop:
               - ALL
   - target:
-      kind: Deployment
-      name: ^experiments-ui$
-    patch: |-
-      - op: add
-        path: /spec/template/spec/securityContext
-        value:
-          runAsNonRoot: true
-          runAsUser: 10001
-          runAsGroup: 10001
-          fsGroup: 10001
-          fsGroupChangePolicy: OnRootMismatch
-          seccompProfile:
-            type: RuntimeDefault
-      - op: test
-        path: /spec/template/spec/containers/0/name
-        value: experiments-ui
-      - op: add
-        path: /spec/template/spec/containers/0/securityContext
-        value:
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop:
-              - ALL
-  - target:
       kind: StatefulSet
       name: ^line$
     patch: |-

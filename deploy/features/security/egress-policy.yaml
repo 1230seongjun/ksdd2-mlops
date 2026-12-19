@@ -142,19 +142,6 @@ spec:
     - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
 ---
-# 10) 실험 대시보드: MLflow 만
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: egress-experiments-ui
-  annotations: {argocd.argoproj.io/sync-wave: "-1"}
-spec:
-  endpointSelector:
-    matchLabels: {app: experiments-ui}
-  egress:
-    - toEndpoints: [{matchLabels: {app: mlflow}}]
-      toPorts: [{ports: [{port: "5000", protocol: TCP}]}]
----
 # 11) grafana: prometheus, DB. 업데이트 확인용 인터넷(443)은 막는다
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

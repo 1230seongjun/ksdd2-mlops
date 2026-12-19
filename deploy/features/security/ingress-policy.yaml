@@ -78,7 +78,7 @@ spec:
     - from:
         - podSelector:
             matchExpressions:
-              - {key: app, operator: In, values: [api, inspection-consumer, trainer, experiments-ui]}
+              - {key: app, operator: In, values: [api, inspection-consumer, trainer]}
       ports: [{protocol: TCP, port: 5000}]
 ---
 # trainer: api 가 재학습을 요청한다
