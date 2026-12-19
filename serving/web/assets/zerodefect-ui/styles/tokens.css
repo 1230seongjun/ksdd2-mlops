@@ -1,5 +1,11 @@
 :root {
   color-scheme: light;
+  --motion-press: 100ms;
+  --motion-focus: 160ms;
+  --motion-component: 240ms;
+  --ease-enter: cubic-bezier(0, 0, .2, 1);
+  --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  --ease-change: cubic-bezier(.4, 0, .2, 1);
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;

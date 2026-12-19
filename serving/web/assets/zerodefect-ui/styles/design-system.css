@@ -19,7 +19,11 @@
 #panel-invite #invite-form { display: grid; grid-template-columns: minmax(0, 1fr); }
 #invite-link, #invite-status { grid-column: auto; }
 .monitor-dashboard { border-radius: var(--radius-md); background: var(--surface-subtle); }
-#monitoring-views { flex-wrap: wrap; }
+/* 모니터링 단일 화면: 관제 패널을 위에서 아래로 이어 표시한다 (기존 토큰만, 배치 변경 없음) */
+#panel-monitor > :is(.sm, #admin-monitor-dashboard) { min-width: 0; max-width: 100%; scroll-margin-top: calc(var(--console-header-height) + var(--space-4)); }
+#panel-monitor > :is(.sm, #admin-monitor-dashboard):not([hidden]) ~ :is(.sm, #admin-monitor-dashboard):not([hidden]) {
+  margin-top: var(--space-6); padding-top: var(--space-6); border-top: 1px solid var(--line);
+}
 @container workspace (min-width: 640px) {
   #manual-inspection-layout { grid-template-columns: minmax(220px, .85fr) minmax(0, 1.15fr); }
   #manual-inspection-layout .result-panel { grid-column: 1 / -1; }
@@ -103,4 +107,17 @@
   #panel-invite #account-filter > label { flex:1 1 100%; }
   #panel-invite #account-filter select { width:100%; }
   #panel-invite #invite-form { grid-template-columns:minmax(0,1fr); }
+}
+
+/* Invitation is a short action, account lists remain the primary workspace. */
+#panel-invite .account-invitation-grid { align-items: start; }
+#panel-invite #account-subpanel-invite { max-width: 480px; }
+#panel-invite #invite-form { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); }
+#panel-invite #invite-form button { align-self: flex-start; }
+#panel-invite #invite-form label { color: var(--ink); font-weight: 600; }
+#panel-invite .acc-table { font-size: calc(14px * var(--text-scale, 1)); }
+#panel-invite .acc-table th { color: var(--ink); background: var(--surface-subtle); }
+#panel-invite h3 { font-size: calc(16px * var(--text-scale, 1)); }
+@container workspace (min-width:840px) {
+  #panel-invite .account-invitation-grid { grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); }
 }

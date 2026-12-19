@@ -292,14 +292,6 @@
 </div>
 </section><section class="card monitor" hidden="" id="panel-monitor">
 <h2>모니터링</h2>
-<div class="tabs" id="monitoring-views" role="group" aria-label="모니터링 보기" hidden>
-  <button type="button" data-monitor-view="pipeline" aria-controls="pipeline-monitor" aria-pressed="true">파이프라인</button>
-  <button type="button" data-monitor-view="infra" aria-controls="infra-monitor" aria-pressed="false">인프라</button>
-  <button type="button" data-monitor-view="iot" aria-controls="iot-monitor" aria-pressed="false">IoT</button>
-  <button type="button" data-monitor-view="logs" aria-controls="log-monitor" aria-pressed="false">로그</button>
-  <button type="button" data-monitor-view="incidents" aria-controls="incident-monitor" aria-pressed="false">장애·복구</button>
-  <button type="button" data-monitor-view="admin" aria-controls="admin-monitor-dashboard" aria-pressed="false">시계열 분석</button>
-</div>
 <section id="pipeline-monitor" class="sm" aria-labelledby="pl-title" hidden>
   <div class="ii-bar"><h3 id="pl-title">비동기 검사 파이프라인</h3>
     <div class="row"><span id="pl-updated" class="hint" role="status"></span><button type="button" class="secondary" data-refresh="pipeline">새로고침</button></div></div>
@@ -402,7 +394,7 @@
   <div class="row gf-bar"><label>대시보드 <select id="grafana-dashboard">
     <option value="/grafana/d/pipeline-dashboard?refresh=30s&amp;kiosk">비동기 파이프라인 · 네트워크 · 자원 (시계열)</option>
     <option value="/grafana/d/admin-dashboard?refresh=30s">검사 현황 (관리자)</option>
-  </select></label><span class="hint">상세 분석용 단일 대시보드 · 이 보기를 열 때만 불러오고 다른 보기로 가면 내립니다 · 30초 갱신</span></div>
+  </select></label><span class="hint">시계열 상세 분석 · 모니터링 화면이 열려 있는 동안만 불러오고 다른 메뉴로 이동하면 내립니다 · 30초 갱신</span></div>
   <iframe class="monitor-dashboard" id="monitor-dashboard"
     data-src="/grafana/d/pipeline-dashboard?refresh=30s&amp;kiosk" title="Grafana 시계열 분석 대시보드"></iframe>
 </div>
@@ -498,7 +490,7 @@
   <div><small>전체 사용자</small><strong id="account-total">—</strong></div>
   <div><small>관리자</small><strong id="account-admins">—</strong></div>
   <div><small>작업자</small><strong id="account-workers">—</strong></div>
-  <div><small>유효 세션</small><strong id="account-sessions">—</strong><small>현재 접속 인원과 다릅니다.</small></div>
+  <div><small>유효 로그인 세션</small><strong id="account-sessions">—</strong><small>로그인이 만료되지 않은 브라우저·기기 수입니다.</small></div>
 </div>
 
 <div id="account-subpanel-accounts" class="card">

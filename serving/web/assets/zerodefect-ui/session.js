@@ -11,15 +11,16 @@
 
       let currentRole = null;
       const tabs = [...document.querySelectorAll("[data-tab]")];
-      const monitoringViews = document.getElementById("monitoring-views");
       const monitorPanel = document.getElementById("panel-monitor");
-      const monitorViews = [...monitoringViews.querySelectorAll("[data-monitor-view]")].map(button => {
-        const panel = document.getElementById(button.getAttribute("aria-controls"));
-        return { button, panel, frames: panel.querySelectorAll("iframe[data-src]") };
+      // 모니터링 = 한 화면: 관리자는 관제 패널 6개를 함께, 작업자는 배정 라인 현황만 본다 (monitor-console.js · infra-console.js)
+      // name 은 알림 · 장애 기록 target.view 와 같은 이름이다
+      const monitorViews = [["pipeline", "pipeline-monitor"], ["infra", "infra-monitor"], ["iot", "iot-monitor"], ["logs", "log-monitor"],
+        ["incidents", "incident-monitor"], ["admin", "admin-monitor-dashboard"], ["worker", "worker-monitor"]].map(([name, id]) => {
+        const panel = document.getElementById(id);
+        return { name, panel, admin: name !== "worker", frames: panel.querySelectorAll("iframe[data-src]") };
       });
-      // 작업자 보기는 버튼 없이 작업자에게만 보인다 (배정 라인 현황, monitor-console.js)
-      monitorViews.push({ button: null, panel: document.getElementById("worker-monitor"), frames: [] });
-      let selectedMonitorView = "worker";
+      // 예전 장애 기록의 '토폴로지' 보기는 인프라 패널이다 (DB 에 저장된 target 호환)
+      const monitorViewOf = name => monitorViews.find(view => view.name === (name === "topology" ? "infra" : name));
       // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
       const LAZY = { monitor: ["monitor-console.js", "infra-console.js"], training: ["training-insight.js"] };
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
@@ -446,36 +447,32 @@
       })();
 
       function resetMonitoring() {
-        selectedMonitorView = currentRole === "admin" ? "pipeline" : "worker";   // 관리자 = 운영 콘솔, 작업자 = 배정 라인 현황
         for (const { panel, frames } of monitorViews) {
           panel.hidden = true;
           for (const frame of frames) frame.removeAttribute("src");
         }
       }
 
-      // 보기 이름 → 열 수 있는 역할. 작업자는 배정 라인 현황만, 나머지(인프라 · 로그 · Grafana)는 관리자만
-      const viewOf = view => view.button?.dataset.monitorView ?? "worker";
-      function showMonitorView(name) {
+      // 역할에 맞는 패널을 모두 표시한다: 관리자 = 관제 패널 6개, 작업자 = 배정 라인 현황. 데이터 권한은 서버 인가가 그대로 가린다
+      function showMonitoring() {
         if (monitorPanel.hidden || !canOpenTab("monitor")) return;
-        if ((name === "worker") !== (currentRole === "worker")) return;
-        if (!monitorViews.some(view => viewOf(view) === name)) return;
+        for (const view of monitorViews) view.panel.hidden = view.admin !== (currentRole === "admin");
+        syncMonitoringFrames();
+      }
 
-        selectedMonitorView = name;
-        for (const view of monitorViews) {
-          const active = viewOf(view) === name;
-          view.button?.setAttribute("aria-pressed", String(active));
-          view.panel.hidden = !active;
-          // 숨긴 Grafana iframe 은 내려서 30초 갱신 요청이 뒤에서 돌지 않게 한다
-          for (const frame of view.frames) {
-            if (!active) frame.removeAttribute("src");
+      // Grafana iframe 은 관리자 모니터링 화면과 그 패널이 보일 때만 붙이고, 아니면 떼어 30초 갱신 요청을 멈춘다.
+      // 이미 붙은 iframe 은 다시 불러오지 않는다 (대시보드 선택 변경은 monitor-console.js 가 src 를 바꾼다)
+      function syncMonitoringFrames() {
+        const active = !monitorPanel.hidden && currentRole === "admin";
+        for (const { panel, frames } of monitorViews) {
+          for (const frame of frames) {
+            if (!active || panel.hidden) frame.removeAttribute("src");
             else if (!frame.hasAttribute("src")) frame.src = frame.dataset.src;
           }
         }
       }
-
-      for (const { button } of monitorViews) {
-        button?.addEventListener("click", () => showMonitorView(button.dataset.monitorView));
-      }
+      // showTab 을 거치지 않는 화면 이동(AI 분석 메뉴 등)도 패널 hidden 변화로 iframe 조회를 정리한다
+      new MutationObserver(syncMonitoringFrames).observe(monitorPanel, { attributes: true, attributeFilter: ["hidden"] });
 
       // ---------------------------------------------------------------- 알림 · Incident 공통 내비게이션
       // target = {tab, view?, type, id?, filename?}. 내부 탭 · 보기 · 대상 유형만 허용하고 URL 이동은 하지 않는다.
@@ -484,15 +481,14 @@
       let pendingSelection = null;
       function navigate(target) {
         if (!target || typeof target !== "object" || !NAV_TYPES.has(target.type)) return false;
-        // 예전 장애 기록의 '토폴로지' 보기는 인프라 화면으로 합쳐졌다 (DB 에 저장된 target 호환)
-        if (target.view === "topology") target = { ...target, view: "infra" };
         const tab = tabs.find(button => button.dataset.tab === target.tab);
         if (!tab || tab.hidden || !canOpenTab(target.tab)) return false;
-        // 모니터링 대상은 보기가 필수이고, 그 보기를 이 역할이 열 수 있어야 한다 (작업자 → 관리자 보기 거부)
-        if (target.tab === "monitor" && (!monitorViews.some(view => viewOf(view) === target.view)
-          || (target.view === "worker") !== (currentRole === "worker"))) return false;
+        // 모니터링 대상은 해당 패널이 있어야 하고, 이 역할이 볼 수 있는 패널이어야 한다 (작업자 → 관리자 패널 거부)
+        const monitorView = target.tab === "monitor" ? monitorViewOf(target.view) : null;
+        if (target.tab === "monitor" && (!monitorView || monitorView.admin !== (currentRole === "admin"))) return false;
         showTab(target.tab);
-        if (target.view) showMonitorView(target.view);
+        // 한 화면에 모든 패널이 있으므로 보기 전환 대신 대상 패널로 스크롤한다
+        if (monitorView && !monitorView.panel.hidden && !monitorPanel.hidden) monitorView.panel.scrollIntoView({ block: "start" });
         const detail = { type: target.type, id: target.id == null ? null : String(target.id), filename: target.filename ?? null };
         if (target.tab === "training" && detail.id) training.select(detail.id);
         else if (target.tab === "inspect" && detail.id) window.ZeroDefectInspect?.open(detail.id, detail.filename);   // 판정 화면, 없으면 이력
@@ -837,8 +833,8 @@
           document.getElementById(`panel-${button.dataset.tab}`).hidden = !active;
           button.setAttribute("aria-pressed", String(active));
         }
-        if (name === "monitor") showMonitorView(selectedMonitorView);
-        else for (const { frames } of monitorViews) for (const frame of frames) frame.removeAttribute("src");
+        if (name === "monitor") showMonitoring();
+        else syncMonitoringFrames();
         if (LAZY[name]) {   // canOpenTab 을 통과한 역할만 여기 온다 (작업자 = 모니터링의 배정 라인 현황)
           loadLazy(name).then(() => {
             if (name === "training") training.setVisible(!document.getElementById("panel-training").hidden);   // 다시 그려 보조 화면에 전달
@@ -928,7 +924,6 @@
             training.reset();
             resetMonitoring();
           }
-          monitoringViews.hidden = currentRole !== "admin";
           for (const button of tabs) button.hidden = !canOpenTab(button.dataset.tab);
           document.getElementById("history-title").textContent = user.role === "admin" ? "전체 검사 이력" : "내 검사 이력";
           showTab("inspect");
@@ -946,7 +941,6 @@
         currentRole = null;
         training.reset();
         resetMonitoring();
-        monitoringViews.hidden = true;
         resetHistory();
         accountName.textContent = "";
         accountName.hidden = true;
@@ -1191,6 +1185,7 @@
         activeHistoryButton = undefined;
         historyStatus.textContent = "";
         historyButton.disabled = false;
+        historyButton.removeAttribute("aria-busy");
       }
 
       async function loadHistoryWorkers() {
@@ -1417,6 +1412,8 @@
         if (historyButton.disabled) return;
         const session = historySession;
         historyButton.disabled = true;
+        historyButton.setAttribute("aria-busy", "true");
+        historyStatus.classList.remove("error");
         historyStatus.textContent = "검사 이력을 불러오는 중입니다.";
         try {
           const params = new URLSearchParams(filters);
@@ -1450,9 +1447,15 @@
             ? `총 ${total.toLocaleString("ko-KR")}건 · ${page}/${totalPages}페이지 · 현재 ${records.length}건`
             : `총 ${total.toLocaleString("ko-KR")}건 · 표시할 검사 이력이 없습니다.`;
         } catch (error) {
-          if (session === historySession) historyStatus.textContent = error.message;
+          if (session === historySession) {
+            historyStatus.classList.add("error");
+            historyStatus.textContent = `${error.message} 다시 조회해 주세요.${historyRows.children.length ? " 아래 표는 이전 조회 결과입니다." : ""}`;
+          }
         } finally {
-          if (session === historySession) historyButton.disabled = false;
+          if (session === historySession) {
+            historyButton.disabled = false;
+            historyButton.removeAttribute("aria-busy");
+          }
         }
       }
 
