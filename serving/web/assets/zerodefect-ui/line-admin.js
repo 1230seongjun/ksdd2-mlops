@@ -1,4 +1,5 @@
-// TX04 관리자 화면: 생산라인 관리(#panel-lines) · 계정 관리 > 라인 배정(#account-subpanel-lines).
+// TX04 관리자 화면: 계정 관리 > 라인 설정 대화상자(#panel-lines: 등록 · 이름 변경 · 정지 · 재개 · 활성)와
+// 계정 목록의 사용자별 라인 배정 대화상자(#assign-dialog). 대화상자 열기 · 닫기 · 포커스 복귀는 session.js 의 ZeroDefectAccounts 가 맡는다.
 (() => {
   const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
   const $ = id => document.getElementById(id);
@@ -39,7 +40,10 @@
 
   async function act(button, work) {
     button.disabled = true;
-    try { await loadLines(await work()); } catch (error) { $('lm-status').textContent = error.message; button.disabled = false; }
+    try {
+      await loadLines(await work());
+      window.dispatchEvent(new Event('account-assignments-changed'));   // 라인 이름 · 활성 변경을 계정 목록의 배정 라인에도 반영
+    } catch (error) { $('lm-status').textContent = error.message; button.disabled = false; }
   }
 
   $('lm-form').addEventListener('submit', event => {
@@ -54,51 +58,54 @@
   });
   $('lm-refresh').onclick = () => loadLines();
 
-  // ---------------------------------------------------------------- 라인 배정
-  let assignmentsLoading = false;
-  async function loadAssignments(message) {
-    if (assignmentsLoading) return;
-    assignmentsLoading = true;
-    $('la-status').textContent = '불러오는 중';
+  // ---------------------------------------------------------------- 사용자별 라인 배정
+  // 계정 목록(/api/auth/users)의 사용자 1명을 받아 활성 라인 체크 목록을 그리고, 저장은 기존 PUT /api/lines/assignments/{id}
+  let assignUser = null;
+  async function assign(user, opener) {
+    if (!user || user.role !== 'worker' || !user.is_active) return;
+    assignUser = user;
+    const form = $('assign-form'), save = form.querySelector('button[type=submit]');
+    $('assign-user').textContent = user.email;
+    $('assign-lines').replaceChildren();
+    $('assign-status').textContent = '불러오는 중';
+    save.disabled = true;
+    window.ZeroDefectAccounts?.open($('assign-dialog'), opener);
     try {
-      const [{users}, {lines}] = await Promise.all([api('GET', '/api/lines/assignments'), api('GET', '/api/lines/registry')]);
-      const active = lines.filter(l => l.is_active);
-      const head = el('tr', {}, ...['사용자', '역할', ...active.map(l => l.name), '조회 범위'].map(t => el('th', {scope: 'col', textContent: t})));
-      const rows = users.filter(u => u.is_active || u.role === 'worker').map(u => {
-        if (u.role === 'admin') return el('tr', {}, el('td', {textContent: u.account}), el('td', {}, tone('admin', 'review')),
-          ...active.map(() => el('td', {textContent: '전체 허용'})), el('td', {textContent: '모든 라인'}));
-        const cells = active.map(l => {
-          const box = el('input', {type: 'checkbox', checked: u.lines.includes(l.code), disabled: !u.is_active});
-          box.setAttribute('aria-label', `${u.account} ${l.name} 배정`);
-          box.onchange = async () => {
-            const next = box.checked ? [...new Set([...u.lines, l.code])] : u.lines.filter(c => c !== l.code);
-            box.disabled = true;
-            try { await api('PUT', `/api/lines/assignments/${u.id}`, {lines: next}); await loadAssignments(`${u.account} 배정 변경`); window.dispatchEvent(new Event('account-assignments-changed')); }
-            catch (error) { box.checked = !box.checked; box.disabled = false; $('la-status').textContent = error.message; }
-          };
-          return el('td', {}, el('label', {className: 'checkline'}, box, '배정'));
-        });
-        const scope = u.lines.filter(c => active.some(l => l.code === c)).map(c => active.find(l => l.code === c).name);
-        return el('tr', {}, el('td', {textContent: u.account + (u.is_active ? '' : ' (비활성)')}), el('td', {textContent: 'worker'}),
-          ...cells, el('td', {textContent: scope.join(', ') || '미배정'}));
+      const {lines} = await api('GET', '/api/lines/registry');
+      if (assignUser !== user) return;
+      const mine = new Set(user.lines.map(l => l.code));
+      // 비활성 라인은 배정할 수 없다. 이미 배정된 비활성 라인은 저장 시 빠지므로 표시만 한다
+      const boxes = lines.filter(l => l.is_active || mine.has(l.code)).map(l => {
+        const box = el('input', {type: 'checkbox', name: 'line', value: l.code, checked: mine.has(l.code) && l.is_active, disabled: !l.is_active});
+        return el('label', {className: 'checkline'}, box, el('span', {textContent: `${l.name} `}), el('small', {className: 'hint mono', textContent: l.is_active ? l.code : `${l.code} · 비활성 (저장 시 해제)`}));
       });
-      $('la-table').replaceChildren(el('table', {}, el('thead', {}, head), el('tbody', {}, ...rows)));
-      $('la-status').textContent = message || (active.length ? '' : '등록된 활성 라인이 없습니다. 생산라인 관리에서 먼저 등록하세요.');
-    } catch (error) { $('la-status').textContent = error.message; }
-    finally { assignmentsLoading = false; }
+      $('assign-lines').replaceChildren(...boxes);
+      $('assign-status').textContent = boxes.length ? '' : '등록된 활성 라인이 없습니다. 라인 설정에서 먼저 등록하세요.';
+      save.disabled = !boxes.length;
+      (form.querySelector('input:not(:disabled)') || save).focus();
+    } catch (error) { if (assignUser === user) $('assign-status').textContent = error.message; }
   }
+  $('assign-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const user = assignUser, save = event.currentTarget.querySelector('button[type=submit]');
+    if (!user) return;
+    const lines = [...event.currentTarget.querySelectorAll('input[name=line]:checked')].map(box => box.value);
+    save.disabled = true;
+    $('assign-status').textContent = '저장 중';
+    try {
+      await api('PUT', `/api/lines/assignments/${user.id}`, {lines});
+      if (assignUser !== user) return;
+      $('assign-dialog').close();
+      window.dispatchEvent(new Event('account-assignments-changed'));   // session.js 가 계정 목록을 다시 읽는다
+    } catch (error) { $('assign-status').textContent = error.message; save.disabled = false; }
+  });
+  $('assign-dialog').addEventListener('close', () => { assignUser = null; });
 
-  // 패널이 열릴 때만 불러온다 (session.js 가 hidden 을 바꾼다)
-  const watch = (id, load) => new MutationObserver(() => { if (!$(id).hidden) load(); }).observe($(id), {attributes: true, attributeFilter: ['hidden']});
-  watch('panel-lines', () => loadLines());
-  let accountVisible = false;
-  const syncAssignments = () => {
-    const visible = !$('panel-invite').hidden && !$('logout-button').hidden;
-    if (visible && !accountVisible) loadAssignments();
-    accountVisible = visible;
-  };
-  new MutationObserver(syncAssignments).observe($('panel-invite'), {attributes: true, attributeFilter: ['hidden']});
-  new MutationObserver(syncAssignments).observe($('logout-button'), {attributes: true, attributeFilter: ['hidden']});
-  window.addEventListener('account-users-changed', () => { if (accountVisible) loadAssignments(); });
-  syncAssignments();
+  // 라인 설정 대화상자가 열릴 때만 라인 목록을 불러온다 (#panel-lines hidden 을 대화상자 상태와 맞춘다)
+  const settings = $('line-settings-dialog');
+  settings.addEventListener('account-dialog-open', () => { $('panel-lines').hidden = false; });
+  settings.addEventListener('close', () => { $('panel-lines').hidden = true; $('lm-form').reset(); });
+  new MutationObserver(() => { if (!$('panel-lines').hidden) loadLines(); }).observe($('panel-lines'), {attributes: true, attributeFilter: ['hidden']});
+
+  window.ZeroDefectLines = {assign};
 })();

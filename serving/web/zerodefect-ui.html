@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/shell.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/design-system.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/integrated-inspection.css">
+<link rel="stylesheet" href="./assets/zerodefect-ui/styles/noc.css">
 </head>
 <body>
 <header class="console-header">
@@ -23,7 +24,7 @@
   <span class="console-label">CONSOLE</span>
 </a>
 <div class="header-actions">
-  <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false">☾</button>
+  <button class="theme-toggle" id="theme-toggle" type="button">야간 모드</button>
   <div class="text-size-controls" role="group" aria-label="글자 크기">
     <button id="text-size-decrease" type="button" aria-label="글자 크기 줄이기" title="글자 크기 줄이기">A−</button>
     <button id="text-size-reset" type="button" aria-label="기본 크기로 재설정, 현재 100%">100%</button>
@@ -87,7 +88,6 @@
 <button type="button" data-tab="history" aria-pressed="false" title="검사 이력" aria-label="검사 이력"><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M4 5h16v15H4zM8 2v6M16 2v6M4 10h16M8 14h4M8 17h7"></path></svg><span class="nav-text">검사 이력</span></button>
 </section>
 <section class="console-nav-group" aria-label="운영"><h2 class="sidebar-section-label">운영</h2>
-<button type="button" data-tab="lines" aria-pressed="false" title="생산라인 관리" aria-label="생산라인 관리" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M3 21V9l6 3V6l6 3V3h6v18zM6 17h2M11 17h2M16 17h2"></path></svg><span class="nav-text">생산라인 관리</span></button>
 <button type="button" data-tab="monitor" aria-pressed="false" title="모니터링" aria-label="모니터링" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M3 3v18h18M6 16l4-5 4 3 6-8"></path></svg><span class="nav-text">모니터링</span></button>
 <button type="button" data-tab="training" aria-pressed="false" title="재학습" aria-label="재학습" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M20 7a8 8 0 0 0-14-1L3 9M3 3v6h6M4 17a8 8 0 0 0 14 1l3-3M15 15h6v6"></path></svg><span class="nav-text">재학습</span></button>
 </section>
@@ -97,7 +97,7 @@
 </nav><div class="sidebar-footer"><span id="sidebar-role-badge" class="sidebar-role-badge"></span></div></aside>
 <div class="console-content console-workspace">
 <div class="console-page-heading"><p id="console-breadcrumb" class="hint">품질 검사 / 이미지 검사</p><h1 id="console-page-title">이미지 검사</h1><p id="console-page-note" class="hint">이상치 탐지·결함 분류 모델을 선택하고 이미지를 검사합니다.</p></div>
-<section id="panel-inspect"><div id="integrated-inspection" hidden></div><details id="manual-inspection" open><summary>수동 이미지 검사</summary><div class="layout" id="manual-inspection-layout">
+<section id="panel-inspect"><div id="integrated-inspection" hidden></div><dialog id="manual-inspection" class="manual-dialog" aria-labelledby="manual-title"><div class="manual-head"><div><h2 id="manual-title">수동 이미지 검사</h2><p class="hint">생산라인 자동 검사와 별도 실행 · 결과는 라인 통계에 반영되지 않음 · 운영 모델 기본 사용</p></div><button type="button" class="secondary" id="manual-close">닫기</button></div><div class="layout" id="manual-inspection-layout">
 <!-- 검사 이미지 -->
 <section class="card side">
 <div class="inspection-heading"><h2>검사 이미지</h2><div class="selection-tools"><label><input checked id="follow-progress" type="checkbox"/> 검사 진행 따라가기</label></div></div>
@@ -186,7 +186,7 @@
 <details id="verdict-details" hidden><summary>판정 근거</summary><div id="verdict-extra"></div></details>
 <button class="secondary" disabled id="download-image" type="button">이미지 JSON 저장</button>
 <details open id="json-panel"><summary>응답 JSON</summary><pre id="json"></pre></details>
-</div></aside></div></details></section>
+</div></aside></div></dialog></section>
 <!-- Grafana 모니터링 -->
 <section aria-labelledby="history-title" class="card history" hidden="" id="panel-history">
 <h2 id="history-title">검사 이력</h2>
@@ -264,7 +264,6 @@
 <div id="history-summary" class="hr-summary" hidden></div>
 <div id="history-layout">
 <div id="history-list">
-<nav id="history-pagination" aria-label="검사 이력 페이지" hidden></nav>
 <div id="history-table-scroll">
 <table hidden="" id="history-table">
 <thead>
@@ -283,6 +282,7 @@
 <tbody id="history-rows"></tbody>
 </table>
 </div>
+<nav id="history-pagination" aria-label="검사 이력 페이지" hidden></nav>
 </div>
 <section id="history-detail" aria-labelledby="history-detail-title" tabindex="-1">
   <h3 id="history-detail-title">검사 상세</h3>
@@ -291,7 +291,8 @@
 </section>
 </div>
 </section><section class="card monitor" hidden="" id="panel-monitor">
-<h2>모니터링</h2>
+<h2>통합 운영 관제</h2>
+<section id="noc-overview" class="noc" aria-label="통합 운영 관제" hidden></section>
 <section id="pipeline-monitor" class="sm" aria-labelledby="pl-title" hidden>
   <div class="ii-bar"><h3 id="pl-title">비동기 검사 파이프라인</h3>
     <div class="row"><span id="pl-updated" class="hint" role="status"></span><button type="button" class="secondary" data-refresh="pipeline">새로고침</button></div></div>
@@ -399,62 +400,30 @@
     data-src="/grafana/d/pipeline-dashboard?refresh=30s&amp;kiosk" title="Grafana 시계열 분석 대시보드"></iframe>
 </div>
 </section>
-<section class="card line-manage" hidden id="panel-lines" aria-labelledby="lines-title">
-  <div class="ii-bar"><h2 id="lines-title">등록 생산라인</h2><button class="secondary" id="lm-refresh" type="button">새로고침</button></div>
-  <form class="row lm-form" id="lm-form">
-    <label>라인 코드 <input name="code" required pattern="line-[0-9]{1,3}" placeholder="line-2" aria-describedby="lm-code-hint"></label>
-    <label>표시 이름 <input name="name" required maxlength="50" placeholder="Line-2"></label>
-    <button class="primary" type="submit">라인 등록 · 이름 변경</button>
-    <small class="hint" id="lm-code-hint">코드는 라인 시뮬레이터 파일명 앞부분(line-N/)과 같아야 합니다.</small>
-  </form>
-  <p class="hint" id="lm-status" role="status"></p>
-  <div class="lm-grid" id="lm-lines"></div>
-</section>
 <section id="panel-training" hidden aria-labelledby="training-title">
   <h2 id="training-title" hidden>재학습</h2>
+  <div class="tr-head">
+    <p class="hint">학습 서비스는 한 번에 한 작업만 실행합니다. 새 모델은 등록까지만 하고, 운영 반영(@champion)은 MLflow에서 관리자가 수동으로 승격합니다.</p>
+    <button id="training-new" class="primary" type="button" aria-haspopup="dialog" disabled>새 학습</button>
+  </div>
+  <p id="training-feedback" class="status" role="status"></p>
   <div class="training-top-grid">
-  <form id="training-form" class="card">
-    <h3>학습 설정</h3>
-    <div class="training-form-row">
-      <div><label for="training-model">모델</label>
-      <select id="training-model">
-        <option value="anomaly">이상치 탐지</option>
-        <option value="classifier">결함 분류</option>
-        <option value="both">두 모델 순차 실행</option>
-      </select></div>
-      <div id="training-fold-field" hidden>
-        <label for="training-fold">Fold</label>
-        <input id="training-fold" type="number" min="0" max="9" step="1" value="0" disabled>
-      </div>
-      <label><input id="training-register" type="checkbox"> MLflow 모델 버전 등록</label>
-      <div class="training-controls">
-        <button id="training-start" type="submit" disabled>학습 시작</button>
-        <button id="training-stop" class="secondary" type="button" disabled>중단</button>
-      </div>
-    </div>
-    <p id="training-feedback" class="status" role="status"></p>
-  </form>
+    <section class="card" aria-labelledby="training-models-title">
+      <div class="ii-bar"><h3 id="training-models-title">운영 · 후보 모델</h3><span id="training-models-status" class="hint" role="status"></span></div>
+      <div id="training-models"></div>
+      <p class="hint">등록 → @challenger(후보) · @champion 승격은 MLflow에서 관리자 수동 처리 · 모델 서버는 30초마다 운영 모델 확인·교체</p>
+    </section>
     <section class="card training-progress" aria-labelledby="training-progress-title">
       <div class="training-progress-line">
         <strong id="training-progress-title">학습 진행</strong>
-        <output id="training-progress-percent"></output>
+        <span class="tr-progress-end"><output id="training-progress-percent"></output>
+        <button id="training-stop" class="secondary" type="button" disabled>중단</button></span>
       </div>
       <p id="training-current" role="status">학습 상태를 불러오는 중입니다.</p>
       <progress id="training-progress-bar" max="100" aria-labelledby="training-progress-title"
         aria-describedby="training-progress-phase"></progress>
       <p id="training-progress-phase">학습 상태를 확인하는 중입니다.</p>
       <p id="training-progress-epoch" class="hint" hidden></p>
-    </section>
-  </div>
-  <div class="training-secondary" id="training-insight">
-    <section class="card" aria-labelledby="training-models-title">
-      <div class="ii-bar"><h3 id="training-models-title">운영 · 후보 모델</h3><span id="training-models-status" class="hint" role="status"></span></div>
-      <div id="training-models"></div>
-      <p class="hint">등록 → @challenger(후보) · @champion 승격은 MLflow에서 관리자 수동 처리 · 모델 서버는 30초마다 운영 모델 확인·교체</p>
-    </section>
-    <section class="card" aria-labelledby="training-data-title">
-      <div class="ii-bar"><h3 id="training-data-title">학습 대상 데이터</h3><span id="training-data-status" class="hint" role="status"></span></div>
-      <div id="training-data"></div>
     </section>
   </div>
   <div class="training-secondary training-results">
@@ -483,6 +452,32 @@
         </section>
     </section>
   </div>
+  <div class="training-secondary" id="training-insight">
+    <section class="card" aria-labelledby="training-data-title">
+      <div class="ii-bar"><h3 id="training-data-title">학습 대상 데이터</h3><span id="training-data-status" class="hint" role="status"></span></div>
+      <div id="training-data"></div>
+    </section>
+  </div>
+  <dialog id="training-dialog" class="acc-dialog" aria-labelledby="training-dialog-title">
+    <div class="acc-dialog-head"><div><h2 id="training-dialog-title">새 학습</h2><p class="hint" id="training-dialog-hint">학습 설정을 확인한 뒤 시작하세요. 진행 중인 학습이 있으면 시작할 수 없습니다.</p></div><button class="secondary" type="button" data-close>닫기</button></div>
+    <form id="training-form">
+    <div class="training-form-row">
+      <div><label for="training-model">모델</label>
+      <select id="training-model">
+        <option value="anomaly">이상치 탐지</option>
+        <option value="classifier">결함 분류</option>
+        <option value="both">두 모델 순차 실행</option>
+      </select></div>
+      <div id="training-fold-field" hidden>
+        <label for="training-fold">Fold</label>
+        <input id="training-fold" type="number" min="0" max="9" step="1" value="0" disabled>
+      </div>
+      <label><input id="training-register" type="checkbox"> MLflow 모델 버전 등록</label>
+    </div>
+    <p id="training-dialog-feedback" class="status" role="status"></p>
+    <div class="acc-dialog-foot"><button class="secondary" type="button" data-close>취소</button><button id="training-start" class="primary" type="submit" disabled>학습 시작</button></div>
+    </form>
+  </dialog>
 </section>
 <section hidden="" id="panel-invite" aria-labelledby="console-page-title">
 
@@ -494,7 +489,8 @@
 </div>
 
 <div id="account-subpanel-accounts" class="card">
-<h3>계정 목록</h3>
+<div class="acc-head"><h3>계정 목록</h3>
+<div class="acc-actions"><button class="secondary" id="open-line-settings" type="button" aria-haspopup="dialog">라인 설정</button><button class="primary" id="open-invite" type="button" aria-haspopup="dialog">계정 발급</button></div></div>
 <form class="acc-filter" id="account-filter" role="search" aria-label="계정 검색">
   <label>검색 <input id="account-search" type="search" placeholder="이메일 · 라인" autocomplete="off"></label>
   <label>역할 <select id="account-role-filter"><option value="">전체</option><option value="worker">작업자</option><option value="admin">관리자</option></select></label>
@@ -506,13 +502,11 @@
 <table class="acc-table">
 <thead>
 <tr>
-<th scope="col">이메일</th>
+<th scope="col">사용자</th>
 <th scope="col">역할</th>
-<th scope="col">계정 상태</th>
 <th scope="col">배정 생산라인</th>
-<th scope="col">마지막 로그인</th>
-<th scope="col">초대</th>
-<th scope="col">가입 일시</th>
+<th scope="col">계정 상태</th>
+<th scope="col">로그인 세션</th>
 <th scope="col">관리</th>
 </tr>
 </thead>
@@ -522,9 +516,12 @@
 
 </div>
 
+<dialog id="invite-dialog" class="acc-dialog acc-dialog-wide" aria-labelledby="invite-dialog-title">
+<div class="acc-dialog-head"><h2 id="invite-dialog-title">계정 발급</h2><button class="secondary" type="button" data-close>닫기</button></div>
 <div class="account-invitation-grid">
 <div id="account-subpanel-invite" class="card">
-<h3>작업자 초대</h3>
+<h3>작업자 초대 링크</h3>
+<p class="hint" id="invite-hint">작업자 계정은 1회용 초대 링크로 발급합니다. 링크는 만료 전 한 번만 가입에 쓸 수 있고, 작업자가 직접 비밀번호를 정합니다. 가입한 뒤 계정 목록에서 생산라인을 배정하세요.</p>
 <form hidden="" id="invite-form">
 <label for="invite-email">초대할 작업자 이메일</label>
 <input id="invite-email" name="email" required="" type="email"/>
@@ -555,12 +552,35 @@
 </div>
 </div>
 </div>
-<div id="account-subpanel-lines" class="card">
-<h3>생산라인 배정</h3>
-<p class="hint">관리자는 모든 라인에 접근합니다. 작업자는 배정된 라인의 검사 결과만 조회 · 판정할 수 있습니다.</p>
-<p id="la-status" role="status"></p>
-<div class="table-wrap" id="la-table"></div>
-</div>
+</dialog>
+<dialog id="line-settings-dialog" class="acc-dialog acc-dialog-wide" aria-labelledby="line-settings-title">
+<div class="acc-dialog-head"><div><h2 id="line-settings-title">라인 설정</h2><p class="hint">라인 등록 · 이름 변경 · 정지 · 재개 · 활성 상태를 관리합니다. 작업자 배정은 계정 목록의 [라인 배정]에서 바꿉니다.</p></div><button class="secondary" type="button" data-close>닫기</button></div>
+<section class="line-manage" hidden id="panel-lines" aria-labelledby="lines-title">
+  <div class="ii-bar"><h3 id="lines-title">등록 생산라인</h3><button class="secondary" id="lm-refresh" type="button">새로고침</button></div>
+  <form class="row lm-form" id="lm-form">
+    <label>라인 코드 <input name="code" required pattern="line-[0-9]{1,3}" placeholder="line-2" aria-describedby="lm-code-hint"></label>
+    <label>표시 이름 <input name="name" required maxlength="50" placeholder="Line-2"></label>
+    <button class="primary" type="submit">라인 등록 · 이름 변경</button>
+    <small class="hint" id="lm-code-hint">코드는 라인 시뮬레이터 파일명 앞부분(line-N/)과 같아야 합니다.</small>
+  </form>
+  <p class="hint" id="lm-status" role="status"></p>
+  <div class="lm-grid" id="lm-lines"></div>
+</section>
+</dialog>
+<dialog id="assign-dialog" class="acc-dialog" aria-labelledby="assign-title">
+<div class="acc-dialog-head"><div><h2 id="assign-title">생산라인 배정</h2><p class="hint" id="assign-user"></p></div><button class="secondary" type="button" data-close>닫기</button></div>
+<form id="assign-form">
+<fieldset><legend>허용 라인</legend><div id="assign-lines" class="acc-checks"></div></fieldset>
+<p class="hint">작업자는 배정된 라인의 검사 결과만 조회 · 판정합니다. 비활성 라인은 배정할 수 없습니다.</p>
+<p id="assign-status" role="status"></p>
+<div class="acc-dialog-foot"><button class="secondary" type="button" data-close>취소</button><button class="primary" type="submit">배정 저장</button></div>
+</form>
+</dialog>
+<dialog id="user-detail-dialog" class="acc-dialog" aria-labelledby="user-detail-title">
+<div class="acc-dialog-head"><div><h2 id="user-detail-title">사용자 상세</h2><p class="hint" id="user-detail-email"></p></div><button class="secondary" type="button" data-close>닫기</button></div>
+<dl id="user-detail-body" class="acc-detail"></dl>
+<div class="acc-dialog-foot" id="user-detail-actions"></div>
+</dialog>
 </section>
 </div>
 </main>
@@ -624,6 +644,7 @@
 <script src="./assets/zerodefect-ui/web-query.js"></script>
 <script src="./assets/zerodefect-ui/inspection.js"></script>
 <script src="./assets/zerodefect-ui/session.js"></script>
+<script src="./assets/zerodefect-ui/bbox-editor.js"></script>
 <script src="./assets/zerodefect-ui/integrated-inspection.js"></script>
 <script src="./assets/zerodefect-ui/line-admin.js"></script>
 <script src="./assets/zerodefect-ui/history-review.js"></script>

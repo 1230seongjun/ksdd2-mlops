@@ -23,13 +23,17 @@
 
   function apply() {
     document.documentElement.dataset.theme = night ? "night" : "day";
-    button.setAttribute("aria-pressed", String(night));
-    // SVG stays legible without depending on the installed symbol font.
+        // SVG stays legible without depending on the installed symbol font.
     button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${night
       ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>'
       : '<path d="M20.5 14a8.5 8.5 0 0 1-10.5-10.5A8.5 8.5 0 1 0 20.5 14Z"/>'}</svg>`;
-    button.setAttribute("aria-label", night ? "주간 모드로 전환" : "야간 모드로 전환");
-    button.title = night ? "주간 모드로 전환" : "야간 모드로 전환";
+    // 아이콘만 두지 않고 전환 대상 모드를 글자로 함께 보여 준다.
+    const label = document.createElement("span");
+    label.className = "theme-toggle-label";
+    label.textContent = night ? "일반 모드" : "야간 모드";
+    button.append(label);
+    button.removeAttribute("aria-label");
+    button.title = night ? "일반 모드로 전환" : "야간 모드로 전환";
   }
 
   button.addEventListener("click", () => {

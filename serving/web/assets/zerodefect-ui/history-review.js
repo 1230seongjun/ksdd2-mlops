@@ -82,24 +82,23 @@
       return (Array.isArray(record.regions) ? record.regions : []).map(g => Array.isArray(g) ? g : g?.bbox).filter(Array.isArray)
         .map(([x, y, w, h]) => ({x: x * sx, y: y * sy, w: w * sx, h: h * sy}));
     };
+    // AI 원본 = 점선, 작업자 = 실선. 수정 중(불량)에만 끌어서 추가 · 이동 · 크기 조절 (bbox-editor.js 공용)
+    let boxUi = null;
+    const syncBoxUi = () => { if (!boxUi) return; const picked = boxes.selected() >= 0;
+      boxUi.count.textContent = `결함 영역 ${draft.boxes.length}개 · 끌어서 추가 · 모서리로 크기 조절`;
+      boxUi.undo.textContent = picked ? '선택 박스 삭제' : '마지막 박스 제거'; boxUi.undo.disabled = !draft.boxes.length; };
+    const boxes = window.ZeroDefectBoxes.create(svg, {W, H, onChange: syncBoxUi, onSelect: syncBoxUi});
     const draw = () => {
-      const boxes = editing ? (draft.label === 'defect' ? draft.boxes : []) : record.review_status === 'finalized' ? record.reviewed_boxes || [] : aiBoxes();
-      svg.replaceChildren(...boxes.map(b => { const r = document.createElementNS(SVG, 'rect');
-        for (const [k, v] of Object.entries({x: b.x, y: b.y, width: b.w, height: b.h})) r.setAttribute(k, v); return r; }));
-      viewer.classList.toggle('editing', editing && draft.label === 'defect');
+      const on = editing && draft.label === 'defect';
+      const mine = editing ? (draft.label === 'defect' ? draft.boxes : []) : record.review_status === 'finalized' ? record.reviewed_boxes || [] : [];
+      boxes.render({key: editing ? 'edit' : 'view', ai: aiBoxes(), mine, editable: on});
+      viewer.classList.toggle('editing', on);
     };
     if (record.has_image) {
       img.onload = draw; img.onerror = () => viewer.replaceChildren(el('p', {className: 'hint', textContent: '원본 이미지를 불러오지 못했습니다.'}));
       img.src = `/api/inference/${encodeURIComponent(record.id)}/image`;
       viewer.append(img, svg);
     } else viewer.append(el('p', {className: 'hint', textContent: '보존 기간 만료 · 검사 메타데이터만 조회 가능'}));
-    svg.addEventListener('click', event => {
-      if (!editing || draft.label !== 'defect') return;
-      const p = svg.createSVGPoint(); p.x = event.clientX; p.y = event.clientY;
-      const at = p.matrixTransform(svg.getScreenCTM().inverse()), w = 45, h = 40;
-      draft.boxes.push({x: Math.max(0, Math.min(W - w, Math.round(at.x - w / 2))), y: Math.max(0, Math.min(H - h, Math.round(at.y - h / 2))), w, h});
-      renderForm(); draw();
-    });
 
     const kv = (k, v) => el('div', {}, el('small', {textContent: k}), v instanceof Node ? v : el('b', {textContent: v ?? '—'}));
     const facts = el('div', {className: 'ii-keyval'},
@@ -117,6 +116,7 @@
         editor.replaceChildren(go); return;
       }
       if (!record.has_image) { editor.replaceChildren(el('small', {className: 'hint', textContent: '원본 이미지가 없어 최종 판정을 수정할 수 없습니다.'})); return; }
+      boxUi = null;
       if (!editing) {
         const start = el('button', {type: 'button', className: 'secondary', textContent: '최종 판정 수정'});
         start.onclick = () => { editing = true; renderForm(); draw(); };
@@ -128,9 +128,12 @@
       if (draft.label === 'defect') {
         const type = el('select', {}, ...Object.entries(DEFECTS).map(([v, t]) => new Option(t, v, false, draft.type === v)));
         type.onchange = () => { draft.type = type.value; };
-        const undo = el('button', {type: 'button', className: 'secondary', textContent: '마지막 박스 제거', disabled: !draft.boxes.length});
-        undo.onclick = () => { draft.boxes.pop(); renderForm(); draw(); };
-        nodes.push(el('label', {className: 'ii-field'}, '결함 유형', type), el('div', {className: 'ii-bar'}, el('small', {textContent: `결함 영역 ${draft.boxes.length}개 · 이미지를 눌러 추가`}), undo));
+        const undo = el('button', {type: 'button', className: 'secondary'}), count = el('small');
+        undo.onclick = () => { if (boxes.selected() >= 0) boxes.remove(); else { draft.boxes.pop(); draw(); syncBoxUi(); } };
+        const reset = el('button', {type: 'button', className: 'link', textContent: '원래 박스로'});
+        reset.onclick = () => { draft.boxes.splice(0, draft.boxes.length, ...(record.reviewed_boxes || []).map(b => ({...b}))); boxes.select(-1); draw(); syncBoxUi(); };
+        boxUi = {count, undo}; syncBoxUi();
+        nodes.push(el('label', {className: 'ii-field'}, '결함 유형', type), el('div', {className: 'ii-bar'}, count, el('span', {className: 'row'}, reset, undo)));
       }
       const reason = el('textarea', {rows: 2, maxLength: 500, required: true, placeholder: '수정 사유 (필수)'});
       reason.setAttribute('aria-label', '수정 사유');
@@ -177,5 +180,47 @@
         ...(c.reason ? [el('small', {textContent: `사유: ${c.reason}`})] : []))))
         : el('small', {className: 'hint', textContent: '변경 기록이 없습니다 (자동 판정 그대로).'}));
     }).catch(code => { if (mine === token) changes.replaceChildren(el('small', {className: 'hint', textContent: `변경 이력을 불러오지 못했습니다 (${code}).`})); });
+  });
+  // ---------------------------------------------------------------- 첫 진입 자동 조회 · 파일명 지연 조회 · 상세 닫기
+  // 세션(계정)마다 처음 열 때 기본 조건으로 한 번만 조회한다. 알림 · 실시간 검사에서 넘어와 이미 조회했으면 다시 보내지 않는다.
+  // 메뉴를 오가도 조건 · 결과는 그대로 두고, 로그아웃 · 계정 전환(session.js history-reset)에서만 기본값으로 돌린다
+  const panel = document.getElementById('panel-history'), loadButton = document.getElementById('load-history');
+  const detailData = document.getElementById('history-detail-data');
+  let queried = false, typing = 0;
+  form.addEventListener('submit', () => { queried = true; clearTimeout(typing); }, true);
+  new MutationObserver(() => { if (panel.hidden || queried) return; queueMicrotask(() => { if (!panel.hidden && !queried) form.requestSubmit(); }); })
+    .observe(panel, {attributes: true, attributeFilter: ['hidden']});
+  field('filename').addEventListener('input', () => {   // 입력을 멈추면 0.5초 뒤 조회 (Enter 는 즉시). 조회 중이면 끝난 뒤 최신 값으로
+    clearTimeout(typing);
+    const run = () => { if (loadButton.disabled) { typing = setTimeout(run, 300); return; } form.requestSubmit(); };
+    typing = setTimeout(run, 500);
+  });
+
+  const title = document.getElementById('history-detail-title');
+  const head = el('div', {className: 'ii-bar hr-detail-head'}); title.before(head);
+  const closeButton = el('button', {type: 'button', id: 'history-detail-close', className: 'secondary', textContent: '닫기'});
+  closeButton.setAttribute('aria-label', '검사 상세 닫기');
+  head.append(title, closeButton);
+  function closeDetail(focus) {
+    const pressed = document.querySelector('#history-rows .history-view-button[aria-pressed="true"]');
+    token++; detailData.replaceChildren(); detailData.hidden = true;
+    pressed?.setAttribute('aria-pressed', 'false');
+    if (focus) pressed?.focus();
+  }
+  closeButton.onclick = () => closeDetail(true);
+  document.getElementById('history-detail').addEventListener('keydown', e => { if (e.key === 'Escape' && !detailData.hidden) { e.preventDefault(); closeDetail(true); } });
+
+  // 기간 · 고급 필터 Popover: 바깥을 누르거나 Esc 로 닫는다 (Esc 는 요약 버튼으로 포커스 복귀)
+  const pops = ['history-period', 'history-advanced'].map(id => document.getElementById(id));
+  document.addEventListener('pointerdown', e => { for (const d of pops) if (d.open && !d.contains(e.target)) d.open = false; });
+  for (const d of pops) d.addEventListener('keydown', e => { if (e.key === 'Escape' && d.open) { e.stopPropagation(); d.open = false; d.querySelector('summary').focus(); } });
+
+  window.addEventListener('history-reset', () => {
+    queried = false; clearTimeout(typing);
+    form.reset();   // 기본 조건: 생산라인 검사 · 기간 미지정 · 고급 필터 없음
+    for (const input of form.querySelectorAll('input[type="range"]')) input.dispatchEvent(new Event('input', {bubbles: true}));
+    document.getElementById('history-advanced').open = false; document.getElementById('history-period').open = false;
+    document.getElementById('history-summary').hidden = true;
+    renderAdvancedSummary(); closeDetail(false);
   });
 })();

@@ -78,6 +78,53 @@
     return document.documentElement.lang.startsWith("en") ? MESSAGES.en : MESSAGES.ko;
   }
 
+  // 공통 토스트 (5~6초 뒤 사라짐, 마우스 · 포커스가 올라가 있으면 멈춤). 모달이 열려 있으면 그 안에 띄워 가려지지 않게 한다
+  window.ZeroDefectToast = (() => {
+    const host = document.createElement("div");
+    host.className = "zd-toast-host";
+    host.setAttribute("aria-live", "polite");
+    host.setAttribute("aria-relevant", "additions");
+    function show({ level = "info", title, text: body, action, simulated = false }) {
+      const parent = document.querySelector("dialog[open]") || document.body;
+      if (host.parentNode !== parent) parent.append(host);
+      const toast = document.createElement("div");
+      toast.className = "zd-toast";
+      toast.dataset.level = level;
+      const content = document.createElement("div");
+      const head = document.createElement("b");
+      head.textContent = (simulated ? "[시연] " : "") + title;
+      const p = document.createElement("p");
+      p.textContent = body;
+      content.append(head, p);
+      if (action) {
+        const go = document.createElement("button");
+        go.type = "button";
+        go.className = "secondary zd-toast-action";
+        go.textContent = action.label;
+        go.addEventListener("click", () => { toast.remove(); action.run(); });
+        content.append(go);
+      }
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "zd-toast-close";
+      close.textContent = "×";
+      close.setAttribute("aria-label", "알림 닫기");
+      close.addEventListener("click", () => toast.remove());
+      toast.append(content, close);
+      host.prepend(toast);
+      while (host.children.length > 3) host.lastElementChild.remove();
+      let timer;
+      const arm = () => { clearTimeout(timer); timer = setTimeout(() => toast.remove(), 6000); };
+      toast.addEventListener("mouseenter", () => clearTimeout(timer));
+      toast.addEventListener("mouseleave", arm);
+      toast.addEventListener("focusin", () => clearTimeout(timer));
+      toast.addEventListener("focusout", event => { if (!toast.contains(event.relatedTarget)) arm(); });
+      arm();
+      return toast;
+    }
+    return { show };
+  })();
+
   const actions = document.querySelector(".header-actions");
   const wrap = document.createElement("div");
   wrap.className = "alert-bell-wrap";
@@ -110,9 +157,25 @@
     return [...alerts, ...localAlerts].filter(alert => !dismissed.has(alert.id)).sort((a, b) => b.at.localeCompare(a.at));
   }
 
+  // 새 알림 토스트: 처음 받은 목록은 띄우지 않고(기존 알림 폭주 방지), 그 뒤 처음 보는 미확인 알림만 한 번씩 띄운다.
+  // 같은 경보의 반복 조회는 id 가 같아 다시 뜨지 않는다. 사라진 토스트의 알림은 종 목록에 그대로 남는다
+  const toasted = new Set();
+  let primed = false;
+  function toastNew(shown, t) {
+    const fresh = shown.filter(alert => !seen.has(alert.id) && !toasted.has(alert.id));
+    for (const alert of fresh) toasted.add(alert.id);
+    if (!primed) { primed = true; return; }
+    for (const alert of fresh.slice(0, 3).reverse()) {
+      const format = t[alert.kind];
+      window.ZeroDefectToast.show({ level: alert.level, title: t.title, text: typeof format === "function" ? format(alert.data ?? {}) : alert.kind,
+        action: alert.target ? { label: t.go, run: () => { seen.add(alert.id); save(seenKey, seen); render(); window.ZeroDefectNav?.go(alert.target); } } : null });
+    }
+  }
+
   function render() {
     const t = text();
     const shown = visible();
+    if (wrap.hidden === false) toastNew(shown, t);
     const unread = shown.filter(alert => !seen.has(alert.id)).length;
 
     bell.setAttribute("aria-label", t.bell(unread));

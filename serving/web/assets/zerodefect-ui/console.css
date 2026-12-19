@@ -195,8 +195,7 @@ dialog::backdrop {background:#17243b66}
   overflow-wrap: normal;
   font-size: calc(12px * var(--text-scale, 1));
   padding: 7px 2px;
-  letter-spacing: -0.5px;
-}
+  }
 #inspection-control {display:grid;gap:10px;margin:10px 0;padding:12px 0;border-top:1px solid var(--line)}
 #inspection-control #inspect-button, #inspection-control #inspection-action {width:100%;margin:0}
 #inspection-control #status {margin:0}
@@ -321,7 +320,6 @@ dialog::backdrop {background:#17243b66}
 #panel-training .training-table tbody tr[data-selected="true"] {background:#eaf2ff}
 #panel-training .training-run-id {overflow-wrap:anywhere}
 #panel-training .training-detail {overflow-wrap:anywhere}
-#panel-training .training-controls {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 #panel-training .training-secondary {margin-top:16px}
 #panel-training .training-log {max-height:300px;min-height:90px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);padding:12px;border-radius:var(--radius-sm)}
 #panel-training .training-table {width:100%;border-collapse:collapse;text-align:left}
@@ -344,8 +342,7 @@ dialog::backdrop {background:#17243b66}
 #review-box-list button {margin-left:6px}
 #list .thumb .badge, #final-review button {
   font-family:inherit;font-size:calc(12px * var(--text-scale, 1));
-  font-weight:700;letter-spacing:-0.5px
-}
+  font-weight:700;}
 #list .thumb {width:100%;user-select:none}
 #final-review .row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #final-review .row button {width:100%;margin:0;padding-inline:8px}
