@@ -1,4 +1,9 @@
 # 로컬 실행용 nginx 설정 (같은 Pod 의 API · Grafana 로 localhost 전달)
+# Grafana Live(WebSocket): 업그레이드 요청만 Connection: upgrade, 일반 요청은 기존처럼 close
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
 server {
     listen 8080;
     server_name _;
@@ -66,6 +71,9 @@ server {
         proxy_set_header Cookie "";
 
         proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
 
         proxy_set_header Host $host:$server_port;
         proxy_set_header X-Real-IP $remote_addr;
