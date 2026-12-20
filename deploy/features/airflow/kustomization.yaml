@@ -1,0 +1,17 @@
+# 주기적 재학습(Airflow): 매주 토요일 12시에 trainer 에 학습을 시키고 끝날 때까지 지켜본다. 쓰는 환경(지금은 stage)의 components 에 넣으면 켜진다.
+# 빼면 재학습 화면의 버튼만 남는다. 처음 켜면 흐름이 일시정지 상태라 Airflow 화면에서 켜야 돈다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - airflow.yaml
+  - airflow_db.yaml
+configMapGenerator:
+  - name: airflow-dags
+    files: [retrain.py]
+patches:
+  # Airflow 가 쓰는 DB 계정
+  - target: {kind: Cluster, name: ^zd-pg$}
+    patch: |-
+      - op: add
+        path: /spec/managed/roles/-
+        value: {name: airflow, ensure: present, login: true, passwordSecret: {name: airflow}}

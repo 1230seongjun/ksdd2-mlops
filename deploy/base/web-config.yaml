@@ -79,4 +79,34 @@ data:
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
         }
+
+        # Airflow: 관리자만 (Grafana 와 같은 확인). 우리 로그인 쿠키는 넘기지 않고 Airflow 쿠키만 넘긴다
+        location = /airflow {   # 로그인 뒤 끝의 / 없이 돌아온다. 기본 이동은 :8080 을 붙여 주소가 깨진다
+            absolute_redirect off;
+            return 301 /airflow/;
+        }
+
+        location /airflow/ {
+            auth_request /_internal/grafana-auth;
+
+            proxy_pass http://airflow:8080;
+
+            proxy_set_header Cookie "_token=$cookie__token";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto https;
+        }
     }
+---
+# Airflow 주소. features/airflow 를 안 쓰는 환경에도 있어야 nginx 가 시작한다 (주소를 못 찾으면 nginx 가 안 뜬다)
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow
+spec:
+  selector:
+    app: airflow
+  ports:
+    - port: 8080
+      targetPort: 8080

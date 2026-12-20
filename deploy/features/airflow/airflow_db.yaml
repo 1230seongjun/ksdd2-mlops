@@ -1,0 +1,11 @@
+# Airflow 실행 기록을 두는 DB. 검사 DB(inference)와 같은 zd-pg 안에 따로 만든다 (계정은 kustomization.yaml)
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: airflow
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  cluster: {name: zd-pg}
+  name: airflow
+  owner: airflow
