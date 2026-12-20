@@ -120,6 +120,7 @@ spec:
             - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
             - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
             - {name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false"}
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}   # 시작할 때 기본 플러그인(약 583MB)을 내려받지 않는다
             - name: GRAFANA_READER_PASSWORD
               valueFrom: {secretKeyRef: {name: ksdd2-secret, key: grafana-reader-password}}
           readinessProbe:
@@ -132,7 +133,7 @@ spec:
       volumes:
         - {name: grafana-provisioning, emptyDir: {}}
         - {name: grafana-datasources, configMap: {name: grafana-datasources}}
-        - {name: grafana-data, emptyDir: {sizeLimit: 512Mi}}
+        - {name: grafana-data, emptyDir: {sizeLimit: 1Gi}}
 ---
 # 노드를 비울 때(drain) prometheus · grafana 가 한 대씩만 내려가게
 apiVersion: policy/v1
