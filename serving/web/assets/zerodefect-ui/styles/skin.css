@@ -76,7 +76,7 @@
 .card { padding: 18px; }
 :is(.card, .ii-col) h3 { font-size: var(--fs-section); font-weight: 700; letter-spacing: -.005em; }
 /* 주 버튼: 단색 + 미세한 위쪽 하이라이트 (그라데이션 · 발광 없음). :where 로 특이도 0 → 각 화면의 버튼 규칙이 그대로 이긴다 */
-button:where(:not(.secondary, .link, .danger, [data-tab], #llm-temp-tab, #profile-toggle, #theme-toggle, .icon-toggle, .alert-bell)) {
+button:where(:not(.secondary, .link, .danger, [data-tab], #profile-toggle, #theme-toggle, .icon-toggle, .alert-bell)) {
   background: var(--primary-fill); border-color: transparent;
 }
 button.primary:not(:disabled), #load-history:not(:disabled) { box-shadow: var(--primary-shadow); }
@@ -217,9 +217,8 @@ tbody tr:hover { background: var(--surface-hover); }
 .lm-detail dt { color: var(--muted); }
 .lm-detail dd { margin: 0; overflow-wrap: anywhere; }
 
-/* ---------------------------------------------------------------- 관제 · AI 분석: 같은 카드 표면 */
+/* ---------------------------------------------------------------- 관제: 같은 카드 표면 */
 #panel-monitor.card { padding: 18px; }
-#panel-llm-temp.card h2 { font-size: calc(18px * var(--text-scale, 1)); }
 
 /* ---------------------------------------------------------------- 좁은 화면 */
 @media (max-width: 1200px) { .console-home { width: var(--sidebar-expanded-width); } }
@@ -258,28 +257,5 @@ tbody tr:hover { background: var(--surface-hover); }
   #panel-training .training-results .training-scroll { max-height: 340px; }
 }
 
-/* ---------------------------------------------------------------- V8 Task 16 · LLM 분석: 왼쪽 맥락 40% · 오른쪽 분석 60% */
-#panel-llm-temp .llm-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; align-items: start; margin-top: 12px; }
-@container workspace (max-width: 900px) { #panel-llm-temp .llm-grid { grid-template-columns: minmax(0, 1fr); } }
-#panel-llm-temp .llm-col { display: grid; gap: 10px; min-width: 0; padding: 14px; border: 1px solid var(--card-border, var(--line)); border-radius: var(--radius-md); background: var(--surface); }
-#panel-llm-temp .llm-col h3 { margin: 0; font-size: var(--fs-section, 15px); }
-#panel-llm-temp .llm-col .ii-bar { align-items: center; }
-#panel-llm-temp .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#panel-llm-temp .row > :is(button, label) { flex: 0 0 auto; width: auto; }
-#panel-llm-temp .row > select { flex: 1 1 10rem; max-width: 16rem; width: auto; }
-#panel-llm-temp .llm-analyze { flex: none; width: auto; padding-inline: 14px; }
-#panel-llm-temp .llm-health { display: inline-flex; align-items: center; gap: 6px; justify-self: start; margin: 0; padding: 3px 10px; border-radius: 999px; background: var(--surface-subtle); font-size: var(--fs-caption, 12px); }
-#panel-llm-temp .llm-health::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-#panel-llm-temp .llm-health[data-state="ok"] { color: var(--normal-ink); background: var(--normal-bg); }
-#panel-llm-temp .llm-health[data-state="ok"]::before { background: var(--normal-ink); }
-#panel-llm-temp .llm-health[data-state="fault"] { color: var(--defect-ink); background: var(--defect-bg); }
-#panel-llm-temp .llm-health[data-state="fault"]::before { background: var(--defect-ink); }
-#panel-llm-temp .llm-context pre { max-height: min(56vh, 520px); margin: 0; overflow: auto; white-space: pre-wrap; word-break: keep-all; overflow-wrap: break-word; font-size: calc(12.5px * var(--text-scale, 1)); line-height: 1.65; }
-#panel-llm-temp .llm-analysis pre { min-height: 260px; max-height: min(62vh, 640px); margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
-  font-family: inherit; font-size: calc(14px * var(--text-scale, 1)); line-height: 1.75; color: var(--ink); }
-#panel-llm-temp .llm-analysis .status { margin: 0; }
-#panel-llm-temp .llm-ask { display: flex; flex-wrap: nowrap; gap: 8px; }
-#panel-llm-temp .llm-ask input { flex: 1 1 auto; min-width: 0; }
-#panel-llm-temp .llm-ask button { flex: 0 0 auto; width: auto; padding-inline: 14px; }
 /* 좁은 화면(390px)에서 문서가 7px 가로로 넘치던 문제 (V7 부터): 원인 = 로그 제목의 긴 실행 ID(끊을 곳 없는 문자열) → 아무 곳에서나 줄바꿈 */
 #panel-training #training-log-title { overflow-wrap: anywhere; }

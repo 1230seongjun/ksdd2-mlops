@@ -9,7 +9,7 @@
 // 조절 포인트: DICT, RULES, BUTTON_DICT (버튼일 때만 다르게 옮길 말), SKIP (번역하지 않을 영역), ATTRS (번역할 속성)
 (() => {
   const storageKey = "zerodefect.lang";
-  const SKIP = "script,style,textarea,#json,#training-log,.alert-bell-wrap,.language-toggle";
+  const SKIP = "script,style,textarea,#json,#training-log,.la-text,.la-me,.alert-bell-wrap,.language-toggle";
   const ATTRS = ["aria-label", "title", "placeholder"];
   const HANGUL = /[가-힣]/;
 
@@ -215,6 +215,26 @@
     "등록 생산라인": "Registered lines", "변경 불가": "Locked", "미배정": "Unassigned", "전체 라인": "All lines",
     "로그인 기록 없음": "Never logged in", "비활성 (로그인 불가)": "Inactive (cannot log in)",
     "조건에 맞는 계정이 없습니다. 검색어나 필터를 바꾸세요.": "No accounts match. Change the search or filters.",
+    // LLM 도우미 (LLM 이 쓴 답변은 옮기지 않는다)
+    "LLM 도우미": "LLM assistant", "끌어서 옮기기": "Drag to move", "두 번 누르면 처음 위치로": "Double-click to reset", "새 대화": "New chat", "대화 내용": "Conversation", "대상": "Scope", "질문": "Question", "보내기": "Send",
+    "궁금한 점을 입력하세요": "Ask a question", "무엇을 확인할까요?": "What would you like to check?",
+    "조회만 하며 설비를 조작하지 않습니다.": "Read-only. It never operates equipment.", "연결됨": "Connected", "연결 안 됨": "Disconnected",
+    "위험 상태 확인": "Check risks", "생산라인 현황 요약": "Production line summary", "리소스 요약": "Resource summary",
+    "자동 점검": "Auto check", "끔": "Off", "10분마다": "Every 10 min", "30분마다": "Every 30 min", "1시간마다": "Every hour",
+    "화면을 열어 둔 동안 지난 점검과 달라진 점을 알려 줍니다.": "While this page is open, reports what changed since the last check.",
+    "달라진 점 확인": "What changed?", "지난 값과 비교하는 중입니다.": "Comparing with earlier values.",
+    "지금 값을 기준으로 저장했습니다. 다음 점검부터 달라진 점을 알려 줍니다.": "Saved the current values. Changes are reported from the next check.",
+    "눈에 띄게 달라진 점이 없습니다.": "Nothing has changed noticeably.", "LLM 자동 점검": "LLM auto check",
+    "값을 읽는 중입니다.": "Reading values.", "설명을 작성하는 중입니다.": "Writing the explanation.", "답변을 작성하는 중입니다.": "Writing the answer.",
+    "설명은 만들지 못했지만 위 숫자는 실제 값입니다.": "No explanation is available, but the numbers above are real.",
+    "답변이 비어 있습니다. 다시 시도하세요.": "The answer was empty. Please try again.",
+    "LLM 서버에 연결할 수 없습니다.": "Cannot reach the LLM server.", "LLM 서버가 오류를 반환했습니다.": "The LLM server returned an error.",
+    "응답 시간이 초과되었습니다.": "The request timed out.", "서버에 연결할 수 없습니다.": "Cannot reach the server.",
+    "장애 기록 보기": "View incidents", "인프라 상세 보기": "View infrastructure", "이미지 검사에서 보기": "View in Inspection",
+    "확인 필요": "Needs attention", "위험": "At risk", "수집 불가": "Not collected", "확인된 위험 없음": "No known risks",
+    "RabbitMQ 대기": "RabbitMQ backlog", "가장 오래 기다린 작업": "Oldest waiting job", "접수 / 처리": "Intake / processed",
+    "처리 실패율": "Failure rate", "진행 중 장애": "Open incidents", "서버 자원": "Server resources", "노드": "Nodes", "메모리": "Memory",
+    "파드": "Pods", "모델 서버": "Model server", "저장 공간": "Storage", "수신 중": "Receiving", "수신 없음": "No input",
     // 재학습 대화상자
     "새 학습": "New training", "진행 중인 학습이 끝난 뒤 시작할 수 있습니다.": "Available after the running training finishes.",
   };
