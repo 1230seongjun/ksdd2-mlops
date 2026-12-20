@@ -11,6 +11,26 @@
     return data;
   }
 
+  // ---------------------------------------------------------------- 확인 대화상자
+  // 라인 정지 · 재개 · 활성 변경 · 배정 해제처럼 작업자 화면에 바로 영향을 주는 조작은 한 번 더 확인한다.
+  // 라인 설정 대화상자 위에 겹쳐 열리며(top layer), Esc · 취소는 이 확인창만 닫고 포커스를 누른 버튼으로 돌려준다
+  const confirmDialog = el('dialog', {className: 'acc-dialog zd-confirm'});
+  confirmDialog.setAttribute('aria-labelledby', 'zd-confirm-title');
+  confirmDialog.setAttribute('aria-describedby', 'zd-confirm-body');
+  const confirmTitle = el('h2', {id: 'zd-confirm-title'}), confirmBody = el('div', {id: 'zd-confirm-body', className: 'zd-confirm-body'});
+  const confirmOk = el('button', {type: 'submit', value: 'ok'}), confirmCancel = el('button', {type: 'submit', value: 'cancel', className: 'secondary', textContent: '취소'});
+  confirmDialog.append(el('form', {method: 'dialog'}, confirmTitle, confirmBody, el('div', {className: 'acc-dialog-foot'}, confirmCancel, confirmOk)));
+  document.body.append(confirmDialog);
+  function confirmAction({title, body, ok, danger = false, opener}) {
+    confirmTitle.textContent = title;
+    confirmBody.replaceChildren(...[].concat(body).map(line => line instanceof Node ? line : el('p', {textContent: line})));
+    confirmOk.textContent = ok; confirmOk.className = danger ? 'danger' : 'primary';
+    confirmDialog.returnValue = '';
+    confirmDialog.showModal();
+    confirmCancel.focus();   // 기본 포커스는 안전한 쪽(취소)
+    return new Promise(resolve => confirmDialog.addEventListener('close', () => { resolve(confirmDialog.returnValue === 'ok'); opener?.focus(); }, {once: true}));
+  }
+
   // ---------------------------------------------------------------- 생산라인 관리
   let registry = [];
   async function loadLines(message) {
@@ -22,20 +42,66 @@
     } catch (error) { $('lm-status').textContent = error.message; }
   }
 
-  function renderLines() {
-    $('lm-lines').replaceChildren(...registry.map(l => {
-      const kv = (k, v, mono) => el('div', {}, el('small', {textContent: k}), el('b', {className: mono ? 'mono' : '', textContent: v}));
+  // 목업 V6: 요약(전체 · 가동 가능 · 정지) + 라인 표 + 선택한 라인 상세(정지 · 재개 · 활성 변경). 값은 /api/lines/registry 그대로
+  let selectedCode = null;
+  function lineControls(l) {
       const stop = el('button', {type: 'button', className: l.stopped ? 'primary' : 'danger', textContent: l.stopped ? '라인 재개' : '라인 정지', disabled: !l.is_active});
-      stop.onclick = () => act(stop, async () => { await api('PUT', `/api/lines/${encodeURIComponent(l.code)}/state`, {stopped: !l.stopped}); return `${l.name} ${l.stopped ? '재개' : '정지'}`; });
+      stop.onclick = async () => {
+        const ok = await confirmAction({opener: stop, danger: !l.stopped, ok: l.stopped ? '라인 재개' : '라인 정지',
+          title: `${l.name} ${l.stopped ? '재개' : '정지'}`,
+          body: l.stopped ? ['정지 표시를 해제합니다. 검사 화면의 라인 상태가 다시 수신 기준으로 표시됩니다.']
+            : ['이 라인을 정지 상태로 표시합니다. 검사 화면과 작업자 모니터링에 "정지"로 보입니다.', '라인 시뮬레이터 · 설비 자체를 멈추지는 않습니다.']});
+        if (ok) actStop();
+      };
+      const actStop = () => act(stop, async () => { await api('PUT', `/api/lines/${encodeURIComponent(l.code)}/state`, {stopped: !l.stopped}); return `${l.name} ${l.stopped ? '재개' : '정지'}`; });
       const active = el('button', {type: 'button', className: 'secondary', textContent: l.is_active ? '비활성화' : '활성화'});
-      active.onclick = () => act(active, async () => { await api('PUT', `/api/lines/registry/${encodeURIComponent(l.code)}`, {code: l.code, name: l.name, is_active: !l.is_active}); return `${l.name} ${l.is_active ? '비활성화 · 검사 화면과 작업자 배정 범위에서 제외' : '활성화'}`; });
-      return el('section', {className: 'lm-card'},
-        el('div', {className: 'ii-bar'}, el('h3', {textContent: l.name}), !l.is_active ? tone('비활성', '') : l.stopped ? tone('정지', 'defect') : tone('가동 가능', 'normal')),
-        el('div', {className: 'ii-keyval'}, kv('라인 코드', l.code, true), kv('입력 디렉터리 (목표)', `incoming/${l.code}/`, true),
-          kv('배정 작업자', l.workers.join(', ') || '없음'), kv('등록일', new Date(l.created_at).toLocaleDateString('ko-KR'))),
-        el('div', {className: 'row'}, stop, active));
-    }));
-    if (!registry.length) $('lm-lines').append(el('p', {className: 'hint', textContent: '등록된 생산라인이 없습니다. 위에서 라인을 등록하세요.'}));
+      active.onclick = async () => {
+        const ok = await confirmAction({opener: active, danger: l.is_active, ok: l.is_active ? '비활성화' : '활성화',
+          title: `${l.name} ${l.is_active ? '비활성화' : '활성화'}`,
+          body: l.is_active ? ['비활성 라인은 검사 화면 · 작업자 배정 목록에서 빠집니다.', `배정 작업자: ${l.workers.join(', ') || '없음'} · 검사 기록은 그대로 유지됩니다.`]
+            : ['라인을 다시 활성화합니다. 검사 화면과 배정 목록에 표시됩니다.']});
+        if (ok) actActive();
+      };
+      const actActive = () => act(active, async () => { await api('PUT', `/api/lines/registry/${encodeURIComponent(l.code)}`, {code: l.code, name: l.name, is_active: !l.is_active}); return `${l.name} ${l.is_active ? '비활성화 · 검사 화면과 작업자 배정 범위에서 제외' : '활성화'}`; });
+      return [stop, active];
+  }
+  function renderLines() {
+    const host = $('lm-lines');
+    host.className = 'lm-board';
+    if (!registry.length) { host.replaceChildren(el('p', {className: 'hint', textContent: '등록된 생산라인이 없습니다. 위에서 라인을 등록하세요.'})); return; }
+    if (!registry.some(l => l.code === selectedCode)) selectedCode = registry[0].code;
+    const active = registry.filter(l => l.is_active);
+    const ICONS = {grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+      play: '<path d="M7 4.5v15l12-7.5z"/>', pause: '<path d="M8 5v14M16 5v14"/>'};
+    const sum = (icon, label, value, note) => {
+      const mark = el('span', {className: 'lm-sum-icon'});
+      mark.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[icon]}</svg>`;
+      return el('div', {}, mark, el('span', {}, el('small', {textContent: label}), el('strong', {textContent: `${value}개`}), ...(note ? [el('small', {textContent: note})] : [])));
+    };
+    const inactive = registry.length - active.length;
+    const summary = el('div', {className: 'lm-summary'},
+      sum('grid', '전체 라인', registry.length, inactive ? `비활성 ${inactive}개 포함` : ''),
+      sum('play', '가동 가능', active.filter(l => !l.stopped).length), sum('pause', '정지', active.filter(l => l.stopped).length));
+    const stateBadge = l => !l.is_active ? tone('비활성', '') : l.stopped ? tone('정지', 'defect') : tone('가동 가능', 'normal');
+    const rows = registry.map(l => {
+      const pick = el('button', {type: 'button', className: 'lm-pick', textContent: l.name});
+      pick.setAttribute('aria-pressed', String(l.code === selectedCode));
+      pick.onclick = () => { selectedCode = l.code; renderLines(); $('lm-lines').querySelector('.lm-pick[aria-pressed="true"]')?.focus(); };
+      const tr = el('tr', {}, el('td', {}, pick), el('td', {className: 'mono', textContent: l.code}), el('td', {}, stateBadge(l)),
+        el('td', {textContent: l.workers.join(', ') || '없음'}), el('td', {textContent: new Date(l.created_at).toLocaleDateString('ko-KR')}));
+      tr.setAttribute('aria-selected', String(l.code === selectedCode));
+      tr.onclick = event => { if (event.target === pick) return; pick.click(); };
+      return tr;
+    });
+    const head = el('tr', {}, ...['라인명', '라인 코드', '상태', '배정 작업자', '등록일'].map(t => el('th', {scope: 'col', textContent: t})));
+    const table = el('div', {className: 'lm-table-wrap'}, el('table', {className: 'lm-table'}, el('thead', {}, head), el('tbody', {}, ...rows)));
+    const l = registry.find(x => x.code === selectedCode);
+    const dl = el('dl', {}, ...[['라인 코드', l.code], ['입력 디렉터리 (목표)', `incoming/${l.code}/`], ['배정 작업자', l.workers.join(', ') || '없음'],
+      ['등록일', new Date(l.created_at).toLocaleDateString('ko-KR')]].flatMap(([k, v]) => [el('dt', {textContent: k}), el('dd', {textContent: v})]));
+    const detail = el('section', {className: 'lm-detail', ariaLabel: `${l.name} 상세`}, el('h3', {}, el('span', {textContent: l.name}), stateBadge(l)), dl,
+      el('div', {className: 'row'}, ...lineControls(l)),
+      el('small', {className: 'hint', textContent: '이름 변경은 위 입력란에 같은 라인 코드로 저장합니다.'}));
+    host.replaceChildren(summary, el('div', {className: 'lm-layout'}, table, detail));
   }
 
   async function act(button, work) {
@@ -90,6 +156,11 @@
     const user = assignUser, save = event.currentTarget.querySelector('button[type=submit]');
     if (!user) return;
     const lines = [...event.currentTarget.querySelectorAll('input[name=line]:checked')].map(box => box.value);
+    // 배정을 해제하면 그 작업자는 해당 라인의 검사 결과를 더 이상 볼 수 없다 → 해제가 있을 때만 확인
+    const removed = user.lines.filter(l => !lines.includes(l.code));
+    if (removed.length && !await confirmAction({opener: save, danger: true, ok: '배정 저장', title: '라인 배정 해제 확인',
+      body: [`${user.email} 계정에서 ${removed.map(l => l.name || l.code).join(', ')} 배정을 해제합니다.`, '해제한 라인의 검사 결과 조회 · 판정이 바로 막힙니다.']})) return;
+    if (assignUser !== user) return;
     save.disabled = true;
     $('assign-status').textContent = '저장 중';
     try {

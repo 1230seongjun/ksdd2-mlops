@@ -31,15 +31,22 @@
 .ii-viewer.editing svg { pointer-events:auto; cursor:crosshair; }
 .ii-viewer #ii-image[hidden] + svg { display:none; }
 .ii-viewer rect { fill:none; stroke:var(--defect-ink); stroke-width:2; vector-effect:non-scaling-stroke; }
-/* 결함 박스: AI 원본 = 점선(참고, 편집 불가) · 작업자 = 실선 · 선택 = 굵게 + 모서리 손잡이. 색 외에 선 모양으로도 구분한다 */
-.ii-viewer rect.box-ai { stroke-dasharray:5 4; stroke-width:1.5; pointer-events:none; }
-.ii-viewer rect.box-mine { stroke:var(--focus); fill:color-mix(in srgb, var(--focus) 10%, transparent); }
-.ii-viewer rect.box-mine.sel { stroke-width:3; fill:color-mix(in srgb, var(--focus) 18%, transparent); }
-.ii-viewer rect.box-mine:focus-visible { outline:none; stroke-width:3.5; }
+/* 결함 박스 (V8): AI 원본 = 선명한 빨간 실선 + 어두운 외곽선(밝은 · 어두운 결함 모두에서 보임), 편집 불가.
+   작업자 = 파란 실선 + 옅은 채움, 선택 = 굵게 + 모서리 손잡이. 색 외에 라벨 글자(AI · 작업자)로도 구분한다 */
+.ii-viewer rect.box-halo { stroke:rgb(10 14 22 / .78); stroke-width:5; pointer-events:none; }
+.ii-viewer rect.box-ai { stroke:var(--box-ai); stroke-width:2.5; pointer-events:none; }
+.ii-viewer rect.box-mine { stroke:var(--box-mine); stroke-width:2.5; fill:rgb(47 123 255 / .1); }
+.ii-viewer rect.box-mine.sel { stroke-width:3.5; fill:rgb(47 123 255 / .18); }
+.ii-viewer rect.box-mine:focus-visible { outline:none; stroke-width:4; stroke:#7fb0ff; }
+.ii-viewer .box-tags { pointer-events:none; }
+.ii-viewer .box-tag rect { stroke:rgb(10 14 22 / .55); stroke-width:1; }
+.ii-viewer .box-tag.ai rect { fill:var(--box-ai-tag); }
+.ii-viewer .box-tag.mine rect { fill:var(--box-mine-tag); }
+.ii-viewer .box-tag text { fill:#fff; font-weight:700; letter-spacing:-.01em; font-family:inherit; }
 .ii-viewer rect.box-preview { stroke:var(--focus); stroke-dasharray:3 3; fill:color-mix(in srgb, var(--focus) 8%, transparent); pointer-events:none; }
 .ii-viewer svg.box-editing { touch-action:none; }
 .ii-viewer svg.box-editing rect.box-mine { cursor:move; }
-.ii-viewer .box-handle { fill:var(--surface); stroke:var(--focus); stroke-width:2; vector-effect:non-scaling-stroke; }
+.ii-viewer .box-handle { fill:#fff; stroke:var(--box-mine); stroke-width:2; vector-effect:non-scaling-stroke; }
 .ii-viewer .box-handle.nw, .ii-viewer .box-handle.se { cursor:nwse-resize; }
 .ii-viewer .box-handle.ne, .ii-viewer .box-handle.sw { cursor:nesw-resize; }
 .ii-viewer p { grid-area:1/1; padding:var(--space-4); text-align:center; }
@@ -339,12 +346,13 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .ii-summary b { font-size:calc(20px * var(--text-scale, 1)); font-variant-numeric:tabular-nums; line-height:1.3; }
 .ii-summary b.warn { color:var(--untyped-ink); }
 .ii-summary .ii-status { margin:0; }
-/* 검사 작업대 4열 (이미지 36 : 판정 상세 26 : 대기열 19 : 최근 검사 19). 각 열은 같은 높이의 카드이며 목록은 열 안에서 스크롤한다 */
+.ii-pause-note { align-self:center; margin:0; }
+/* 검사 작업대 4열 (판정 대기열 19 : 최근 검사 19 : 선택한 검사 36 : 판정 상세 26). DOM · 키보드 순서와 같다. 각 열은 같은 높이의 카드이며 목록은 열 안에서 스크롤한다 */
 .ii-views { display:none; gap:var(--space-1); }
 .ii-views button { flex:1 1 0; padding:6px 8px; border-color:var(--line); font-size:calc(13px * var(--text-scale, 1)); }
 .ii-views button[aria-pressed="true"] { border-color:var(--blue); background:var(--blue-soft); color:var(--blue-ink); }
 .ii-work { --ii-col-h:clamp(500px, calc(100dvh - var(--console-header-height) - 292px), 820px);   /* 머리 · 요약 아래가 한 화면에 들어오게 */
-  display:grid; grid-template-columns:minmax(0, 36fr) minmax(0, 26fr) minmax(0, 19fr) minmax(0, 19fr); gap:var(--space-3); align-items:stretch; }
+  display:grid; grid-template-columns:minmax(0, 19fr) minmax(0, 19fr) minmax(0, 36fr) minmax(0, 26fr); gap:var(--space-3); align-items:stretch; }
 .ii-col { display:flex; flex-direction:column; gap:var(--space-2); min-width:0; height:var(--ii-col-h); overflow:hidden; }
 .ii-col h3 { margin:0; font-size:calc(14px * var(--text-scale, 1)); }
 .ii-col > .ii-bar { flex:0 0 auto; }
@@ -365,10 +373,14 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .ii-thumb-meta small { color:var(--muted); font-size:calc(11px * var(--text-scale, 1)); font-variant-numeric:tabular-nums; }
 .ii-recent-col .ii-filters button { padding:3px 7px; font-size:calc(11.5px * var(--text-scale, 1)); }
 .ii-queue-list { flex:1 1 auto; display:grid; gap:var(--space-1); align-content:start; overflow:auto; min-height:0; }
-.ii-queue-item { display:grid; gap:2px; width:100%; text-align:left; padding:var(--space-2); border:1px solid var(--untyped-ink); border-radius:var(--radius-sm); background:var(--untyped-bg); color:var(--ink); font-weight:400; }
+/* 대기열 · 최근 검사: 중립 표면 + 얇은 테두리. 상태는 작은 배지(텍스트)로만, 선택 항목만 파란 테두리 + 옅은 배경.
+   왼쪽 강조선 · 그림자는 쓰지 않는다 (V8: 반복 강조가 경고 피로를 만들고 선택 표시와 겹쳤다). Hover(배경) 와 키보드 포커스(링)는 따로 보인다 */
+.ii-queue-item { display:grid; gap:2px; width:100%; text-align:left; padding:var(--space-2); border:1px solid var(--card-border, var(--line)); border-radius:var(--radius-sm); background:var(--surface); color:var(--ink); font-weight:400; box-shadow:none; }
+.ii-queue-item:hover { background:var(--surface-hover); }
 .ii-queue-item b { font-weight:600; overflow-wrap:anywhere; }
-.ii-queue-item small { color:var(--muted); }
-.ii-queue-item[aria-pressed="true"] { border-color:var(--blue); background:var(--blue-soft); }
+.ii-queue-item small { color:var(--muted); font-variant-numeric:tabular-nums; }
+.ii-queue-item[aria-pressed="true"] { border-color:var(--blue); background:var(--blue-soft); box-shadow:inset 0 0 0 1px var(--blue); }
+:is(.ii-queue-item, .ii-thumb):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 /* 수동 이미지 검사 대화상자 (기존 화면 DOM 그대로) */
 .manual-dialog { width:min(1280px, calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:0; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--bg); color:var(--ink); overflow:auto; }
 .manual-dialog::backdrop { background:rgb(8 15 24 / .55); }
@@ -377,9 +389,9 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .manual-head .hint { margin:2px 0 0; }
 .manual-dialog > .layout { padding:var(--space-3); }
 .manual-dialog[open] { animation:zd-toast-in var(--motion-component) var(--ease-enter); }
-@media (max-width:1280px) {   /* 2×2: 이미지 · 판정 / 대기열 · 최근 검사 */
+@media (max-width:1280px) {   /* 2×2: 대기열 · 최근 검사 / 이미지 · 판정 (DOM 순서 그대로 흐름) */
   .ii-work { grid-template-columns:minmax(0, 58fr) minmax(0, 42fr); }
-  .ii-work > [data-col="queue"], .ii-work > [data-col="recent"] { height:min(var(--ii-col-h), 460px); }
+  .ii-work > [data-col="queue"], .ii-work > [data-col="recent"] { height:min(var(--ii-col-h), 360px); }
 }
 @media (max-width:760px) {   /* 전환 버튼으로 한 영역씩 */
   .ii-views { display:flex; }
@@ -416,6 +428,11 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .acc-checks { display:grid; gap:var(--space-2); }
 .acc-checks .checkline { gap:var(--space-2); }
 .acc-dialog-foot { justify-content:flex-end; margin-top:var(--space-3); }
+/* 확인 대화상자 (line-admin.js confirmAction): 라인 정지 · 활성 변경 · 배정 해제 */
+.acc-dialog.zd-confirm { width:min(440px, calc(100vw - 32px)); background:var(--surface); }
+.zd-confirm h2 { margin:0 0 var(--space-2); font-size:calc(18px * var(--text-scale, 1)); }
+.zd-confirm-body p { margin:0 0 var(--space-2); color:var(--ink); overflow-wrap:anywhere; }
+.zd-confirm-body p + p { color:var(--muted); }
 .acc-detail { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:var(--space-2) var(--space-4); }
 .acc-detail dt { color:var(--muted); }
 .acc-detail dd { margin:0; overflow-wrap:anywhere; }
@@ -470,3 +487,52 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
   #panel-history #history-search .hf-actions { margin-left:0; flex:1 1 100%; }
   #panel-history .hf-advanced-fields { right:auto; left:0; }
 }
+/* V8 판정 상태 기준 (대기열 머리의 '상태 기준' · 코드로 확인한 정의만) */
+.ii-queue-tools { gap:var(--space-1); flex-wrap:nowrap; }
+.ii-terms-btn { font-size:calc(12px * var(--text-scale, 1)); white-space:nowrap; }
+.ii-terms { position:fixed; z-index:40; top:0; left:0; width:min(24rem, calc(100vw - 32px)); max-height:min(70vh, 30rem); overflow:auto; padding:var(--space-3); border:1px solid var(--card-border, var(--line)); border-radius:var(--radius-md); background:var(--glass-strong, var(--surface)); box-shadow:var(--shadow-overlay); }
+.ii-terms h4 { margin:0; font-size:calc(14px * var(--text-scale, 1)); }
+.ii-terms dl { display:grid; gap:var(--space-2); margin:var(--space-2) 0; }
+.ii-terms dl > div { display:grid; grid-template-columns:6.5rem minmax(0, 1fr); gap:var(--space-2); align-items:start; }
+.ii-terms dt { font-weight:600; font-size:calc(12.5px * var(--text-scale, 1)); }
+.ii-terms dd { margin:0; color:var(--ink-2, var(--ink)); font-size:calc(12.5px * var(--text-scale, 1)); line-height:1.45; }
+.ii-terms .hint { margin:0; font-size:calc(11.5px * var(--text-scale, 1)); }
+
+/* 처리 영향 배너 (V8): 상태 점 + 제목 + 업무 영향 문장. 색만으로 구분하지 않도록 제목 글자에 상태를 적는다. 시연은 점선 + '시연 · 가상' */
+.ii-impact { display: grid; gap: 6px; }
+.ii-impact[hidden] { display: none; }
+.ii-impact-item { --tone: var(--blue-ink); --tone-bg: var(--blue-soft); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent); border-radius: var(--radius-sm); background: var(--tone-bg); color: var(--ink); font-size: var(--fs-label, 13px); }
+.ii-impact-item > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
+.ii-impact-item > b { color: var(--tone); }
+.ii-impact-item > span { flex: 1 1 18rem; min-width: 0; }
+.ii-impact-item > .link { margin-left: auto; white-space: nowrap; }
+.ii-impact-item[data-level="warn"] { --tone: var(--untyped-ink); --tone-bg: var(--untyped-bg); }
+.ii-impact-item[data-level="fault"] { --tone: var(--defect-ink); --tone-bg: var(--defect-bg); }
+.ii-impact-item[data-level="recovery"] { --tone: var(--blue-ink); --tone-bg: var(--blue-soft); }
+.ii-impact-item[data-level="ok"] { --tone: var(--normal-ink); --tone-bg: var(--normal-bg); }
+.ii-impact-item[data-level="info"] { --tone: var(--muted); --tone-bg: var(--surface-subtle); }
+.ii-impact-item[data-sim] { border-style: dashed; border-width: 1.5px; }
+
+/* CSV 내보내기 Popover (V8): 범위 · 열 선택. 표 위에 고정 위치로 띄워 레이아웃을 밀지 않는다 */
+.hr-export { position: fixed; z-index: 45; width: min(420px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; display: grid; gap: 10px; padding: 14px;
+  border: 1px solid var(--input-line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px -12px rgb(16 24 40 / .28); }
+.hr-export[hidden] { display: none; }
+.hr-export h4 { margin: 0; font-size: var(--fs-section, 15px); }
+.hr-export fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 4px; min-width: 0; }
+.hr-export legend { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; padding: 0; color: var(--muted); font-size: var(--fs-caption, 12px); font-weight: 600; }
+.hr-export legend .link { font-weight: 500; font-size: inherit; padding: 0; }
+.hr-export-opt { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 6px 8px; border: 1px solid var(--card-border, var(--line)); border-radius: var(--radius-sm); cursor: pointer; }
+.hr-export-opt:has(input:checked) { border-color: var(--blue); background: var(--blue-soft); }
+.hr-export-opt:has(input:disabled) { opacity: .6; cursor: not-allowed; }
+.hr-export-opt input { margin-top: 3px; }
+.hr-export-opt > span { display: grid; gap: 1px; }
+.hr-export-opt small { color: var(--muted); font-size: var(--fs-caption, 12px); }
+.hr-export-confirm { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; padding: 6px 8px; border: 1px dashed var(--untyped-ink); border-radius: var(--radius-sm); color: var(--untyped-ink); font-size: var(--fs-caption, 12px); }
+.hr-export-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; }
+.hr-export-col { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-caption, 12px); }
+.hr-export .hint { margin: 0; }
+.hr-export-msg.error { color: var(--defect-ink); }
+.hr-export-foot { justify-content: flex-end; gap: 8px; }
+.hr-pick, .hr-pick-all { width: 16px; height: 16px; margin: 0 6px 0 0; vertical-align: -3px; accent-color: var(--blue); }
+.hr-pick-count { align-self: center; }

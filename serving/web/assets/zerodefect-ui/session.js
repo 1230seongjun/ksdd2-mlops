@@ -264,6 +264,13 @@
               registration(job),
             ];
             for (const value of values) row.insertCell().textContent = value;
+            {   // 목업 V6: 학습 상태는 알약 배지 (완료 = 정상색, 실패 = 불량색, 진행 = 주의색)
+              const cell = row.cells[2], pill = document.createElement("span");
+              pill.className = "badge";
+              pill.dataset.tone = { succeeded: "normal", failed: "defect", running: "untyped", queued: "untyped", stopping: "untyped" }[job.status] ?? "";
+              pill.textContent = cell.textContent;
+              cell.replaceChildren(pill);
+            }
             const run = row.insertCell();
             run.className = "training-run-id";
             run.textContent = job.run_id || logFacts.get(job.job_id)?.runId || "—";
@@ -1422,7 +1429,8 @@
           statusNames[record.model_prediction ?? record.prediction] ?? "—",
           statusNames[finalStatus] ?? "—",
           defectNames[record.defect_type] ?? (finalStatus === "normal" ? "—" : "분류 없음"),
-          record.has_image ? "있음" : "만료",
+          // 서버 파일 확인 결과만 표시한다 (삭제 사유는 단정하지 않음). 작업자 확정 원본은 재학습용으로 보존된다
+          record.has_image ? (record.review_status === "finalized" ? "있음 · 재학습" : "있음") : "없음",
           record.reviewer_account ?? (record.review_status === "pending" ? "대기" : "자동"),
           record.worker_account || "미기록",
         ];
@@ -1430,6 +1438,42 @@
         for (const value of values) { const cell = row.insertCell(); cell.textContent = value; cell.title = value; }
         row.cells[4].dataset.verdict = finalStatus === "normal" ? "normal"
           : finalStatus === "defect" ? "defect" : "untyped";
+        // 목업 V6: AI · 최종 판정은 알약 배지
+        for (const [index, status] of [[3, record.model_prediction ?? record.prediction], [4, finalStatus]]) {
+          const pill = document.createElement("span");
+          pill.className = "badge";
+          pill.dataset.tone = status === "normal" ? "normal" : status === "defect" ? "defect" : "untyped";
+          pill.textContent = row.cells[index].textContent;
+          row.cells[index].replaceChildren(pill);
+        }
+        // 원본 열: 서버가 파일이 있다고 한 경우만 작은 미리보기(기존 원본 API, 브라우저 캐시만 · 별도 저장 없음, 화면에 보일 때만 요청).
+        // 서버가 없음을 확인했으면 자리표시, 불러오기 실패는 '확인 불가' (image-state.js 와 같은 기준)
+        {
+          const NO_IMAGE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 3 18 18"/></svg>';
+          const cell = row.cells[6], thumb = document.createElement("span");
+          thumb.className = "hr-thumb";
+          if (record.has_image) {
+            thumb.dataset.phase = "loading";
+            const img = document.createElement("img");
+            img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+            img.onload = () => { thumb.dataset.phase = "loaded"; };
+            img.onerror = () => {   // 실패만으로 삭제라 단정하지 않는다 → 글자도 '확인 불가'로
+              thumb.dataset.phase = "failed"; thumb.innerHTML = NO_IMAGE_ICON;
+              cell.lastChild.textContent = "확인 불가"; cell.title = window.ZeroDefectImageState?.describe(record, "failed").note || "";
+            };
+            img.src = `/api/inference/${encodeURIComponent(record.id)}/image`;
+            thumb.append(img);
+          } else {
+            thumb.dataset.phase = "absent";
+            thumb.innerHTML = NO_IMAGE_ICON;
+            cell.title = window.ZeroDefectImageState?.describe(record, "absent").note || "";
+          }
+          thumb.setAttribute("aria-hidden", "true");
+          const label = document.createElement("span");   // 상세가 열려 표가 좁을 때는 화면에서만 숨긴다 (보조기기에는 유지)
+          label.className = "hr-thumb-label";
+          label.textContent = cell.textContent;
+          cell.replaceChildren(thumb, label);
+        }
 
         const button = document.createElement("button");
         button.type = "button";
@@ -1628,7 +1672,7 @@
           historyDetailData.replaceChildren();
           historyDetailData.hidden = true;
           for (const record of records) addHistoryRecord(record);
-          window.dispatchEvent(new CustomEvent("history-loaded", {detail: {summary, filters}}));
+          window.dispatchEvent(new CustomEvent("history-loaded", {detail: {summary, filters, records, page, total}}));   // history-review.js: 요약 · CSV(현재 페이지 · 선택 기록)
           historyPage = page;
           historyFilters = filters;
           historyTotal = total;

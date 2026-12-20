@@ -79,10 +79,10 @@
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
     const aiBoxes = () => {
       const sx = W / (img.naturalWidth || W), sy = H / (img.naturalHeight || H);
-      return (Array.isArray(record.regions) ? record.regions : []).map(g => Array.isArray(g) ? g : g?.bbox).filter(Array.isArray)
-        .map(([x, y, w, h]) => ({x: x * sx, y: y * sy, w: w * sx, h: h * sy}));
+      return (Array.isArray(record.regions) ? record.regions : []).map(g => Array.isArray(g) ? {bbox: g} : g).filter(g => Array.isArray(g?.bbox))
+        .map(({bbox: [x, y, w, h], score}) => ({x: x * sx, y: y * sy, w: w * sx, h: h * sy, score: typeof score === 'number' ? score : undefined}));
     };
-    // AI 원본 = 점선, 작업자 = 실선. 수정 중(불량)에만 끌어서 추가 · 이동 · 크기 조절 (bbox-editor.js 공용)
+    // AI 원본 = 빨간 실선 + 라벨, 작업자 = 파란 실선 + 라벨. 수정 중(불량)에만 끌어서 추가 · 이동 · 크기 조절 (bbox-editor.js 공용)
     let boxUi = null;
     const syncBoxUi = () => { if (!boxUi) return; const picked = boxes.selected() >= 0;
       boxUi.count.textContent = `결함 영역 ${draft.boxes.length}개 · 끌어서 추가 · 모서리로 크기 조절`;
@@ -91,21 +91,34 @@
     const draw = () => {
       const on = editing && draft.label === 'defect';
       const mine = editing ? (draft.label === 'defect' ? draft.boxes : []) : record.review_status === 'finalized' ? record.reviewed_boxes || [] : [];
-      boxes.render({key: editing ? 'edit' : 'view', ai: aiBoxes(), mine, editable: on});
+      const mineType = editing ? (draft.label === 'defect' ? draft.type : null) : record.review_status === 'finalized' ? record.defect_type : null;
+      boxes.render({key: editing ? 'edit' : 'view', ai: aiBoxes(), mine, editable: on, aiLabel: DEFECTS[record.model_defect_type ?? record.ai_defect_type] || '', mineLabel: DEFECTS[mineType] || ''});
       viewer.classList.toggle('editing', on);
     };
+    // 원본이 없거나 못 불러올 때의 자리표시 (아이콘 + 상태 + 설명). 검사 기록 조회 · 메타데이터는 그대로 유지
+    function placeholder(title, note) {
+      const box = el('div', {className: 'hr-placeholder'}, el('b', {textContent: title}), el('small', {textContent: note}));
+      box.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/><path d="m3 3 18 18"/></svg>');
+      return box;
+    }
+    // 원본 보존 상태 (image-state.js): 서버가 파일 없음을 확인한 경우(has_image=false)만 '원본 없음', 불러오기 실패는 '확인 불가'
+    const IS = window.ZeroDefectImageState;
+    const retain = el('span', {role: 'status'});
+    const setRetain = phase => retain.replaceChildren(IS ? IS.badge(record, phase) : el('b', {textContent: record.has_image ? '조회 가능' : '없음'}));
+    setRetain(record.has_image ? 'loading' : 'absent');
     if (record.has_image) {
-      img.onload = draw; img.onerror = () => viewer.replaceChildren(el('p', {className: 'hint', textContent: '원본 이미지를 불러오지 못했습니다.'}));
+      img.onload = () => { setRetain('loaded'); draw(); };
+      img.onerror = () => { setRetain('failed'); viewer.replaceChildren(placeholder('원본 확인 불가', IS?.describe(record, 'failed').note || '원본 이미지를 불러오지 못했습니다.')); };
       img.src = `/api/inference/${encodeURIComponent(record.id)}/image`;
       viewer.append(img, svg);
-    } else viewer.append(el('p', {className: 'hint', textContent: '보존 기간 만료 · 검사 메타데이터만 조회 가능'}));
+    } else viewer.append(placeholder('원본 없음 · 서버 확인', IS?.describe(record, 'absent').note || '검사 메타데이터만 조회 가능'));
 
     const kv = (k, v) => el('div', {}, el('small', {textContent: k}), v instanceof Node ? v : el('b', {textContent: v ?? '—'}));
     const facts = el('div', {className: 'ii-keyval'},
       kv('AI 판정', tone(record.model_prediction ?? record.prediction)), kv('최종 상태', tone(final)),
       kv('AI 결함 유형', DEFECTS[record.model_defect_type]), kv('최종 결함 유형', final === 'normal' ? '해당 없음' : DEFECTS[record.defect_type]),
       kv('판정자', record.reviewer_account ?? (pending ? '판정 대기' : '자동 판정')), kv('판정 시각', when(record.reviewed_at)),
-      kv('라인', record.line ?? '수동 검사'), kv('원본', record.has_image ? '조회 가능' : '만료'));
+      kv('라인', record.line ?? '수동 검사'), kv('원본', retain));
 
     const editor = el('div', {className: 'hr-form'});
     const status = el('p', {className: 'hint', role: 'status'});
@@ -222,5 +235,199 @@
     document.getElementById('history-advanced').open = false; document.getElementById('history-period').open = false;
     document.getElementById('history-summary').hidden = true;
     renderAdvancedSummary(); closeDetail(false);
+  });
+
+  // ---------------------------------------------------------------- 표시 전용 모션 (motion.js). 조회 · 상세 데이터 흐름은 그대로
+  const M = window.ZeroDefectMotion;
+  const list = document.getElementById('history-list'), rows = document.getElementById('history-rows'), detail = document.getElementById('history-detail');
+  // 조회 중: 처음이면 표 자리에 스켈레톤, 다시 조회면 이전 결과를 흐리게 유지 (빈 화면 깜빡임 없음). 상태 문구는 session.js 가 그대로 알린다
+  const skeleton = el('div', {className: 'zd-skel-list', ariaHidden: 'true'}, ...Array.from({length: 8}, () => el('div', {className: 'zd-skeleton'})));
+  new MutationObserver(() => {
+    const busy = loadButton.getAttribute('aria-busy') === 'true';
+    if (busy) list.setAttribute('aria-busy', 'true'); else list.removeAttribute('aria-busy');
+    if (busy && !rows.children.length) list.append(skeleton); else skeleton.remove();
+  }).observe(loadButton, {attributes: true, attributeFilter: ['aria-busy']});
+  // 새 결과: 화면에 보이는 위쪽 행만 짧게 순차 등장 (자동 갱신이 아니라 사용자가 조회한 경우에만 발생)
+  window.addEventListener('history-loaded', () => { skeleton.remove(); M?.stagger(rows.children, {step: 18, max: 14, distance: 6, duration: 300}); });
+  // 상세: 처음 열 때는 오른쪽에서 미끄러져 들어오고, 열린 채 다른 행을 고르면 내용만 바뀌며 떠오른다.
+  // 큰 면적이라 clip-path 대신 transform · opacity 만 쓴다 (clip-path 는 프레임마다 다시 그려 측정상 끊김이 늘었다).
+  // 표 쪽은 크기만 바뀌므로 FLIP(scale) 을 쓰지 않는다 (표 글자가 찌그러짐)
+  let detailOpen = false;
+  window.addEventListener('history-detail', () => {
+    if (!M) return;
+    if (!detailOpen) M.play(detail, [{opacity: 0, transform: 'translateX(24px)'}, {opacity: 1, transform: 'none'}], {duration: 380, easing: M.EASE.out});
+    else M.swap(detailData, {distance: 6, duration: 260});
+    detailOpen = true;
+  });
+  new MutationObserver(() => { if (detailData.hidden) detailOpen = false; }).observe(detailData, {attributes: true, attributeFilter: ['hidden']});
+
+  // ---------------------------------------------------------------- CSV 내보내기 (V8 Task 14)
+  // 범위: 현재 적용 조건(기본 · 서버 CSV) / 현재 페이지 / 선택한 기록(ID 기준, 페이지를 넘어 유지) / 권한 내 전체(조건 없이 · 명시 확인).
+  // 서버 CSV 는 열이 고정(18개)이라 열 선택은 받은 CSV 를 브라우저에서 다시 쓴다. 현재 페이지 · 선택 기록은 서버와 같은 열 · 형식으로 만든다:
+  // UTF-8 BOM, 따옴표 최소 인용, 줄 끝 CRLF, 수식 시작 문자(= + - @ · 탭/줄바꿈) 앞에 ' 를 붙이는 서버 safe_cell 과 같은 보호.
+  // 권한 범위는 서버가 정한다 (작업자는 본인 · 배정 라인만). 최대 10,000건 제한도 서버 응답(422)을 그대로 알린다.
+  const exportBtn = document.getElementById('export-history');
+  const VERDICT = {normal: '정상', defect: '불량'};
+  const kst = v => v ? new Date(v).toLocaleString('sv-SE', {timeZone: 'Asia/Seoul', hour12: false}).replace('T', ' ') : '';
+  const guard = v => typeof v === 'string' && (/^[=+\-@]/.test(v.trimStart()) || /^[\t\r\n]/.test(v)) ? `'${v}` : v;
+  const COLS = [
+    ['요청 ID', r => r.id], ['파일명', r => guard(r.filename)], ['작업자', r => guard(r.worker_account)], ['검사 시각(KST)', r => kst(r.created_at)],
+    ['이상치 탐지 버전', r => guard(r.detector_version)], ['분류 버전', r => guard(r.classifier_version)], ['판정', r => VERDICT[r.prediction] || ''], ['결함 종류', r => DEFECTS[r.defect_type] || ''],
+    ['이상 점수', r => r.anomaly_score], ['분류 점수', r => r.confidence], ['처리 시간(ms)', r => r.total_latency_ms], ['최종 판정', r => VERDICT[r.reviewed_label] || ''],
+    ['라인', r => r.line || '수동 검사'], ['AI 판정', r => VERDICT[r.model_prediction] || ''], ['AI 결함 종류', r => DEFECTS[r.model_defect_type] || ''], ['최종 상태', r => TYPES[r.final_status] || ''],
+    ['판정자', r => guard(r.reviewer_account || '')], ['판정 시각(KST)', r => kst(r.reviewed_at)],
+  ];
+  const cell = v => { const t = v == null ? '' : String(v); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const toCsv = rowsOut => '\ufeff' + rowsOut.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+  // RFC 4180 해석 (따옴표 안 쉼표 · 줄바꿈 · "" 처리). 서버 CSV 의 열 선택용
+  function parseCsv(text) {
+    const out = []; let row = [], f = '', q = false;
+    for (let i = text.charCodeAt(0) === 0xfeff ? 1 : 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; continue; }
+      if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); out.push(row); row = []; f = ''; } else f += c;
+    }
+    if (f || row.length) { row.push(f); out.push(row); }
+    return out;
+  }
+  let applied = {filters: new URLSearchParams(), total: 0, records: [], key: ''};
+  const picked = new Map();   // 선택 기록: id → 기록 (페이지를 넘어 유지, 조건이 바뀌면 비움)
+  const sameScope = f => { const x = new URLSearchParams(f); x.delete('page'); x.sort(); return x.toString(); };
+  // 행 선택 상자: 열을 늘리지 않고 파일명 칸 앞에 둔다 (기존 열 너비 · 순서 유지). 행 클릭(상세 열기)과 분리
+  const headCell = document.querySelector('#history-table thead th');
+  const pageAll = el('input', {type: 'checkbox', className: 'hr-pick-all', title: '이 페이지 모두 선택'});
+  pageAll.setAttribute('aria-label', '이 페이지의 검사 기록 모두 선택');
+  if (headCell) headCell.prepend(pageAll);
+  function syncPicks() {
+    const boxes = [...rows.querySelectorAll('.hr-pick')];
+    for (const b of boxes) b.checked = picked.has(b.dataset.id);
+    const n = boxes.filter(b => b.checked).length;
+    pageAll.checked = !!boxes.length && n === boxes.length; pageAll.indeterminate = n > 0 && n < boxes.length;
+    countBadge.textContent = picked.size ? `선택 ${picked.size}` : ''; countBadge.hidden = !picked.size;
+    if (!pop.hidden) drawPop();
+  }
+  window.addEventListener('history-loaded', ({detail}) => {
+    const key = sameScope(detail.filters || '');
+    if (key !== applied.key) picked.clear();   // 조건이 바뀌면 선택을 비운다 (다른 조건의 기록과 섞이지 않게)
+    applied = {filters: new URLSearchParams(detail.filters || ''), total: detail.total ?? 0, records: detail.records || [], key};
+    const byId = new Map(applied.records.map(r => [String(r.id), r]));
+    for (const row of rows.rows) {
+      const r = byId.get(row.dataset.id); if (!r || row.querySelector('.hr-pick')) continue;
+      const box = el('input', {type: 'checkbox', className: 'hr-pick'}); box.dataset.id = row.dataset.id;
+      box.setAttribute('aria-label', `${r.filename} 선택`);
+      box.addEventListener('click', e => e.stopPropagation());   // 행 클릭 = 상세 열기와 분리
+      box.addEventListener('change', () => { if (box.checked) picked.set(box.dataset.id, r); else picked.delete(box.dataset.id); syncPicks(); });
+      row.cells[0]?.prepend(box);
+    }
+    syncPicks();
+  });
+  pageAll.addEventListener('click', e => e.stopPropagation());
+  pageAll.addEventListener('change', () => {
+    const byId = new Map(applied.records.map(r => [String(r.id), r]));
+    for (const b of rows.querySelectorAll('.hr-pick')) { if (pageAll.checked) picked.set(b.dataset.id, byId.get(b.dataset.id)); else picked.delete(b.dataset.id); }
+    syncPicks();
+  });
+  const clearPicks = () => { picked.clear(); syncPicks(); };
+  window.addEventListener('history-reset', clearPicks);
+  window.addEventListener('session-ready', clearPicks);
+
+  const countBadge = el('span', {className: 'badge hr-pick-count', hidden: true});
+  exportBtn.after(countBadge);
+  const pop = el('section', {className: 'hr-export', id: 'hr-export', hidden: true});
+  pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-modal', 'false'); pop.setAttribute('aria-labelledby', 'hr-export-title');
+  exportBtn.setAttribute('aria-haspopup', 'dialog'); exportBtn.setAttribute('aria-controls', 'hr-export'); exportBtn.setAttribute('aria-expanded', 'false');
+  document.body.append(pop);
+  let scope = 'applied', allOk = false, busy = false;
+  const chosen = new Set(COLS.map((_, i) => i));
+  const msg = el('p', {className: 'hint hr-export-msg', role: 'status'});
+  function drawPop() {
+    const n = {applied: applied.total, page: applied.records.length, selected: picked.size, all: null};
+    if (scope === 'selected' && !picked.size) scope = 'applied';
+    const radio = (value, label, sub, disabled = false) => {
+      const input = el('input', {type: 'radio', name: 'hr-export-scope', value, checked: scope === value, disabled});
+      input.addEventListener('change', () => { scope = value; drawPop(); });
+      return el('label', {className: 'hr-export-opt'}, input, el('span', {}, el('b', {textContent: label}), el('small', {textContent: sub})));
+    };
+    const cols = COLS.map(([label], i) => {
+      const input = el('input', {type: 'checkbox', checked: chosen.has(i)});
+      input.addEventListener('change', () => { if (input.checked) chosen.add(i); else chosen.delete(i); drawFoot(); });
+      return el('label', {className: 'hr-export-col'}, input, label);
+    });
+    const all = el('input', {type: 'checkbox', checked: allOk});
+    all.addEventListener('change', () => { allOk = all.checked; drawFoot(); });
+    pop.replaceChildren(
+      el('div', {className: 'ii-bar'}, el('h4', {id: 'hr-export-title', textContent: 'CSV 내보내기'}), el('button', {type: 'button', className: 'link', textContent: '닫기', onclick: () => setPop(false, true)})),
+      el('fieldset', {className: 'hr-export-scope'}, el('legend', {textContent: '내보낼 범위'}),
+        radio('applied', '현재 적용 조건', `${n.applied.toLocaleString('ko-KR')}건 · 조회에 쓴 조건 그대로 (기본)`),
+        radio('page', '현재 페이지', `${n.page.toLocaleString('ko-KR')}건 · 화면에 보이는 행`, !n.page),
+        radio('selected', '선택한 기록', picked.size ? `${n.selected.toLocaleString('ko-KR')}건 · 행 앞 상자로 선택 (페이지를 넘어 유지)` : '행 앞 상자로 먼저 선택하세요', !picked.size),
+        radio('all', '권한 내 전체', '조건 없이 볼 수 있는 모든 기록 · 최대 10,000건'),
+        scope === 'all' ? el('label', {className: 'hr-export-confirm'}, all, '검색 조건을 적용하지 않고 전체를 내보냅니다') : ''),
+      el('fieldset', {className: 'hr-export-cols'}, el('legend', {}, '열 선택 ', el('button', {type: 'button', className: 'link', textContent: '전체', onclick: () => { COLS.forEach((_, i) => chosen.add(i)); drawPop(); }}),
+        el('button', {type: 'button', className: 'link', textContent: '기본', onclick: () => { chosen.clear(); [0, 1, 3, 12, 13, 14, 15, 16, 17].forEach(i => chosen.add(i)); drawPop(); }})),
+        el('div', {className: 'hr-export-grid'}, ...cols)),
+      el('p', {className: 'hint', textContent: 'UTF-8 (Excel 호환 BOM) · 수식으로 시작하는 값은 앞에 \' 를 붙여 실행되지 않게 저장 · 권한 범위는 서버 기준'}),
+      msg, foot);
+    drawFoot();
+  }
+  const go = el('button', {type: 'button', className: 'primary', textContent: '내보내기'});
+  const foot = el('div', {className: 'row hr-export-foot'}, el('button', {type: 'button', className: 'secondary', textContent: '취소', onclick: () => setPop(false, true)}), go);
+  function drawFoot() {
+    const reason = busy ? '내보내는 중' : !chosen.size ? '열을 하나 이상 고르세요' : scope === 'all' && !allOk ? '전체 내보내기를 확인하세요' : scope === 'selected' && !picked.size ? '선택한 기록이 없습니다' : '';
+    go.disabled = !!reason; go.title = reason; go.textContent = busy ? '내보내는 중…' : '내보내기';
+  }
+  const place = () => {
+    if (pop.hidden) return;
+    const r = exportBtn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    const below = r.bottom + 6 + h <= innerHeight - 8 || r.top < h + 14;
+    pop.style.left = `${Math.round(Math.max(8, Math.min(r.left, innerWidth - w - 8)))}px`;
+    pop.style.top = `${Math.round(below ? Math.min(r.bottom + 6, innerHeight - h - 8) : r.top - h - 6)}px`;
+  };
+  function setPop(open, focus = false) {
+    pop.hidden = !open; exportBtn.setAttribute('aria-expanded', String(open));
+    if (open) { msg.textContent = ''; drawPop(); place(); pop.querySelector('input:checked, input')?.focus(); }
+    else if (focus) exportBtn.focus();
+  }
+  // session.js 의 기존 내보내기(현재 적용 조건 · 전체 열)보다 먼저 받아 범위 · 열 선택 Popover 를 연다 (문서 캡처 단계)
+  document.addEventListener('click', e => {
+    if (e.target.closest?.('#export-history')) { e.stopPropagation(); e.preventDefault(); if (!exportBtn.disabled) setPop(pop.hidden); return; }
+    if (!pop.hidden && !pop.contains(e.target)) setPop(false);
+  }, true);
+  pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); setPop(false, true); } });
+  addEventListener('resize', () => requestAnimationFrame(place));
+  addEventListener('scroll', () => requestAnimationFrame(place), {passive: true});
+  window.addEventListener('session-ready', () => setPop(false));
+
+  const save = (text, name) => {
+    const url = URL.createObjectURL(new Blob([text], {type: 'text/csv;charset=utf-8'}));
+    const a = el('a', {href: url, download: name}); document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const stamp = () => new Date().toLocaleString('sv-SE', {timeZone: 'Asia/Seoul', hour12: false}).replace(/[-: ]/g, '').replace(/^(\d{8})(\d{6}).*/, '$1_$2');
+  go.addEventListener('click', async () => {
+    if (go.disabled) return;
+    const cols = [...chosen].sort((a, b) => a - b);
+    busy = true; drawFoot(); msg.textContent = '';
+    try {
+      let table, name = `inspection_history_${stamp()}`;
+      if (scope === 'page' || scope === 'selected') {
+        const recs = scope === 'page' ? applied.records : [...picked.values()];
+        table = [COLS.map(c => c[0]), ...recs.map(r => COLS.map(c => c[1](r)))];
+        name += scope === 'page' ? '_page' : '_selected';
+      } else {
+        const params = scope === 'all' ? new URLSearchParams() : new URLSearchParams(applied.filters);
+        params.delete('page'); params.set('export_csv', 'true');
+        const res = await fetch(`/api/inference/history?${params}`, {cache: 'no-store'});
+        if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(typeof err.detail === 'string' ? err.detail : `CSV 다운로드 실패 (${res.status})`); }
+        table = parseCsv(await res.text());
+        if (scope === 'all') name += '_all';
+      }
+      const out = cols.length === COLS.length ? table : table.map(r => cols.map(i => r[i] ?? ''));
+      save(toCsv(out), `${name}.csv`);
+      msg.textContent = `${(table.length - 1).toLocaleString('ko-KR')}건 · ${cols.length}개 열을 내보냈습니다.`;
+    } catch (error) {
+      msg.textContent = error.message;
+      msg.classList.add('error');
+    } finally { busy = false; drawFoot(); setTimeout(() => msg.classList.remove('error'), 4000); }
   });
 })();

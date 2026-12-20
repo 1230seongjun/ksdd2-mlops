@@ -1,6 +1,9 @@
 // 결함 박스 편집기 (실시간 검사 · 검사 이력 공용): 빈 곳을 끌어 새 박스, 박스를 끌어 이동, 모서리 손잡이로 크기 조절.
 // 좌표는 SVG viewBox(= 원본 184×597 픽셀) 기준 정수 {x, y, w, h} 로 저장한다 (서버 ReviewBox 계약 · 이미지 범위 검사와 같음).
-// AI 원본 박스는 점선 참고용(편집 불가), 작업자 박스는 실선. 끄는 중에는 외부 갱신(3초 자동 조회)으로 다시 그리지 않고 끝난 뒤 반영한다.
+// AI 원본 박스 = 빨간 실선 + 'AI · 유형 신뢰도' 라벨(편집 불가), 작업자 박스 = 파란 실선 + '작업자 n' 라벨. 색과 함께 라벨 글자로 구분한다.
+// 라벨은 화면 배율에 맞춰 글자 크기를 정하고(확대해도 읽힘), 박스 위 → 안쪽 → 아래 순으로 이미지 안에 들어가는 자리에 둔다 (겹치면 아래로 비킨다).
+// 유형 · 신뢰도는 서버가 준 값만 쓴다 (유형이 없으면 'AI 원본'만, 박스가 없으면 아무것도 그리지 않음).
+// 끄는 중에는 외부 갱신(3초 자동 조회)으로 다시 그리지 않고 끝난 뒤 반영한다.
 (() => {
   const SVG = 'http://www.w3.org/2000/svg';
   const DEFAULT = {w: 45, h: 40};   // 끌지 않고 누르기만 하면 기존처럼 기본 크기 박스를 놓는다
@@ -8,7 +11,7 @@
   const HANDLES = ['nw', 'ne', 'sw', 'se'];
 
   function create(svg, {W, H, onChange = () => {}, onSelect = () => {}}) {
-    const st = {key: null, ai: [], mine: [], editable: false, sel: -1, drag: null, pending: null};
+    const st = {key: null, ai: [], mine: [], editable: false, sel: -1, drag: null, pending: null, aiLabel: '', mineLabel: '', scale: 0};
     const node = (tag, attrs) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const point = e => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const at = p.matrixTransform(svg.getScreenCTM().inverse()); return {x: clamp(at.x, 0, W), y: clamp(at.y, 0, H)}; };
@@ -18,20 +21,47 @@
     const setRect = (r, b) => { r.setAttribute('x', b.x); r.setAttribute('y', b.y); r.setAttribute('width', b.w); r.setAttribute('height', b.h); };
     const label = (b, i) => `작업자 박스 ${i + 1}: x ${Math.round(b.x)}, y ${Math.round(b.y)}, ${Math.round(b.w)}×${Math.round(b.h)}`;
 
+    // 라벨: 화면 1px 당 viewBox 단위(배율)를 구해 글자 11px · 높이 17px 로 고정한다. 한글은 1em, 그 밖은 0.6em 폭으로 어림
+    const textWidth = (t, f) => [...t].reduce((n, c) => n + (c.charCodeAt(0) > 0x2000 ? f : f * .6), 0);
+    function tags(list, kind, unit, placed) {
+      const f = 11 * unit, lh = 17 * unit, pad = 5 * unit, gap = 2 * unit, out = [];
+      for (const {b, text} of list) {
+        const w = Math.min(W, textWidth(text, f) + pad * 2);
+        let x = clamp(b.x, 0, Math.max(0, W - w));
+        let y = b.y - lh - gap >= 0 ? b.y - lh - gap : b.h > lh * 2 ? b.y + gap : b.y + b.h + gap;
+        y = clamp(y, 0, H - lh);
+        for (let n = 0; n < 6 && placed.some(p => x < p.x + p.w && p.x < x + w && y < p.y + p.h && p.y < y + lh); n++) y = clamp(y + lh + gap, 0, H - lh);
+        placed.push({x, y, w, h: lh});
+        const g = node('g', {class: `box-tag ${kind}`}); out.push(g);
+        g.append(node('rect', {x, y, width: w, height: lh, rx: 3 * unit}));
+        const t = node('text', {x: x + pad, y: y + lh / 2, 'font-size': f, 'dominant-baseline': 'central'}); t.textContent = text; g.append(t);
+      }
+      return out;
+    }
     function draw() {
       const focused = svg.contains(document.activeElement) && document.activeElement.dataset.i != null;
-      const kids = st.ai.map(b => { const r = node('rect', {class: 'box-ai'}); setRect(r, b); return r; });
+      const box = svg.getBoundingClientRect(), unit = box.height > 0 ? H / box.height : 1;
+      st.scale = box.height;
+      const kids = [];
+      for (const b of st.ai) { const halo = node('rect', {class: 'box-halo'}); setRect(halo, b); const r = node('rect', {class: 'box-ai'}); setRect(r, b); kids.push(halo, r); }
       st.mine.forEach((b, i) => {
+        const halo = node('rect', {class: 'box-halo'}); setRect(halo, b);
         const r = node('rect', {class: `box-mine${i === st.sel ? ' sel' : ''}`, 'data-i': i});
         setRect(r, b);
         if (st.editable) { r.setAttribute('tabindex', '0'); r.setAttribute('role', 'img'); r.setAttribute('aria-label', label(b, i)); }
-        kids.push(r);
+        kids.push(halo, r);
       });
       const b = st.mine[st.sel];
       if (st.editable && b) for (const h of HANDLES) {
         const cx = h.includes('w') ? b.x : b.x + b.w, cy = h.includes('n') ? b.y : b.y + b.h;
-        kids.push(node('circle', {class: `box-handle ${h}`, 'data-h': h, cx, cy, r: 5}));
+        kids.push(node('circle', {class: `box-handle ${h}`, 'data-h': h, cx, cy, r: 5 * unit}));
       }
+      // 라벨은 맨 위 · 누름 무시 (편집 대상은 박스와 손잡이뿐)
+      const placed = [], layer = node('g', {class: 'box-tags', 'aria-hidden': 'true'});
+      const score = v => Number.isFinite(v) && v >= 0 && v <= 1 ? ` ${v.toFixed(2)}` : '';
+      layer.append(...tags(st.ai.map(a => ({b: a, text: `AI${st.aiLabel ? ' · ' + st.aiLabel : ' 원본'}${score(a.score)}`})), 'ai', unit, placed),
+        ...tags(st.mine.map((m, i) => ({b: m, text: `작업자 ${i + 1}${st.mineLabel ? ' · ' + st.mineLabel : ''}`})), 'mine', unit, placed));
+      kids.push(layer);
       svg.replaceChildren(...kids);
       if (st.editable) { svg.removeAttribute('aria-hidden'); svg.setAttribute('role', 'group');
         svg.setAttribute('aria-label', '결함 박스 편집: 끌어서 추가 · 박스를 끌어 이동 · 모서리로 크기 조절 · 방향키 이동(Shift 10px, Alt 크기) · Delete 삭제'); }
@@ -39,11 +69,13 @@
       svg.classList.toggle('box-editing', st.editable);
       if (focused && st.sel >= 0) svg.querySelector(`[data-i="${st.sel}"]`)?.focus({preventScroll: true});
     }
+    // 화면 크기가 바뀌면 라벨 · 손잡이 크기를 다시 맞춘다 (박스 좌표는 그대로)
+    new ResizeObserver(() => { const h = svg.getBoundingClientRect().height; if (!st.drag && h && Math.abs(h - st.scale) > 4 && (st.ai.length || st.mine.length)) draw(); }).observe(svg);
 
-    function render({key = null, ai = [], mine = [], editable = false} = {}) {
-      if (st.drag) { st.pending = {key, ai, mine, editable}; return; }   // 끄는 중: 끝난 뒤 반영
+    function render({key = null, ai = [], mine = [], editable = false, aiLabel = '', mineLabel = ''} = {}) {
+      if (st.drag) { st.pending = {key, ai, mine, editable, aiLabel, mineLabel}; return; }   // 끄는 중: 끝난 뒤 반영
       if (key !== st.key) st.sel = -1;
-      Object.assign(st, {key, ai, mine, editable});
+      Object.assign(st, {key, ai, mine, editable, aiLabel, mineLabel});
       if (st.sel >= mine.length) st.sel = -1;
       draw();
     }

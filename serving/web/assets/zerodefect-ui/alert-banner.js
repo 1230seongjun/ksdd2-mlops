@@ -84,6 +84,16 @@
     host.className = "zd-toast-host";
     host.setAttribute("aria-live", "polite");
     host.setAttribute("aria-relevant", "additions");
+    // 닫을 때 위로 살짝 사라진다 (Web Animations, transform · opacity). 모션 감소 · 미지원이면 바로 지운다
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    function dismiss(toast) {
+      if (toast.dataset.leaving) return;
+      toast.dataset.leaving = "true";
+      if (reduce.matches || !toast.animate || !toast.isConnected) { toast.remove(); return; }
+      const run = toast.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px) scale(.98)" }],
+        { duration: 180, easing: "cubic-bezier(.4, 0, 1, 1)" });
+      run.onfinish = run.oncancel = () => toast.remove();
+    }
     function show({ level = "info", title, text: body, action, simulated = false }) {
       const parent = document.querySelector("dialog[open]") || document.body;
       if (host.parentNode !== parent) parent.append(host);
@@ -101,7 +111,7 @@
         go.type = "button";
         go.className = "secondary zd-toast-action";
         go.textContent = action.label;
-        go.addEventListener("click", () => { toast.remove(); action.run(); });
+        go.addEventListener("click", () => { dismiss(toast); action.run(); });
         content.append(go);
       }
       const close = document.createElement("button");
@@ -109,12 +119,12 @@
       close.className = "zd-toast-close";
       close.textContent = "×";
       close.setAttribute("aria-label", "알림 닫기");
-      close.addEventListener("click", () => toast.remove());
+      close.addEventListener("click", () => dismiss(toast));
       toast.append(content, close);
       host.prepend(toast);
       while (host.children.length > 3) host.lastElementChild.remove();
       let timer;
-      const arm = () => { clearTimeout(timer); timer = setTimeout(() => toast.remove(), 6000); };
+      const arm = () => { clearTimeout(timer); timer = setTimeout(() => dismiss(toast), 6000); };
       toast.addEventListener("mouseenter", () => clearTimeout(timer));
       toast.addEventListener("mouseleave", arm);
       toast.addEventListener("focusin", () => clearTimeout(timer));
@@ -180,8 +190,11 @@
 
     bell.setAttribute("aria-label", t.bell(unread));
     bell.dataset.level = shown.some(alert => alert.level === "error" && !seen.has(alert.id)) ? "error" : "";
+    const label = unread > 99 ? "99+" : String(unread);
+    const grew = !count.hidden && unread > 0 && count.textContent !== label && Number(count.textContent) < unread;
     count.hidden = unread === 0;
-    count.textContent = unread > 99 ? "99+" : String(unread);
+    count.textContent = label;
+    if (grew) window.ZeroDefectMotion?.bump(count);   // 새 알림이 늘었을 때만 배지가 짧게 튄다
     if (unread > lastUnread) {
       // 새 알림: 종을 흔든다 (같은 클래스를 다시 붙여도 다시 움직이도록 한 번 뺐다 붙인다)
       bell.classList.remove("ringing");

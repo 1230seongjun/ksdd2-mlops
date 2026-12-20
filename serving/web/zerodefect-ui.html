@@ -15,14 +15,18 @@
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/design-system.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/integrated-inspection.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/noc.css">
+<link rel="stylesheet" href="./assets/zerodefect-ui/styles/motion.css">
+<link rel="stylesheet" href="./assets/zerodefect-ui/styles/skin.css">
 </head>
 <body>
 <header class="console-header">
 <button id="toggle-sidebar" class="secondary icon-toggle" type="button" aria-expanded="true" aria-controls="console-sidebar" aria-label="메뉴 접기" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
 <a class="header-title console-home" href="/" aria-label="ZeroDefect 홈">
+  <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#090B10"/><path fill="#3984FF" d="M19.6 9.5H26L12.4 22.5H6Z"/><path fill="#83C7FF" d="M6 6h20v4H6zm0 16h20v4H6z"/></svg>
   <strong>Zero<span>Defect</span></strong>
   <span class="console-label">CONSOLE</span>
 </a>
+
 <div class="header-actions">
   <button class="theme-toggle" id="theme-toggle" type="button">야간 모드</button>
   <div class="text-size-controls" role="group" aria-label="글자 크기">
@@ -96,7 +100,7 @@
 </section>
 </nav><div class="sidebar-footer"><span id="sidebar-role-badge" class="sidebar-role-badge"></span></div></aside>
 <div class="console-content console-workspace">
-<div class="console-page-heading"><p id="console-breadcrumb" class="hint">품질 검사 / 이미지 검사</p><h1 id="console-page-title">이미지 검사</h1><p id="console-page-note" class="hint">이상치 탐지·결함 분류 모델을 선택하고 이미지를 검사합니다.</p></div>
+<div class="console-page-heading"><p id="console-breadcrumb" class="hint">품질 검사 / 이미지 검사</p><h1 id="console-page-title">이미지 검사</h1><p id="console-page-note" class="hint">이상치 탐지·결함 분류 모델을 선택하고 이미지를 검사합니다.</p><div id="console-page-tools" class="console-page-tools"></div></div>
 <section id="panel-inspect"><div id="integrated-inspection" hidden></div><dialog id="manual-inspection" class="manual-dialog" aria-labelledby="manual-title"><div class="manual-head"><div><h2 id="manual-title">수동 이미지 검사</h2><p class="hint">생산라인 자동 검사와 별도 실행 · 결과는 라인 통계에 반영되지 않음 · 운영 모델 기본 사용</p></div><button type="button" class="secondary" id="manual-close">닫기</button></div><div class="layout" id="manual-inspection-layout">
 <!-- 검사 이미지 -->
 <section class="card side">
@@ -642,9 +646,11 @@
   </form>
 </dialog>
 <script src="./assets/zerodefect-ui/web-query.js"></script>
+<script src="./assets/zerodefect-ui/motion.js"></script>
 <script src="./assets/zerodefect-ui/inspection.js"></script>
 <script src="./assets/zerodefect-ui/session.js"></script>
 <script src="./assets/zerodefect-ui/bbox-editor.js"></script>
+<script src="./assets/zerodefect-ui/image-state.js"></script>
 <script src="./assets/zerodefect-ui/integrated-inspection.js"></script>
 <script src="./assets/zerodefect-ui/line-admin.js"></script>
 <script src="./assets/zerodefect-ui/history-review.js"></script>

@@ -1,4 +1,6 @@
 :root {
+  /* 결함 박스 (이미지 위 · 테마 무관 고정 대비): AI 원본 = 빨강, 작업자 수정 = 파랑 (V8) */
+  --box-ai: #ff3b30; --box-ai-tag: #e5281d; --box-mine: #2f7bff; --box-mine-tag: #1f5fd6;
   color-scheme: light;
   --motion-press: 100ms;
   --motion-focus: 160ms;
@@ -6,6 +8,57 @@
   --ease-enter: cubic-bezier(0, 0, .2, 1);
   --ease-exit: cubic-bezier(.4, 0, 1, 1);
   --ease-change: cubic-bezier(.4, 0, .2, 1);
+  /* 감속형(등장) · 스프링(위치 이동: 약 4% 넘침 후 정착, 감쇠비 0.72). 스프링은 표시자 · 스위치 · FLIP 이동에만 쓴다 */
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-spring: linear(0, 0.041, 0.139, 0.268, 0.406, 0.539, 0.66, 0.763, 0.848, 0.913, 0.962, 0.996, 1.018, 1.031, 1.037, 1.038, 1.036, 1.032, 1.027, 1.021, 1.016, 1.012, 1.008, 1.005, 1.003, 1.001, 1, 0.999, 1);
+  --motion-spring: 420ms;
+  /* 모션 길이 (UI_UX_GUIDELINES): 누름 100 · 상호작용 160 · 오버레이 180 · 구성요소 240 · 대화상자 280 · 화면 300 */
+  --motion-fast: 100ms;
+  --motion-interaction: 160ms;
+  --motion-overlay: 180ms;
+  --motion-dialog: 280ms;
+  --motion-page: 300ms;
+  --motion-distance: 6px;
+  /* 층위: 머리말 < 사이드바 < 팝오버 < 토스트. 대화상자는 브라우저 top layer 를 쓴다 */
+  --z-sidebar: 15;
+  --z-header: 20;
+  --z-popover: 30;
+  --z-toast: 60;
+  /* 은은한 유리 효과: 머리말 · 사이드바 · 팝오버 · 대화상자 배경막에만. 이미지 · 표 · 판정 폼 · 차트에는 쓰지 않는다 */
+  --glass-surface: rgb(255 255 255 / .6);
+  --sidebar-surface: rgb(255 255 255 / .5);
+  --glass-strong: rgb(255 255 255 / .9);
+  --glass-border: rgb(32 43 60 / .08);
+  --glass-blur: 14px;
+  --scrim: rgb(15 23 42 / .38);
+  --scrim-blur: 0px;
+  --shadow-overlay: 0 0 0 1px rgb(16 24 40 / .04), 0 4px 8px -2px rgb(16 24 40 / .06), 0 18px 40px -8px rgb(30 50 110 / .18);
+  --nav-indicator: var(--blue-soft);
+  /* 배경 메시: 고정 층(body::before)에 깔리는 옅은 색 번짐 4개. 스크롤해도 다시 그리지 않는다 */
+  --app-base: #f2f5fb;
+  --app-bg: radial-gradient(62vw 56vh at 98% -8%, rgb(112 142 240 / .30), transparent 70%),
+            radial-gradient(40vw 40vh at 30% -14%, rgb(168 194 255 / .24), transparent 72%),
+            radial-gradient(48vw 56vh at -8% 106%, rgb(150 138 242 / .26), transparent 70%),
+            radial-gradient(46vw 44vh at 74% 114%, rgb(120 184 236 / .22), transparent 72%),
+            linear-gradient(180deg, #f5f7fc 0%, #eef2fa 100%);
+  /* 카드: 거의 불투명한 흰 표면 + 머리카락 테두리 + 위쪽 안쪽 하이라이트 + 층진 부드러운 그림자 */
+  --card-surface: rgb(255 255 255 / .84);
+  --card-border: rgb(203 213 233 / .72);
+  --card-highlight: inset 0 1px 0 rgb(255 255 255 / .9);
+  --primary-fill: #2a5bd7;
+  --primary-hover: #234fc0;
+  --primary-press: #1d43a6;
+  --primary-shadow: 0 1px 2px rgb(23 50 130 / .22), inset 0 1px 0 rgb(255 255 255 / .16);
+  --table-head: #f4f6fb;
+  --chip-surface: rgb(255 255 255 / .66);
+  /* 글자 크기 단계 (글자 크기 조절 배율 적용) · 숫자는 고정폭 */
+  --fs-display: calc(26px * var(--text-scale, 1));
+  --fs-title: calc(17px * var(--text-scale, 1));
+  --fs-section: calc(15px * var(--text-scale, 1));
+  --fs-body: calc(14px * var(--text-scale, 1));
+  --fs-label: calc(12.5px * var(--text-scale, 1));
+  --fs-caption: calc(12px * var(--text-scale, 1));
+  --tracking-tight: -.018em;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -13,18 +66,19 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 6px;
-  --radius-badge: 2px;
+  /* 목업 V6: 컨트롤 8 · 카드 12 · 큰 패널 14 · 상태 배지는 알약형 */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-badge: 999px;
   --control-height: 36px;
   --font-ui: system-ui, -apple-system, "Noto Sans KR", "Malgun Gothic", sans-serif;
   --primary: #2454c5;
   --on-primary: #ffffff;
   --focus: #2454c5;
-  --shadow-card: none;
-  --shadow-panel: none;
-  --sidebar-expanded-width: 232px;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / .04), 0 2px 6px -2px rgb(16 24 40 / .04), 0 12px 28px -14px rgb(36 64 130 / .14);
+  --shadow-panel: var(--shadow-card);
+  --sidebar-expanded-width: 236px;
   --console-header-height: 60px;
   --sidebar-width: var(--sidebar-expanded-width);
   --aux-width: 300px;
@@ -55,8 +109,7 @@
   color-scheme: dark;
   --primary: #315fcb;
   --focus: #a6c4ff;
-  --shadow-card: none;
-  --shadow-panel: none;
+  --shadow-panel: var(--shadow-card);
   --normal-ink: #6ee7b7;
   --normal-bg: #0f2e24;
   --defect-ink: #fca5a5;
@@ -78,6 +131,29 @@
   --surface-subtle: #1c2534;
   --surface-hover: #212c3e;
   --viewer-bg: #0b0f17;
+  --glass-surface: rgb(15 20 31 / .62);
+  --sidebar-surface: rgb(15 20 31 / .55);
+  --glass-strong: rgb(22 29 42 / .92);
+  --glass-border: rgb(226 233 245 / .07);
+  --scrim: rgb(2 6 14 / .58);
+  --shadow-overlay: 0 0 0 1px rgb(255 255 255 / .06), 0 4px 10px -2px rgb(0 0 0 / .4), 0 22px 48px -10px rgb(0 0 0 / .6);
+  /* 야간: 짙은 남색 바탕 + 위쪽 차가운 파랑 · 아래 보라 번짐 (채도 낮게, 표 · 이미지 대비를 해치지 않도록) */
+  --app-base: #0c111b;
+  --app-bg: radial-gradient(62vw 56vh at 98% -8%, rgb(56 92 200 / .30), transparent 70%),
+            radial-gradient(40vw 40vh at 30% -14%, rgb(52 78 156 / .20), transparent 72%),
+            radial-gradient(48vw 56vh at -8% 106%, rgb(96 72 196 / .22), transparent 70%),
+            radial-gradient(46vw 44vh at 74% 114%, rgb(28 112 156 / .16), transparent 72%),
+            linear-gradient(180deg, #0d121c 0%, #0a0f18 100%);
+  --card-surface: rgb(21 28 41 / .82);
+  --card-border: rgb(148 166 200 / .13);
+  --card-highlight: inset 0 1px 0 rgb(255 255 255 / .045);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / .35), 0 14px 32px -16px rgb(0 0 0 / .65);
+  --primary-fill: #3563d6;
+  --primary-hover: #3d6ce0;
+  --primary-press: #2b55bd;
+  --primary-shadow: 0 1px 2px rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .12);
+  --table-head: #182131;
+  --chip-surface: rgb(30 39 56 / .62);
 }
 
 
