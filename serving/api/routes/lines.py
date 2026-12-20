@@ -2,6 +2,7 @@
 
 관리자는 모든 라인, 작업자는 배정된 라인만 (line_access).
 """
+import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -20,7 +21,11 @@ router.include_router(jobs.router)   # 라인이 쓰는 비동기 검사 접수
 LINE_WINDOW_MINUTES = 10
 LINE_FEED_ROWS = 100
 FAILED_HOURS = 24   # 최근 이 시간 동안 실패한 검사만 센다
-LINE_SILENT_SECONDS = 30   # 이 시간 넘게 검사가 안 들어오면 "수신 없음" (라인은 수 초 간격으로 보낸다)
+# 이 시간 넘게 새 이미지 접수도 검사 완료도 없으면 "수신 없음". 공급 주기보다 길어야 정상 라인을 장애로 보지 않는다
+# (DEV 는 60초 공급이라 150초 = 한 번 빠짐 + 처리 지연 여유. 기본값 30초는 수 초 간격으로 보내는 기존 배포와 같다)
+LINE_SILENT_SECONDS = int(os.getenv("LINE_SILENT_SECONDS", "30"))
+PROCESS_DELAY_SECONDS = 60    # 끝나지 않은 작업이 이만큼 기다리면 처리 지연 (화면의 지연 경고와 같은 기준)
+PROCESS_STALL_SECONDS = 300   # 이만큼 기다리면 처리 멈춤 의심
 
 
 def check_line_name(line: str) -> None:
@@ -29,7 +34,8 @@ def check_line_name(line: str) -> None:
 
 
 def count_line_jobs(conn) -> dict:
-    """비동기 검사에서 아직 안 끝난 사진 수 · 실패한 사진 수 · 가장 오래 기다린 시간(초)을 라인별로 센다. 비동기를 안 쓰는 환경이면 빈 값."""
+    """비동기 검사에서 아직 안 끝난 사진 수 · 실패한 사진 수 · 가장 오래 기다린 시간(초)을 라인별로 센다. 비동기를 안 쓰는 환경이면 빈 값.
+    (routes/llm.py 도 이 3개 값 모양으로 쓴다: 바꾸지 않는다)"""
     if conn.execute("SELECT to_regclass('inspection_jobs')").fetchone()[0] is None:
         return {}
     rows = conn.execute(
@@ -39,6 +45,34 @@ def count_line_jobs(conn) -> dict:
         "  FROM inspection_jobs WHERE status IN ('PENDING', 'QUEUED', 'RUNNING', 'RETRY_WAIT', 'FAILED') "
         " GROUP BY 1", (FAILED_HOURS,))
     return {line: (waiting, failed, oldest) for line, waiting, failed, oldest in rows}
+
+
+def last_received_by_line(conn) -> dict:
+    """라인별 마지막 이미지 접수 시각 (inspection_jobs.created_at, 최근 1시간. 끝난 작업 기록은 1일 뒤 정리됨). 비동기가 없으면 빈 값."""
+    if conn.execute("SELECT to_regclass('inspection_jobs')").fetchone()[0] is None:
+        return {}
+    rows = conn.execute("SELECT split_part(filename, '/', 1), max(created_at) FROM inspection_jobs "
+                        " WHERE created_at > now() - interval '1 hour' GROUP BY 1")
+    return dict(rows.fetchall())
+
+
+def line_state(stopped: bool, last_activity, now) -> str:
+    """수신 상태: 관리자 정지 · 수신 중(접수 또는 완료가 임계값 안) · 수신 없음.
+    접수(inspection_jobs.created_at)도 보므로 Consumer · Publisher · 모델 서버 장애로 완료가 멈춰도 수신 없음이 되지 않는다."""
+    if stopped:
+        return "stopped"
+    if last_activity and (now - last_activity).total_seconds() <= LINE_SILENT_SECONDS:
+        return "running"
+    return "silent"
+
+
+def processing_state(waiting: int, oldest_wait) -> str:
+    """처리 상태 (접수 뒤 검사 작업): idle 대기 없음 · ok 처리 중 · delayed 지연 · stalled 멈춤 의심"""
+    if not waiting:
+        return "idle"
+    if oldest_wait is None or oldest_wait < PROCESS_DELAY_SECONDS:
+        return "ok"
+    return "delayed" if oldest_wait < PROCESS_STALL_SECONDS else "stalled"
 
 
 class LineState(BaseModel):
@@ -55,13 +89,19 @@ def read_lines(response: Response, user: tuple[int, str] = Depends(get_current_u
         codes = user_lines(conn, user)
         lines = line_access.list_line_summary(conn, LINE_WINDOW_MINUTES, codes)
         jobs_by_line = count_line_jobs(conn)
+        received_by_line = last_received_by_line(conn)
     now = datetime.now(ZoneInfo("UTC"))
     for line in lines:
-        # 라인 상태 판정은 여기 한 곳 (검사 화면 · 작업자 모니터링이 같이 쓴다): stopped · running · silent
-        line["state"] = "stopped" if line["stopped"] else "running" if line["last_seen"] and (
-            now - line["last_seen"]).total_seconds() <= LINE_SILENT_SECONDS else "silent"
+        # 라인 상태 판정은 여기 한 곳 (검사 화면 · 작업자 모니터링이 같이 쓴다)
         # oldest_wait_seconds = 아직 안 끝난 작업 중 가장 오래 기다린 시간 (작업자 화면의 처리 지연)
         line["waiting"], line["failed"], line["oldest_wait_seconds"] = jobs_by_line.get(line["line"], (0, 0, None))
+        line["last_received"] = received_by_line.get(line["line"])
+        # state (기존 필드, 값 그대로): 마지막 접수 · 마지막 완료(last_seen) 중 늦은 쪽 기준 stopped · running · silent
+        activity = max((t for t in (line["last_received"], line["last_seen"]) if t), default=None)
+        line["state"] = line_state(line["stopped"], activity, now)
+        line["processing_state"] = processing_state(line["waiting"], line["oldest_wait_seconds"])
+        line["silent_after_seconds"] = LINE_SILENT_SECONDS
+        # 연결 상태(heartbeat)는 서버에 기록이 없어 내려주지 않는다 (DIRECT 입력 대기와 시뮬레이터 중단을 구분 못함)
     response.headers["Cache-Control"] = "no-store"
     return {"window_minutes": LINE_WINDOW_MINUTES, "role": user[1], "allowed": codes, "lines": lines}
 
