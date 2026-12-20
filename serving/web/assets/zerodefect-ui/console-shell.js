@@ -9,9 +9,6 @@
     monitor: ['운영', '모니터링', '생산 공정 · 비동기 검사 · 실행 인프라 · 모델 운영 상태를 한 화면에서 모니터링합니다.'],
     training: ['운영', '재학습', '운영 · 후보 모델, 학습 진행, 성능 비교와 실행 이력을 확인합니다. 학습은 [새 학습]에서 시작합니다.'],
     invite: ['관리', '계정 관리', '사용자 권한 · 계정 상태 · 생산라인 배정을 관리합니다. 계정 발급과 라인 설정은 오른쪽 위 버튼으로 엽니다.'],
-    // llm-temp.js(다른 담당자)의 버튼은 data-tab 이 없어 id 로 찾는다
-    // V8: 백엔드(routes/llm.py)가 로컬 LLM(OpenAI 호환 /v1/chat/completions)을 호출함을 확인 → 'LLM 분석'으로 표시 (llm-temp.js 는 수정하지 않음)
-    'llm-temp': ['운영', 'LLM 분석', '수집된 현장 현황을 로컬 LLM으로 분석해 원인과 권장 조치를 확인합니다.'],
   };
   const storageKey = 'zerodefect.sidebar-collapsed';
   let collapsed = matchMedia('(min-width: 561px) and (max-width: 850px)').matches;
@@ -41,16 +38,15 @@
     try { localStorage.setItem(storageKey, String(collapsed)); } catch { /* Current view still works. */ }
   });
   let lastTab = null;
-  const navTab = button => button.dataset.tab || (button.id === 'llm-temp-tab' ? 'llm-temp' : '');
   function updatePage() {
     const active = shell.querySelector('.console-nav button[aria-pressed="true"]');
     placeIndicator();
     // 실제로 화면이 바뀐 경우에만 닫는다 (같은 값 재설정 · 권한별 메뉴 표시 갱신으로 열린 팝오버가 닫히지 않게)
-    const tab = active ? navTab(active) : '';
+    const tab = active ? active.dataset.tab : '';
     const changed = tab !== lastTab && lastTab !== null && tab;
     if (tab !== lastTab) { if (lastTab !== null) closePopovers(); lastTab = tab; }
-    if (!active || !pages[navTab(active)]) return;
-    const [group, title, note] = pages[navTab(active)];
+    if (!active || !pages[active.dataset.tab]) return;
+    const [group, title, note] = pages[active.dataset.tab];
     document.getElementById('console-breadcrumb').textContent = `${group} / ${title}`;
     document.getElementById('console-page-title').textContent = title;
     document.getElementById('console-page-note').textContent = note;
@@ -118,48 +114,6 @@
   new MutationObserver(updateSession).observe(shell, { attributes: true, attributeFilter: ['style'] });
   new ResizeObserver(() => document.documentElement.style.setProperty('--console-header-height', `${header.getBoundingClientRect().height}px`)).observe(header);
   window.addEventListener('session-ready', updateSession);
-  // AI 분석 메뉴(llm-temp.js, 다른 담당자 코드)는 그대로 두고 표시만 다른 메뉴와 맞춘다: Brain Circuit 아이콘 + 접힘 시 아이콘만
-  // 아이콘 경로: Lucide "brain-circuit" (ISC License)
-  const aiTab = document.getElementById('llm-temp-tab');
-  // AI 분석 패널은 llm-temp.js 가 셸 그리드(#inspection-screen) 끝에 붙여 작업 영역 밖(빈 화면)에 놓인다 → 작업 영역으로 옮긴다.
-  // 요소 참조 · 이벤트는 그대로라 llm-temp.js 동작은 바뀌지 않는다
-  const aiPanel = document.getElementById('panel-llm-temp');
-  const workspace = shell.querySelector('.console-workspace');
-  if (aiPanel && workspace && aiPanel.parentElement !== workspace) workspace.append(aiPanel);
-  // V8 Task 16: 왼쪽 40% 현장 현황(맥락) · 오른쪽 60% 분석 결과로 나눈다. llm-temp.js 가 만든 노드를 그대로 옮기기만 한다
-  // (참조 · 이벤트 · 문구 생성은 그대로). 구조가 예상과 다르면(다른 담당자 변경) 아무것도 옮기지 않는다
-  if (aiPanel && !aiPanel.querySelector('.llm-grid')) {
-    const kids = [...aiPanel.children];
-    const [h2, health, controls, ctxTitle, ctx, form, status, ansTitle, answer] = kids;
-    const analyze = controls?.lastElementChild;
-    if (kids.length === 9 && h2?.tagName === 'H2' && form?.tagName === 'FORM' && ctx?.tagName === 'PRE' && answer?.tagName === 'PRE' && analyze?.tagName === 'BUTTON') {
-      const mk = (tag, cls, ...children) => { const n = document.createElement(tag); n.className = cls; n.append(...children); return n; };
-      h2.textContent = 'LLM 현장 분석';
-      health.classList.add('llm-health');
-      const syncHealth = () => { const t = health.textContent; health.dataset.state = /연결됨/.test(t) ? 'ok' : /미연결|실패/.test(t) ? 'fault' : 'neutral'; };
-      new MutationObserver(syncHealth).observe(health, {childList: true, characterData: true, subtree: true}); syncHealth();
-      analyze.classList.add('llm-analyze');
-      const left = mk('section', 'llm-col llm-context', mk('div', 'ii-bar', ctxTitle), health, controls, ctx);
-      const right = mk('section', 'llm-col llm-analysis', mk('div', 'ii-bar', ansTitle, analyze), answer, status, form);
-      form.classList.add('llm-ask');
-      form.querySelector('input')?.setAttribute('aria-label', '추가 질문');
-      aiPanel.append(mk('div', 'llm-grid', left, right));
-    }
-  }
-  if (aiTab && !aiTab.querySelector('.nav-icon')) {
-    const label = 'LLM 분석';   // 원래 문구(llm-temp.js: 'AI 분석') 대신 확인된 모델 유형으로 표시
-    aiTab.innerHTML = '<svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24">'
-      + '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M9 13a4.5 4.5 0 0 0 3-4"/>'
-      + '<path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/>'
-      + '<path d="M12 13h4"/><path d="M12 18h6a2 2 0 0 1 2 2v1"/><path d="M12 8h8"/><path d="M16 8V5a2 2 0 0 1 2-2"/>'
-      + '<circle cx="16" cy="13" r=".5"/><circle cx="18" cy="3" r=".5"/><circle cx="20" cy="21" r=".5"/><circle cx="20" cy="8" r=".5"/></svg>';
-    const text = document.createElement('span');
-    text.className = 'nav-text';
-    text.textContent = label;
-    aiTab.append(text);
-    aiTab.title = label;
-    aiTab.setAttribute('aria-label', label);
-  }
   // ---------------------------------------------------------------- 목업 V6 표면 (표시 전용)
   const svg = (paths, cls) => `<svg aria-hidden="true" class="${cls}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" viewBox="0 0 24 24">${paths}</svg>`;
   // 메뉴 묶음 머리 아이콘 (Feather/Lucide 형태, MIT · ISC): 품질 검사 = layers, 운영 = monitor, 관리 = settings
@@ -172,9 +126,6 @@
     const icon = GROUP_ICONS[label.textContent.trim()];
     if (icon && !label.querySelector('svg')) label.insertAdjacentHTML('afterbegin', svg(icon, 'group-icon'));
   }
-  // AI 분석 버튼은 nav 끝에 붙어 있어 묶음 밖에 놓인다 → 운영 묶음으로 옮긴다 (같은 nav 안이라 llm-temp.js 동작 동일)
-  const opsGroup = nav.querySelector('[data-tab="training"]')?.closest('.console-nav-group');
-  if (aiTab && opsGroup && aiTab.parentElement !== opsGroup) opsGroup.append(aiTab);
   // 페이지 머리 아이콘: 선택한 메뉴의 아이콘을 그대로 크게 보여 준다
   const heading = document.querySelector('.console-page-heading');
   const pageIcon = document.createElement('span');

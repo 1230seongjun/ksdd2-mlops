@@ -1,28 +1,43 @@
-"""[AI 어시스턴트 탭] 현장 센서 · 검사 결과 · 큐 상태를 모아 로컬 LLM 분석 및 대응 방안을 제공한다."""
+"""[LLM 도우미] 위험 상태 · 생산라인 현황 · 서버 자원을 숫자로 요약하고 로컬 LLM 이 설명을 붙인다 (조회 전용).
+
+원칙
+- 정상 · 위험 판정은 여기 규칙이 하고 LLM 은 설명만 한다. 읽지 못한 값은 '수집 불가'로 두고 정상으로 보지 않는다.
+- 작업자는 배정 라인만, 파이프라인 · 장애 · 서버 자원은 관리자만 본다 (서버에서 거른다).
+- 새 수집은 하지 않고 모니터링 화면이 쓰는 조회 · 캐시를 그대로 쓴다.
+"""
 import json
+import logging
 import os
 import re
 import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-import db
+import alerts
+import incidents
+import k8s_inventory
 import line_access
+import observability
 from deps import get_current_user
-from routes.lines import LINE_WINDOW_MINUTES, count_line_jobs
+from routes import monitoring
+from routes.lines import LINE_WINDOW_MINUTES, read_lines
 
+log = logging.getLogger("llm")
 router = APIRouter()
 
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "").rstrip("/")
 LLM_MODEL = os.environ.get("LLM_MODEL", "qwen")
 LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "60"))
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "").strip()
+LLM_DEADLINE = min(LLM_TIMEOUT, 50)   # 다시 쓰기까지 합친 시간. nginx 기본 제한(60초)보다 짧아야 화면이 이유를 받는다
 TELEMETRY_STALE_SECONDS = 30
+USAGE_LIMIT = 0.8                    # CPU · 메모리 · 저장 공간 확인 필요 기준 (관제 화면의 저장 공간 기준과 같음)
+MAX_PROMPT_LINES = 20                # LLM 컨텍스트(4096 토큰)를 넘지 않게
 
 # 생성 단계에서 한자(U+4E00~U+9FFF) · 일본어 가나(U+3040~U+30FF) 확률을 -inf로 원천 차단
 KOREAN_GRAMMAR = (
@@ -31,9 +46,12 @@ KOREAN_GRAMMAR = (
 )
 LEAKED_SCRIPT = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
-SYSTEM_PROMPT = """너는 ZeroDefect 제조 표면 결함 검사 현장 운영 어시스턴트다.
-반드시 자연스러운 한국어로만 답하라. 한자·일본어·불필요한 영어를 섞지 마라.
-제공된 수치에 없는 원인을 추측해 지어내지 마라.
+SYSTEM_PROMPT = """너는 ZeroDefect 제조 표면 결함 검사 현장의 운영 도우미다.
+반드시 자연스러운 한국어 존댓말로만 답하라. 한자·일본어·불필요한 영어를 섞지 마라.
+판정은 서버가 이미 정했다. 판정을 바꾸지 말고 제공된 수치로 설명만 하라.
+제공된 수치에 없는 원인을 지어내지 마라. 추정은 추정이라고 말하라.
+'수집 불가' 항목은 정상이라고 말하지 말고 확인할 수 없다고 말하라.
+너는 조회만 한다. 설비나 서버를 직접 조작했다고 말하지 마라.
 
 [설비 · 센서 기준]
 - 공정 온도: 경고 35℃ / 정지 45℃
@@ -43,15 +61,13 @@ SYSTEM_PROMPT = """너는 ZeroDefect 제조 표면 결함 검사 현장 운영 �
 - 장비 보관함: 3건 이상 경고 / 60건 정지
 
 [시스템 처리 용량 실측 기준]
-- 라인 최대 5개(초당 약 5.0건 접수) 기준:
-  - 모델 서버 3대: 초당 4.4건 처리로 대기열 누적 및 지연 발생
-  - 모델 서버 4대: 초당 5.0~5.9건 처리로 대기 10건 미만 · 지연 2초 이내 안정
-- 대기열 누적 및 지연 급증 시: 모델 서버 증설 요청 또는 일부 라인 감속·일시 정지 권고
+- 라인 5개(초당 약 5.0건 접수)일 때 모델 서버 3대는 초당 4.4건으로 대기가 쌓이고, 4대는 초당 5.0~5.9건으로 안정적이다
 
 [답변 형식]
-1. 판정: 정상 가동 / 주의 관찰 / 감속·점검 권고 / 즉시 라인 정지 권고 중 하나
-2. 상황 분석: 제공된 수치를 근거로 1~2문장
-3. 권장 조치: 작업자·운영자가 바로 실행할 행동 2~3가지"""
+- 먼저 상황을 1~3문장으로 설명한다. 수치를 그대로 다시 나열하지 않는다.
+- 할 일이 있을 때만 번호를 붙여 최대 3가지를 쓴다. 정상이면 쓰지 않는다.
+- 생산라인은 line-01 처럼 쓴다.
+- 제목이나 굵은 글씨 같은 꾸밈은 쓰지 않는다."""
 
 _telemetry_lock = threading.Lock()
 _telemetry: dict[str, dict[str, Any]] = {}
@@ -73,10 +89,13 @@ class TelemetryPayload(BaseModel):
     remote_stop: bool = False
 
 
+Topic = Literal["risk", "lines", "resources"]
+
+
 class AnalyzeRequest(BaseModel):
+    topic: Topic | None = None   # 없으면 자유 질문: 볼 수 있는 항목을 모두 근거로 쓴다
     line: str | None = None
     question: str = Field(default="", max_length=300)
-    system_queue: dict[str, Any] | None = None
 
 
 def _llm_headers() -> dict[str, str]:
@@ -86,73 +105,338 @@ def _llm_headers() -> dict[str, str]:
     return headers
 
 
-def _clean_sensor(line: str, raw: dict[str, Any]) -> dict[str, Any]:
-    age = round(time.time() - raw["updated_at"], 1)
-    entry = {
-        "line": line,
-        "state": raw["state"],
-        "temp_c": raw["temp_c"],
-        "hum_pct": raw["hum_pct"],
-        "vib_mm_s": raw["vib_mm_s"],
-        "brightness_pct": raw["brightness_pct"],
-        "sharpness_pct": raw["sharpness_pct"],
-        "outbox": raw["outbox"],
-        "warnings": raw["warnings"],
-        "active_faults": raw["active_faults"],
-        "stale": age > TELEMETRY_STALE_SECONDS,
-    }
-    if raw["latch"]:
-        entry["stop_reason"] = raw["latch"]
-    return entry
+# ---------------------------------------------------------------- 숫자 요약 (LLM 없이도 보인다)
+# level: ok 정상 · unknown 수집 불가 · warn 확인 필요 · bad 위험
+
+RANK = {"ok": 0, "unknown": 1, "warn": 2, "bad": 3}
+LEVEL_LABEL = {"ok": "정상", "unknown": "수집 불가", "warn": "확인 필요", "bad": "위험"}
+LINE_STATE = {"running": "수신 중", "silent": "수신 없음", "stopped": "정지"}
+LINE_STATES = ("running", "stopped", "silent")      # 달라진 점 비교용 번호
+PROCESSING_STATES = ("ok", "delayed", "stalled")
+PROCESSING_LABEL = ("원활", "지연", "멈춤 의심")
 
 
-def _build_context(target_line: str | None, system_queue: dict[str, Any] | None = None) -> dict[str, Any]:
-    if target_line and not line_access.LINE_CODE.fullmatch(target_line):
-        raise HTTPException(400, "유효하지 않은 라인 이름입니다.")
+def _fact(label: str, value: str | None, level: str = "ok") -> dict[str, str]:
+    if value is None:
+        return {"label": label, "value": "수집 불가", "level": "unknown"}
+    return {"label": label, "value": value, "level": level}
 
-    with db.connect_db() as conn:
-        summaries = line_access.list_line_summary(conn, LINE_WINDOW_MINUTES, None)
-        jobs_by_line = count_line_jobs(conn)
 
-    lines_info = []
-    for item in summaries:
-        name = item["line"]
-        if target_line and name != target_line:
-            continue
-        processed = item.get("processed") or 0
-        defects = item.get("defects") or 0
-        waiting, failed, oldest = jobs_by_line.get(name, (0, 0, None))
-        lines_info.append({
-            "line": name,
-            "stopped": bool(item.get("stopped")),
-            "processed_10m": processed,
-            "defects_10m": defects,
-            "defect_rate_pct": round(defects / processed * 100, 1) if processed else 0.0,
-            "reviews_10m": item.get("reviews") or 0,
-            "queued_jobs": waiting,
-            "oldest_wait_sec": round(oldest, 1) if oldest is not None else 0.0,
-            "failed_24h": failed,
-        })
+def _summary(topic: str, title: str, facts: list[dict], notes: list[str], level: str | None = None, count: int = 0,
+             values: dict[str, float | None] | None = None) -> dict[str, Any]:
+    level = max([level or "ok", *(f["level"] for f in facts)], key=RANK.__getitem__)
+    return {"topic": topic, "title": title, "level": level, "level_label": LEVEL_LABEL[level],
+            "facts": facts, "notes": notes, "count": count, "values": values or {}, "generated_at": time.time()}
 
+
+def _number(value: float | None, unit: str, digits: int = 0) -> str | None:
+    return None if value is None else f"{value:,.{digits}f}{unit}"
+
+
+def _line_label(code: str) -> str:
+    """화면 · 프롬프트의 라인 표기: line-1 → line-01."""
+    return f"line-{int(code.split('-', 1)[1]):02d}"
+
+
+def _sensor_notes(codes: list[str]) -> dict[str, tuple[str, bool]]:
+    """라인별 (센서 한 줄 요약, 경고 여부). 오래된 값은 지금 상태로 쓰지 않는다."""
     with _telemetry_lock:
-        sensors = [
-            _clean_sensor(name, data)
-            for name, data in sorted(_telemetry.items())
-            if not target_line or name == target_line
-        ]
+        current = {code: _telemetry[code] for code in codes if code in _telemetry}
+    out = {}
+    for code, raw in current.items():
+        if time.time() - raw["updated_at"] > TELEMETRY_STALE_SECONDS:
+            out[code] = ("센서 값 30초 넘게 미수신", False)
+            continue
+        values = [("온도", raw["temp_c"], "℃"), ("습도", raw["hum_pct"], "%"), ("진동", raw["vib_mm_s"], "mm/s"),
+                  ("밝기", raw["brightness_pct"], "%"), ("선명도", raw["sharpness_pct"], "%")]
+        text = ", ".join(f"{name} {value}{unit}" for name, value, unit in values if value is not None)
+        issues = [*raw["warnings"], *raw["active_faults"], *([raw["latch"]] if raw["latch"] else [])]
+        if issues:
+            text += f" / 경고: {', '.join(str(i)[:60] for i in issues[:5])}"
+        out[code] = (text, bool(issues))
+    return out
 
-    context: dict[str, Any] = {
-        "window_minutes": LINE_WINDOW_MINUTES,
-        "target_line": target_line or "전체",
-        "lines": lines_info,
-        "sensors": sensors,
-    }
-    if system_queue:
-        context["system_queue"] = system_queue
-    return context
+
+def _lines_of(user: tuple[int, str], line: str | None) -> list[dict]:
+    """볼 수 있는 라인 (상태 판정은 /lines 와 같은 함수). 배정되지 않은 라인은 없는 라인과 똑같이 404."""
+    rows = read_lines(Response(), user)["lines"]
+    if line is None:
+        return rows
+    rows = [r for r in rows if r["line"] == line]
+    if not rows:
+        raise HTTPException(404, "라인을 찾을 수 없습니다.")
+    return rows
 
 
-def _call_llm(messages: list[dict[str, str]], use_grammar: bool = True) -> str:
+def _line_fact(row: dict, sensor_issue: bool, topic: str) -> dict[str, str]:
+    processed, defects = row["processed"], row["defects"]
+    parts = [LINE_STATE[row["state"]]]
+    if processed:
+        parts += [f"{processed:,}건", f"불량 {defects / processed * 100:.1f}%"]
+    level = "ok"
+    if row["state"] == "silent" or row["processing_state"] == "delayed" or sensor_issue:
+        level = "warn"
+    if row["state"] == "stopped" and topic != "risk":   # 관리자가 일부러 세운 라인은 현황에서만 눈에 띄게, 위험으로는 세지 않는다
+        level = "warn"
+    if processed >= alerts.DEFECT_MIN_COUNT and defects / processed >= alerts.DEFECT_RATE:
+        level = "warn"   # 불량 비율 알림과 같은 기준
+    if row["processing_state"] == "stalled":
+        level = "bad"
+    if row["processing_state"] in ("delayed", "stalled"):
+        parts.append(f"처리 지연 {row['oldest_wait_seconds']:.0f}초")
+    if sensor_issue:
+        parts.append("센서 경고")
+    return _fact(_line_label(row["line"]), " · ".join(parts), level)
+
+
+def _lines_summary(user: tuple[int, str], line: str | None, topic: str = "lines") -> dict[str, Any]:
+    rows = _lines_of(user, line)
+    if not rows:
+        return _summary(topic, "볼 수 있는 라인 없음", [_fact("생산라인", None)], ["배정되거나 등록된 생산라인이 없다."])
+    sensors = _sensor_notes([r["line"] for r in rows])
+    facts = [_line_fact(r, sensors.get(r["line"], ("", False))[1], topic) for r in rows]
+    trouble = sum(f["level"] != "ok" for f in facts)
+    running = sum(r["state"] == "running" for r in rows)
+    notes = [f"라인 값은 최근 {LINE_WINDOW_MINUTES}분 기준이다."]
+    # 등록된 이름도 같이 준다: '1호 라인'처럼 물어도 알아듣게
+    notes += [f"{_line_label(r['line'])}({r['name']}): 판정 대기 {r['reviews']}건, 처리 대기 {r['waiting']}건, 최근 24시간 처리 실패 {r['failed']}건"
+              for r in rows[:MAX_PROMPT_LINES]]
+    notes += [f"{_line_label(r['line'])} 센서: {sensors[r['line']][0]}" for r in rows[:MAX_PROMPT_LINES] if r["line"] in sensors]
+    if topic == "risk":
+        title = f"확인이 필요한 라인 {trouble}개" if trouble else "확인된 위험 없음"
+    else:
+        title = f"{_line_label(rows[0]['line'])} 현황" if len(rows) == 1 else f"{len(rows)}개 라인 중 {running}개 수신 중"
+    facts.append(_fact("판정 대기", f"{sum(r['reviews'] for r in rows):,}건"))
+    values: dict[str, float | None] = {}
+    for row in rows:
+        code = row["line"]
+        values |= {f"{code}.state": LINE_STATES.index(row["state"]), f"{code}.reviews": row["reviews"],
+                   f"{code}.processing": PROCESSING_STATES.index("ok" if row["processing_state"] == "idle" else row["processing_state"])}
+        if row["processed"] >= alerts.DEFECT_MIN_COUNT:   # 몇 건 안 되는 검사의 비율은 크게 흔들려 비교하지 않는다
+            values[f"{code}.defect_rate"] = row["defects"] / row["processed"] * 100
+    return _summary(topic, title, facts, notes, count=trouble, values=values)
+
+
+def _pipeline_risk(user: tuple[int, str], line: str | None) -> dict[str, Any]:
+    """관리자 위험 상태: 파이프라인 단계 판정 + 진행 중 장애 + 라인."""
+    facts, notes, level, title = [], [], "ok", "확인된 위험 없음"
+    pipeline = observability.overview()["pipeline"]
+    stages, kpis = pipeline["stages"], pipeline["kpis"] or {}
+    if pipeline["status"] != "ok":
+        notes.append(f"파이프라인 지표를 읽지 못했다: {pipeline.get('reason')}")
+    for stage in stages:
+        if stage["status"] == "normal":
+            continue
+        stage_level = {"failed": "bad", "delayed": "warn"}.get(stage["status"], "unknown")
+        level = max(level, stage_level, key=RANK.__getitem__)
+        mark = " (병목 의심, 추정)" if stage.get("suspect") else ""
+        notes.append(f"{stage['label']} 단계 {incidents.STATUS_LABEL[stage['status']]}{mark}: {', '.join(stage['reasons'])[:160]}")
+    suspect = next((s for s in stages if s.get("suspect")), None)
+
+    queue, wait, rate = kpis.get("queue_ready"), kpis.get("oldest_wait_seconds"), kpis.get("failure_rate")
+    intake, done = kpis.get("intake_per_min"), kpis.get("throughput_per_min")
+    facts.append(_fact("RabbitMQ 대기", _number(queue, "건"), "warn" if (queue or 0) > observability.QUEUE_LIMIT else "ok"))
+    facts.append(_fact("가장 오래 기다린 작업", _number(wait, "초"), "warn" if (wait or 0) > observability.WAIT_LIMIT else "ok"))
+    facts.append(_fact("접수 / 처리", None if intake is None or done is None else f"{intake:.1f} / {done:.1f}건/분"))
+    if rate is not None:   # 처리 건수가 없으면 실패율도 없다 (수집 실패가 아님)
+        facts.append(_fact("처리 실패율", f"{rate * 100:.1f}%", "bad" if rate > observability.FAIL_LIMIT else "ok"))
+
+    opened = None
+    try:
+        incidents.maybe_sync(monitoring.inventory)
+        opened = incidents.list_incidents("open")
+    except Exception as exc:
+        log.warning("장애 기록 조회 실패: %s", type(exc).__name__)
+    critical = any(i["severity"] == "critical" for i in opened or [])
+    facts.append(_fact("진행 중 장애", None if opened is None else f"{len(opened)}건",
+                       "bad" if critical else "warn" if opened else "ok"))
+    notes += [f"진행 중 장애: {i['title']}"[:120] for i in (opened or [])[:5]]
+
+    rows = _lines_summary(user, line, "risk")
+    troubled = rows["count"]
+    facts.append(_fact("생산라인", f"확인 필요 {troubled}개" if troubled else "정상" if rows["level"] == "ok" else None,
+                       rows["level"]))
+    notes += [f"{f['label']}: {f['value']}" for f in rows["facts"] if f["level"] not in ("ok", "unknown")][:MAX_PROMPT_LINES]
+
+    body = _summary("risk", title, facts, notes, level, values={
+        "queue": queue, "wait": wait, "intake": intake, "throughput": done,
+        **({"failure": rate * 100} if rate is not None else {}),
+        "incidents": None if opened is None else len(opened), **rows["values"]})
+    if suspect:
+        body["title"] = f"병목 의심: {suspect['label']}"
+    elif opened:
+        body["title"] = f"진행 중 장애 {len(opened)}건"
+    elif troubled:
+        body["title"] = f"확인이 필요한 라인 {troubled}개"
+    elif body["level"] in ("warn", "bad"):
+        body["title"] = "기준을 넘은 항목 있음"
+    elif body["level"] == "unknown":
+        body["title"] = "일부 값을 확인할 수 없음"
+    # 버튼 배지: 장애 수. 장애로 기록되지 않았어도 위험이면 1
+    body["count"] = max(len(opened or []), int(body["level"] in ("warn", "bad")))
+    return body
+
+
+def _ratio(used: float | None, total: float | None) -> float | None:
+    return used / total if used is not None and total else None
+
+
+def _resources_summary() -> dict[str, Any]:
+    inventory = monitoring.inventory()
+    usage = monitoring._cached("usage", 15, k8s_inventory.collect_usage)
+    notes = [f"{name} 조회 실패: {body.get('reason')}" for name, body in (("쿠버네티스", inventory), ("자원 사용량", usage)) if body["status"] != "ok"]
+    errors = inventory.get("errors") or {}
+    known = lambda key: inventory["status"] == "ok" and key not in errors   # noqa: E731
+    facts, values = [], {}
+
+    nodes = inventory.get("nodes", []) if known("nodes") else None
+    if nodes:
+        ready = sum(n["ready"] for n in nodes)
+        pressure = [f"{n['name']} {', '.join(n['pressure'])}" for n in nodes if n["pressure"]]
+        facts.append(_fact("노드", f"{ready} / {len(nodes)} 준비됨", "bad" if ready < len(nodes) else "warn" if pressure else "ok"))
+        notes += [f"준비되지 않은 노드: {n['name']}" for n in nodes if not n["ready"]] + [f"노드 자원 압박: {p}" for p in pressure]
+    else:
+        facts.append(_fact("노드", None))
+
+    used = usage.get("nodes") or {}
+    for label, use_key, total_key in (("CPU", "cpu_cores", "allocatable_cpu_cores"), ("메모리", "memory_bytes", "allocatable_memory_bytes")):
+        ratios = {n["name"]: _ratio(used.get(n["name"], {}).get(use_key), n[total_key]) for n in nodes or []}
+        ratios = {name: value for name, value in ratios.items() if value is not None}
+        values["cpu" if label == "CPU" else "memory"] = max(ratios.values()) * 100 if ratios else None
+        if not ratios:
+            facts.append(_fact(label, None))
+            continue
+        measured = [n for n in nodes if n["name"] in ratios]
+        total = sum(used[n["name"]][use_key] for n in measured) / sum(n[total_key] for n in measured)
+        top = max(ratios, key=ratios.get)
+        facts.append(_fact(label, f"평균 {total * 100:.0f}% · 최고 {ratios[top] * 100:.0f}%", "warn" if ratios[top] >= USAGE_LIMIT else "ok"))
+        notes.append(f"{label} 사용률이 가장 높은 노드: {top} {ratios[top] * 100:.0f}%")
+
+    values["pods"] = None
+    if known("pods"):
+        broken = [p for p in inventory["pods"] if p["health"] not in ("running", "succeeded")]
+        values["pods"] = len(broken)
+        crashed = any(p["health"] in ("crashloop", "failed") for p in broken)
+        facts.append(_fact("파드", f"문제 {len(broken)}개" if broken else f"{len(inventory['pods'])}개 정상",
+                           "bad" if crashed else "warn" if broken else "ok"))
+        notes += [f"문제 파드: {p['name']} ({p['reason'] or p['phase']})" for p in broken[:5]]
+    else:
+        facts.append(_fact("파드", None))
+    model = next((w for w in inventory.get("workloads", []) if w["name"] == "model-server"), None)
+    if model:
+        facts.append(_fact("모델 서버", f"{model['ready']} / {model['desired']} 준비됨", "ok" if model["ready"] >= model["desired"] else "bad"))
+
+    try:
+        ratios = [fs["used_ratio"] for fs in k8s_inventory.filesystems() if fs["used_ratio"] is not None]
+    except OSError:
+        ratios = []
+    values["storage"] = max(ratios) * 100 if ratios else None
+    if ratios:
+        facts.append(_fact("저장 공간", f"{max(ratios) * 100:.0f}% 사용", "bad" if max(ratios) >= incidents.STORAGE_LIMIT else "warn" if max(ratios) >= USAGE_LIMIT else "ok"))
+    else:
+        facts.append(_fact("저장 공간", None))
+    return _summary("resources", "서버 자원", facts, notes, values=values)
+
+
+def _collect(topic: str, user: tuple[int, str], line: str | None) -> dict[str, Any]:
+    if line and not line_access.LINE_CODE.fullmatch(line):
+        raise HTTPException(400, "유효하지 않은 라인 이름입니다.")
+    if topic == "lines":
+        return _lines_summary(user, line)
+    if topic == "risk":
+        return _pipeline_risk(user, line) if user[1] == "admin" else _lines_summary(user, line, "risk")
+    if user[1] != "admin":
+        raise HTTPException(403, "관리자 권한이 필요합니다.")
+    return _resources_summary()
+
+
+def _prompt_text(body: dict[str, Any]) -> str:
+    name = {"risk": "위험 상태", "lines": "생산라인 현황", "resources": "서버 자원"}[body["topic"]]
+    facts = body["facts"][:MAX_PROMPT_LINES]
+    return "\n".join([f"[{name}] 판정: {body['level_label']} / {body['title']}",
+                      *(f"- {f['label']}: {f['value']} ({LEVEL_LABEL[f['level']]})" for f in facts),
+                      *(f"- 참고: {note}" for note in body["notes"])])
+
+
+# ---------------------------------------------------------------- 달라진 점 (자동 점검)
+# 기준을 넘는 순간은 알림(alerts.py)이 알린다. 여기서는 기준을 넘지 않았어도 지난 값에서 얼마나 움직였는지를 본다.
+# 기준값은 서버에 저장하지 않고 화면이 들고 있다가 돌려준다 (DB 변경 없음, api Pod 가 여러 개여도 같은 결과).
+# 달라졌다고 알린 항목만 기준값을 새로 잡는다 → 조금씩 나빠져도 쌓인 변화가 기준을 넘으면 알려 준다.
+
+class Metric(NamedTuple):
+    label: str
+    unit: str
+    step: float            # 이만큼은 움직여야 달라진 것으로 본다 (비율이 아닌 값은 이전 값의 20% 도 함께 넘어야 함)
+    worse: int = 1         # 나빠지는 방향: 1 커질 때 · -1 작아질 때 · 0 좋고 나쁨 없음
+    digits: int = 0
+    names: tuple = ()      # 번호로 다루는 상태의 이름
+
+
+METRICS = {
+    "queue": Metric("RabbitMQ 대기", "건", 10), "wait": Metric("가장 오래 기다린 작업", "초", 10),
+    "intake": Metric("접수량", "건/분", 5, 0, 1), "throughput": Metric("처리량", "건/분", 5, -1, 1),
+    "failure": Metric("처리 실패율", "%", 2, 1, 1), "incidents": Metric("진행 중 장애", "건", 1),
+    "cpu": Metric("CPU 최고 사용률", "%", 10), "memory": Metric("메모리 최고 사용률", "%", 5),
+    "storage": Metric("저장 공간 사용률", "%", 2), "pods": Metric("문제 파드", "개", 1),
+}
+LINE_METRICS = {
+    "state": Metric("상태", "", 1, names=tuple(LINE_STATE[s] for s in LINE_STATES)),
+    "processing": Metric("처리", "", 1, names=PROCESSING_LABEL),
+    "defect_rate": Metric("불량률", "%", 3, 1, 1), "reviews": Metric("판정 대기", "건", 3),
+}
+BASELINE_HOURS = 12     # 이보다 오래된 기준값과는 비교하지 않는다
+MAX_CHANGES = 12
+
+
+class CheckRequest(BaseModel):
+    model_config = {"allow_inf_nan": False}
+    baseline: dict[str, tuple[float, float]] = Field(default_factory=dict, max_length=1000)   # {항목: [값, 기록 시각]}
+
+
+def _metric(key: str) -> Metric:
+    if key in METRICS:
+        return METRICS[key]
+    code, name = key.rsplit(".", 1)
+    metric = LINE_METRICS[name]
+    return metric._replace(label=f"{_line_label(code)} {metric.label}")
+
+
+def _metric_text(metric: Metric, value: float) -> str:
+    if metric.names:
+        return metric.names[int(value)] if 0 <= value < len(metric.names) else "알 수 없음"
+    return f"{value:,.{metric.digits}f}{metric.unit}"
+
+
+def _compare(baseline: dict[str, tuple[float, float]], values: dict[str, float | None], now: float) -> tuple[list[dict], dict]:
+    """(달라진 점, 새 기준값). 지금 볼 수 있는 항목(values)만 다루므로 권한이 바뀐 항목은 나오지 않는다."""
+    changes, updated = [], {}
+    for key, value in values.items():
+        before, at = baseline.get(key, (None, 0.0))
+        if before is None or not now - BASELINE_HOURS * 3600 <= at <= now:
+            if value is not None:
+                updated[key] = (value, now)
+            continue
+        metric = _metric(key)
+        if value is None:
+            changes.append({"label": metric.label, "before": _metric_text(metric, before), "after": "수집 불가", "since": at, "worse": True})
+            continue
+        step = metric.step if metric.unit == "%" or metric.names else max(metric.step, abs(before) * 0.2)
+        if abs(value - before) < step:
+            updated[key] = (before, at)
+            continue
+        worse = (value - before) * metric.worse > 0
+        if key.endswith(".state"):
+            worse = value == LINE_STATES.index("silent")   # 정지는 사람이 한 일
+        changes.append({"label": metric.label, "before": _metric_text(metric, before), "after": _metric_text(metric, value),
+                        "since": at, "worse": worse})
+        updated[key] = (value, now)
+    changes.sort(key=lambda c: not c["worse"])
+    return changes, updated
+
+
+# ---------------------------------------------------------------- LLM 호출
+
+def _call_llm(messages: list[dict[str, str]], deadline: float, use_grammar: bool = True) -> str:
     body: dict[str, Any] = {
         "model": LLM_MODEL,
         "temperature": 0.2,
@@ -169,7 +453,7 @@ def _call_llm(messages: list[dict[str, str]], use_grammar: bool = True) -> str:
         headers=_llm_headers(),
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=LLM_TIMEOUT) as resp:
+    with urllib.request.urlopen(req, timeout=max(1.0, deadline - time.monotonic())) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return (data["choices"][0]["message"]["content"] or "").strip()
 
@@ -185,7 +469,7 @@ def llm_health(response: Response, user: tuple[int, str] = Depends(get_current_u
             ok = resp.status == 200
             return {"configured": True, "ok": ok, "detail": "연결됨" if ok else f"HTTP {resp.status}"}
     except Exception as e:
-        return {"configured": True, "ok": False, "detail": f"연결 실패: {e}"}
+        return {"configured": True, "ok": False, "detail": f"연결 실패 ({type(e).__name__})"}
 
 
 @router.post("/llm/telemetry")
@@ -210,14 +494,39 @@ def receive_telemetry(payload: TelemetryPayload, user: tuple[int, str] = Depends
     return {"ok": True}
 
 
-@router.get("/llm/context")
-def read_llm_context(
-    response: Response,
-    line: str | None = None,
-    user: tuple[int, str] = Depends(get_current_user),
-):
+@router.get("/llm/facts")
+def read_facts(response: Response, topic: Topic, line: str | None = None,
+               user: tuple[int, str] = Depends(get_current_user)):
+    """판정 + 숫자. LLM 을 부르지 않아 바로 나온다 (버튼 배지도 topic=risk 의 count 를 쓴다)."""
     response.headers["Cache-Control"] = "no-store"
-    return _build_context(line or None)
+    return _collect(topic, user, line or None)
+
+
+def _answer(messages: list[dict[str, str]]) -> str:
+    try:
+        return _generate(messages)
+    except urllib.error.HTTPError as e:
+        log.warning("LLM 서버 오류: HTTP %s", e.code)
+        raise HTTPException(502, "LLM 서버가 오류를 반환했습니다.") from None
+    except Exception as e:
+        log.warning("LLM 호출 실패: %s", type(e).__name__)
+        raise HTTPException(503, "LLM 서버에 연결할 수 없습니다.") from None
+
+
+def _generate(messages: list[dict[str, str]]) -> str:
+    deadline = time.monotonic() + LLM_DEADLINE
+    try:
+        answer = _call_llm(messages, deadline)
+    except urllib.error.HTTPError as e:
+        if e.code != 400:
+            raise
+        answer = _call_llm(messages, deadline, use_grammar=False)   # 문법 제한을 모르는 서버
+    if LEAKED_SCRIPT.search(answer) and deadline - time.monotonic() > 10:
+        answer = _call_llm(messages + [
+            {"role": "assistant", "content": answer},
+            {"role": "user", "content": "한자와 일본어를 모두 제거하고 순수 한국어로만 다시 작성해줘."},
+        ], deadline)
+    return LEAKED_SCRIPT.sub("", answer)
 
 
 @router.post("/llm/analyze")
@@ -226,39 +535,48 @@ def analyze_status(
     response: Response,
     user: tuple[int, str] = Depends(get_current_user),
 ):
+    """LLM 설명. 설명에 쓴 숫자(facts)를 같이 돌려줘 화면의 숫자와 설명이 어긋나지 않게 한다."""
     response.headers["Cache-Control"] = "no-store"
+    question = req.question.strip()
+    if not req.topic and not question:
+        raise HTTPException(422, "질문을 입력하세요.")
     if not LLM_BASE_URL:
         raise HTTPException(503, "LLM 서버 주소(LLM_BASE_URL)가 설정되지 않았습니다.")
 
-    context = _build_context(req.line or None, req.system_queue)
-    user_prompt = f"현재 현장 데이터:\n{json.dumps(context, ensure_ascii=False)}\n"
-    if req.question.strip():
-        user_prompt += f"\n작업자 질문: {req.question.strip()}"
-    else:
-        user_prompt += "\n위 데이터를 바탕으로 현재 상황을 분석하고 권장 조치를 안내해줘."
-
+    topics = [req.topic] if req.topic else ["risk", "lines", "resources"] if user[1] == "admin" else ["lines"]
+    bodies = [_collect(topic, user, req.line or None) for topic in topics]
+    ask = f"질문: {question}\n위 데이터로 답할 수 없는 질문이면 확인할 수 없다고 답해줘." if question else "위 데이터를 바탕으로 현재 상황을 설명해줘."
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": user_prompt},
+        {"role": "user", "content": "현재 데이터:\n" + "\n\n".join(map(_prompt_text, bodies)) + f"\n\n{ask}"},
     ]
+    return {"answer": _answer(messages), "facts": bodies[0] if req.topic else None}
 
+
+@router.post("/llm/check")
+def check_changes(req: CheckRequest, response: Response, user: tuple[int, str] = Depends(get_current_user)):
+    """지난 기준값과 달라진 점 + LLM 설명. 달라진 것이 없으면 LLM 을 부르지 않는다."""
+    response.headers["Cache-Control"] = "no-store"
+    bodies = [_collect(topic, user, None) for topic in (("risk", "resources") if user[1] == "admin" else ("risk",))]
+    now = time.time()
+    values = {key: value for body in bodies for key, value in body["values"].items()}
+    changes, baseline = _compare(req.baseline, values, now)
+    top = max(bodies, key=lambda body: RANK[body["level"]])
+    result = {"first": not req.baseline, "changes": changes[:MAX_CHANGES], "more": max(0, len(changes) - MAX_CHANGES),
+              "title": top["title"], "level": top["level"], "level_label": top["level_label"],
+              "baseline": baseline, "generated_at": now, "answer": None, "error": None}
+    if not changes:
+        return result
+    if not LLM_BASE_URL:
+        return {**result, "error": "LLM 서버 주소(LLM_BASE_URL)가 설정되지 않았습니다."}
+    lines = [f"- {c['label']}: {(now - c['since']) / 60:.0f}분 전 {c['before']} → 지금 {c['after']}{' (나빠짐)' if c['worse'] else ''}"
+             for c in result["changes"]]
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": "달라진 점:\n" + "\n".join(lines) + "\n\n현재 데이터:\n" + "\n\n".join(map(_prompt_text, bodies))
+         + "\n\n무엇이 달라졌고 서로 어떤 관련이 있어 보이는지 설명해줘. 달라진 점에 없는 변화는 말하지 마."},
+    ]
     try:
-        try:
-            answer = _call_llm(messages, use_grammar=True)
-        except urllib.error.HTTPError as e:
-            if e.code == 400:
-                answer = _call_llm(messages, use_grammar=False)
-            else:
-                raise
-        if LEAKED_SCRIPT.search(answer):
-            retry_messages = messages + [
-                {"role": "assistant", "content": answer},
-                {"role": "user", "content": "한자와 일본어를 모두 제거하고 순수 한국어로만 다시 작성해줘."},
-            ]
-            answer = _call_llm(retry_messages, use_grammar=True)
-    except urllib.error.HTTPError as e:
-        raise HTTPException(502, f"LLM 서버 오류 (HTTP {e.code})")
-    except Exception as e:
-        raise HTTPException(503, f"LLM 서버에 연결할 수 없습니다 ({e})")
-
-    return {"answer": answer, "context": context}
+        return {**result, "answer": _answer(messages)}
+    except HTTPException as e:   # 설명이 없어도 달라진 값은 보여 준다
+        return {**result, "error": e.detail}
