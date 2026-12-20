@@ -31,7 +31,7 @@ spec:
     - toEndpoints: [{matchLabels: {app: grafana}}]
       toPorts: [{ports: [{port: "3000", protocol: TCP}]}]
 ---
-# 3) api: DB, MLflow, 학습 서버, 모델 서버, LLM, 모니터링 조회(Prometheus · Loki · 쿠버네티스 API 서버)
+# 3) api: DB, MLflow, 학습 서버, 모델 서버, LLM, 장애 주입(chaos-console), 모니터링 조회(Prometheus · Loki · 쿠버네티스 API 서버)
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -51,6 +51,8 @@ spec:
       toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: llm}}]
       toPorts: [{ports: [{port: "8090", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: chaos-console}}]
+      toPorts: [{ports: [{port: "8200", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: prometheus}}]
       toPorts: [{ports: [{port: "9090", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: loki}}]
@@ -240,5 +242,20 @@ spec:
   egress:
     - toEndpoints: [{matchLabels: {app: loki}}]
       toPorts: [{ports: [{port: "3100", protocol: TCP}]}]
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
+---
+# 17) chaos-console(장애 주입): 쿠버네티스 API 서버로 주입 · 원복, DB 에 로그인 확인과 장애 이력 기록
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-chaos-console
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: chaos-console}
+  egress:
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
     - toEntities: [kube-apiserver]
       toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
