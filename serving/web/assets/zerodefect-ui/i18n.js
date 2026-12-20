@@ -17,7 +17,7 @@
     // 머리말 · 로그인 · 가입
     "ZeroDefect | 품질 검사": "ZeroDefect | Quality inspection",
     "글자 크기": "Text size", "글자 크기 줄이기": "Decrease text size", "글자 크기 키우기": "Increase text size",
-    "☾ 야간 모드": "☾ Night mode", "☀ 주간 모드": "☀ Day mode",
+    "☾ 야간 모드": "☾ Night mode", "☀ 주간 모드": "☀ Day mode", "야간 모드": "Night mode", "일반 모드": "Day mode",
     "로그아웃": "Log out", "로그인": "Log in", "이메일": "Email", "비밀번호": "Password",
     "작업자 계정 만들기": "Create worker account", "새 비밀번호": "New password", "가입하기": "Sign up",
     "로그인 화면으로 돌아가기": "Back to login",
@@ -207,6 +207,16 @@
     // 초대
     "초대할 작업자 이메일": "Worker email to invite", "초대 링크 발급": "Create invitation link",
     "발급된 초대 링크": "Invitation link", "초대 링크가 발급됐습니다.": "Invitation link created.",
+    // 계정 관리 대화상자
+    "계정 목록": "Accounts", "계정 발급": "Issue account", "라인 설정": "Line settings", "라인 배정": "Assign lines",
+    "생산라인 배정": "Line assignment", "허용 라인": "Allowed lines", "배정 저장": "Save assignment", "취소": "Cancel",
+    "사용자 상세": "User details", "사용자 상세 보기": "View user details", "사용자": "User", "로그인 세션": "Login sessions",
+    "권한": "Permissions", "유효 로그인 세션": "Active login sessions", "가입 일시": "Joined", "작업자 초대 링크": "Worker invitation link",
+    "등록 생산라인": "Registered lines", "변경 불가": "Locked", "미배정": "Unassigned", "전체 라인": "All lines",
+    "로그인 기록 없음": "Never logged in", "비활성 (로그인 불가)": "Inactive (cannot log in)",
+    "조건에 맞는 계정이 없습니다. 검색어나 필터를 바꾸세요.": "No accounts match. Change the search or filters.",
+    // 재학습 대화상자
+    "새 학습": "New training", "진행 중인 학습이 끝난 뒤 시작할 수 있습니다.": "Available after the running training finishes.",
   };
 
   const tr = text => {

@@ -10,18 +10,20 @@
       const submit = form.querySelector('button[type="submit"]');
 
       let currentRole = null;
+      let currentAccount = null;   // 계정 전환 감지 (검사 이력 조건 초기화)
       const tabs = [...document.querySelectorAll("[data-tab]")];
-      const monitoringViews = document.getElementById("monitoring-views");
       const monitorPanel = document.getElementById("panel-monitor");
-      const monitorViews = [...monitoringViews.querySelectorAll("[data-monitor-view]")].map(button => {
-        const panel = document.getElementById(button.getAttribute("aria-controls"));
-        return { button, panel, frames: panel.querySelectorAll("iframe[data-src]") };
+      // 모니터링 = 한 화면: 관리자는 통합 관제(noc.js)를 보고 기존 상세 패널 6개는 구성 요소를 누를 때 상세 대화상자로 연다.
+      // 작업자는 배정 라인 현황만 본다. name 은 알림 · 장애 기록 target.view 와 같은 이름이다
+      const monitorViews = [["overview", "noc-overview"], ["pipeline", "pipeline-monitor"], ["infra", "infra-monitor"], ["iot", "iot-monitor"], ["logs", "log-monitor"],
+        ["incidents", "incident-monitor"], ["admin", "admin-monitor-dashboard"], ["worker", "worker-monitor"]].map(([name, id]) => {
+        const panel = document.getElementById(id);
+        return { name, panel, admin: name !== "worker", frames: panel.querySelectorAll("iframe[data-src]") };
       });
-      // 작업자 보기는 버튼 없이 작업자에게만 보인다 (배정 라인 현황, monitor-console.js)
-      monitorViews.push({ button: null, panel: document.getElementById("worker-monitor"), frames: [] });
-      let selectedMonitorView = "worker";
+      // 예전 장애 기록의 '토폴로지' 보기는 인프라 패널이다 (DB 에 저장된 target 호환)
+      const monitorViewOf = name => monitorViews.find(view => view.name === (name === "topology" ? "infra" : name));
       // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
-      const LAZY = { monitor: ["monitor-console.js", "infra-console.js"], training: ["training-insight.js"] };
+      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "noc.js"], training: ["training-insight.js"] };
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
         .then(() => Promise.all(LAZY[name].map(file => ZeroDefectQuery.script(`./assets/zerodefect-ui/${file}`))));
 
@@ -50,6 +52,25 @@
         const progressBar = element("progress-bar");
         const progressPercent = element("progress-percent");
         const progressPhase = element("progress-phase");
+        // 새 학습 대화상자: 기존 학습 설정 폼을 담는다. 진행 중인 학습이 있으면 열 수 없다 (서버도 409 로 막는다)
+        const newButton = element("new");
+        const dialog = element("dialog");
+        const dialogFeedback = element("dialog-feedback");
+        let dialogOpener = null;
+        function openDialog(opener, focusTarget) {
+          if (!visible || dialog.open) return;
+          dialogOpener = opener;
+          dialogFeedback.textContent = "";
+          dialog.showModal();
+          (focusTarget || model).focus();
+        }
+        dialog.addEventListener("click", event => { if (event.target.closest("[data-close]")) dialog.close(); });
+        dialog.addEventListener("close", () => {
+          const opener = dialogOpener;
+          dialogOpener = null;
+          if (opener && !opener.disabled && !opener.hidden && !opener.closest("[hidden]")) opener.focus();
+          else if (!newButton.closest("[hidden]")) newButton.focus();
+        });
         const logFacts = new Map();
         const models = { anomaly: "이상치 탐지", classifier: "결함 분류" };
         const states = {
@@ -170,11 +191,15 @@
           start.disabled = !ready || busy || Boolean(activeJob);
           stop.disabled = !ready || busy || activeJob?.status !== "running";
           retry.disabled = start.disabled;
+          newButton.disabled = start.disabled;
+          newButton.title = activeJob ? "진행 중인 학습이 끝난 뒤 시작할 수 있습니다." : "";
         }
 
         function notice(message, isError = false) {
           feedback.textContent = message;
           feedback.classList.toggle("error", isError);
+          dialogFeedback.textContent = dialog.open ? message : "";
+          dialogFeedback.classList.toggle("error", isError);
         }
 
         async function api(suffix, options) {
@@ -239,6 +264,13 @@
               registration(job),
             ];
             for (const value of values) row.insertCell().textContent = value;
+            {   // 목업 V6: 학습 상태는 알약 배지 (완료 = 정상색, 실패 = 불량색, 진행 = 주의색)
+              const cell = row.cells[2], pill = document.createElement("span");
+              pill.className = "badge";
+              pill.dataset.tone = { succeeded: "normal", failed: "defect", running: "untyped", queued: "untyped", stopping: "untyped" }[job.status] ?? "";
+              pill.textContent = cell.textContent;
+              cell.replaceChildren(pill);
+            }
             const run = row.insertCell();
             run.className = "training-run-id";
             run.textContent = job.run_id || logFacts.get(job.job_id)?.runId || "—";
@@ -351,7 +383,8 @@
         }
 
         async function change(suffix, payload, success) {
-          if (!visible || !ready || busy) return;
+          if (!visible || !ready || busy) return false;
+          let accepted = false;
           const currentSession = session;
           busy = true;
           request?.abort();
@@ -367,6 +400,7 @@
             if (currentSession === session) {
               picked = job.batch_id ? null : job.job_id;
               notice(success);
+              accepted = true;
             }
           } catch (error) {
             if (currentSession === session) notice(error.message, true);
@@ -377,6 +411,7 @@
               refresh();
             }
           }
+          return accepted;
         }
 
         model.addEventListener("change", () => {
@@ -389,16 +424,19 @@
           if (start.disabled) return;
           const payload = { model: model.value, register_model: register.checked };
           if (!fold.disabled && fold.value !== "") payload.fold = Number(fold.value);
-          change("", payload, "학습 시작 요청을 접수했습니다.");
+          change("", payload, "학습 시작 요청을 접수했습니다.").then(accepted => {
+            if (accepted && dialog.open) dialog.close();   // 접수되면 닫고 진행 상태를 본다. 실패하면 대화상자에 사유를 남긴다
+          });
         });
+        newButton.addEventListener("click", () => { if (!newButton.disabled) openDialog(newButton); });
         retry.addEventListener("click", () => {
           if (retry.hidden || retry.disabled || !selectedJob) return;
           model.value = selectedJob.model;
           model.dispatchEvent(new Event("change"));
           fold.value = selectedJob.fold ?? 0;
           register.checked = selectedJob.register_model;
+          openDialog(retry, start);
           notice("설정을 불러왔습니다. 검토한 뒤 학습 시작을 누르세요.");
-          start.focus();
         });
         stop.addEventListener("click", () => {
           if (!stop.disabled && activeJob) {
@@ -418,6 +456,7 @@
             }
             request?.abort();
             clearTimeout(timer);
+            if (dialog.open) dialog.close();
           },
           reset() {
             session++;
@@ -446,53 +485,64 @@
       })();
 
       function resetMonitoring() {
-        selectedMonitorView = currentRole === "admin" ? "pipeline" : "worker";   // 관리자 = 운영 콘솔, 작업자 = 배정 라인 현황
         for (const { panel, frames } of monitorViews) {
           panel.hidden = true;
           for (const frame of frames) frame.removeAttribute("src");
         }
       }
 
-      // 보기 이름 → 열 수 있는 역할. 작업자는 배정 라인 현황만, 나머지(인프라 · 로그 · Grafana)는 관리자만
-      const viewOf = view => view.button?.dataset.monitorView ?? "worker";
-      function showMonitorView(name) {
+      // 역할에 맞는 패널을 모두 표시한다: 관리자 = 관제 패널 6개, 작업자 = 배정 라인 현황. 데이터 권한은 서버 인가가 그대로 가린다
+      function showMonitoring() {
         if (monitorPanel.hidden || !canOpenTab("monitor")) return;
-        if ((name === "worker") !== (currentRole === "worker")) return;
-        if (!monitorViews.some(view => viewOf(view) === name)) return;
+        for (const view of monitorViews) view.panel.hidden = view.admin !== (currentRole === "admin");
+        syncMonitoringFrames();
+      }
 
-        selectedMonitorView = name;
-        for (const view of monitorViews) {
-          const active = viewOf(view) === name;
-          view.button?.setAttribute("aria-pressed", String(active));
-          view.panel.hidden = !active;
-          // 숨긴 Grafana iframe 은 내려서 30초 갱신 요청이 뒤에서 돌지 않게 한다
-          for (const frame of view.frames) {
-            if (!active) frame.removeAttribute("src");
+      // Grafana iframe 은 관리자 모니터링 화면과 그 패널이 실제로 보일 때만 붙이고(관제 상세 대화상자 안), 아니면 떼어 30초 갱신 요청을 멈춘다.
+      // 이미 붙은 iframe 은 다시 불러오지 않는다 (대시보드 선택 변경은 monitor-console.js 가 src 를 바꾼다)
+      function syncMonitoringFrames() {
+        const active = !monitorPanel.hidden && currentRole === "admin";
+        for (const { panel, frames } of monitorViews) {
+          for (const frame of frames) {
+            const shown = !panel.hidden && !panel.closest("[hidden]") && (!panel.closest("dialog") || panel.closest("dialog").open);
+            if (!active || !shown) frame.removeAttribute("src");
             else if (!frame.hasAttribute("src")) frame.src = frame.dataset.src;
           }
         }
       }
-
-      for (const { button } of monitorViews) {
-        button?.addEventListener("click", () => showMonitorView(button.dataset.monitorView));
-      }
+      // showTab 을 거치지 않는 화면 이동(AI 분석 메뉴 등)도 패널 hidden 변화로 iframe 조회를 정리한다
+      new MutationObserver(syncMonitoringFrames).observe(monitorPanel, { attributes: true, attributeFilter: ["hidden"] });
+      document.addEventListener("zerodefect:monitor-layout", syncMonitoringFrames);
 
       // ---------------------------------------------------------------- 알림 · Incident 공통 내비게이션
       // target = {tab, view?, type, id?, filename?}. 내부 탭 · 보기 · 대상 유형만 허용하고 URL 이동은 하지 않는다.
       // 대상 데이터는 이동한 화면이 기존 API 로 다시 읽으므로 서버 인가가 그대로 적용된다.
       const NAV_TYPES = new Set(["training-job", "inspection", "lines", "stage", "node", "pod", "storage", "topology", "incident", "log"]);
       let pendingSelection = null;
+      let pendingView = null;
       function navigate(target) {
         if (!target || typeof target !== "object" || !NAV_TYPES.has(target.type)) return false;
-        // 예전 장애 기록의 '토폴로지' 보기는 인프라 화면으로 합쳐졌다 (DB 에 저장된 target 호환)
-        if (target.view === "topology") target = { ...target, view: "infra" };
+        // 생산라인 관리는 계정 관리의 라인 설정으로 합쳤다. 저장된 target {tab:"lines"} (불량률 알림 등)은 그 대화상자로 연다
+        if (target.tab === "lines") {
+          const accounts = tabs.find(button => button.dataset.tab === "invite");
+          if (!accounts || accounts.hidden || !canOpenTab("invite")) return false;
+          showTab("invite");
+          openAccountDialog(document.getElementById("line-settings-dialog"), accounts);
+          return true;
+        }
         const tab = tabs.find(button => button.dataset.tab === target.tab);
         if (!tab || tab.hidden || !canOpenTab(target.tab)) return false;
-        // 모니터링 대상은 보기가 필수이고, 그 보기를 이 역할이 열 수 있어야 한다 (작업자 → 관리자 보기 거부)
-        if (target.tab === "monitor" && (!monitorViews.some(view => viewOf(view) === target.view)
-          || (target.view === "worker") !== (currentRole === "worker"))) return false;
+        // 모니터링 대상은 해당 패널이 있어야 하고, 이 역할이 볼 수 있는 패널이어야 한다 (작업자 → 관리자 패널 거부)
+        const monitorView = target.tab === "monitor" ? monitorViewOf(target.view) : null;
+        if (target.tab === "monitor" && (!monitorView || monitorView.admin !== (currentRole === "admin"))) return false;
         showTab(target.tab);
-        if (target.view) showMonitorView(target.view);
+        // 관제 화면(noc.js)이 대상 보기를 상세로 연다. 아직 불러오기 전이면 불러온 뒤 takeView() 로 가져간다
+        if (monitorView && monitorView.name !== "overview" && monitorView.admin) {
+          pendingView = monitorView.name;
+          document.dispatchEvent(new CustomEvent("zerodefect:monitor-view", { detail: { view: monitorView.name } }));
+          if (document.getElementById("noc-overview").dataset.ready) pendingView = null;
+          else if (!monitorView.panel.hidden && !monitorView.panel.closest("[hidden]")) monitorView.panel.scrollIntoView({ block: "start" });
+        }
         const detail = { type: target.type, id: target.id == null ? null : String(target.id), filename: target.filename ?? null };
         if (target.tab === "training" && detail.id) training.select(detail.id);
         else if (target.tab === "inspect" && detail.id) window.ZeroDefectInspect?.open(detail.id, detail.filename);   // 판정 화면, 없으면 이력
@@ -505,6 +555,11 @@
       }
       window.ZeroDefectNav = {
         go: navigate,
+        takeView() {
+          const view = pendingView;
+          pendingView = null;
+          return view;
+        },
         take(types) {
           if (!pendingSelection || !types.includes(pendingSelection.type)) return null;
           const found = pendingSelection;
@@ -527,6 +582,7 @@
       const passwordStatus = document.getElementById("password-change-status");
 
       let accountGeneration = 0;
+      let detailUserId = null;   // 사용자 상세 대화상자가 보여 주는 계정
       let accountLoading = false;
 
       function accountDate(value) {
@@ -594,7 +650,49 @@
         return button;
       }
 
+      // 계정 관리 대화상자 (계정 발급 · 라인 설정 · 라인 배정 · 사용자 상세).
+      // 연 버튼으로 포커스를 돌려주고, 계정 화면을 떠나거나 로그아웃 · 역할 변경 시 닫는다. 배경 클릭으로는 닫지 않는다 (입력 보호)
+      const accountPanel = document.getElementById("panel-invite");
+      const accountDialogs = [...accountPanel.querySelectorAll("dialog")];
+      const dialogOpeners = new WeakMap();
+      function openAccountDialog(dialog, opener) {
+        if (!dialog || currentRole !== "admin" || accountPanel.hidden) return;
+        dialogOpeners.set(dialog, opener || document.activeElement);
+        if (!dialog.open) dialog.showModal();
+        dialog.dispatchEvent(new Event("account-dialog-open"));
+      }
+      const closeAccountDialogs = () => accountDialogs.forEach(dialog => dialog.open && dialog.close());
+      // 목록을 다시 그리면 버튼이 새로 만들어진다: data-focus-key 가 같은 보이는 버튼으로 포커스를 옮긴다
+      function focusAccountKey(key) {
+        if (!key) return false;
+        const target = [...accountPanel.querySelectorAll(`[data-focus-key="${key}"]`)]
+          .find(node => !node.closest("[hidden]") && (!node.closest("dialog") || node.closest("dialog").open));
+        target?.focus();
+        return Boolean(target);
+      }
+      for (const dialog of accountDialogs) {
+        dialog.addEventListener("click", event => { if (event.target.closest("[data-close]")) dialog.close(); });
+        dialog.addEventListener("close", () => {
+          const opener = dialogOpeners.get(dialog);
+          dialogOpeners.delete(dialog);
+          if (opener?.isConnected && !opener.closest("[hidden]")) opener.focus();
+          else focusAccountKey(opener?.dataset?.focusKey);
+        });
+      }
+      new MutationObserver(() => { if (accountPanel.hidden) closeAccountDialogs(); })
+        .observe(accountPanel, { attributes: true, attributeFilter: ["hidden"] });
+      window.ZeroDefectAccounts = { open: openAccountDialog };
+      document.getElementById("open-invite").addEventListener("click", event =>
+        openAccountDialog(document.getElementById("invite-dialog"), event.currentTarget));
+      document.getElementById("open-line-settings").addEventListener("click", event =>
+        openAccountDialog(document.getElementById("line-settings-dialog"), event.currentTarget));
+      document.getElementById("invite-dialog").addEventListener("account-dialog-open", () => {
+        if (!inviteForm.hidden) document.getElementById("invite-email").focus();
+      });
+
       function resetAccountManagement() {
+        closeAccountDialogs();
+        detailUserId = null;
         accountGeneration++;
         accountLoading = false;
         refreshAccounts.disabled = false;
@@ -627,6 +725,80 @@
       let accountUsers = [];
       let accountRender = null;
       const ACCOUNT_INVITES = {pending: "초대 대기", used: "초대로 가입", revoked: "초대 취소됨", expired: "초대 만료"};
+      const ACCOUNT_RIGHTS = {
+        admin: "전체 라인 검사 · 판정, 전체 검사 이력, 통합 운영 관제, 재학습 · 모델 관리, 계정 · 라인 관리",
+        worker: "배정 라인의 실시간 검사 · 판정, 내 검사 이력, 배정 라인 현황",
+      };
+      const accountLines = user => user.role === "worker" ? (user.lines.map(line => line.name).join(", ") || "미배정") : "전체 라인";
+
+      // 작업자 계정 활성 · 비활성 전환 (PATCH /api/auth/users/{id}/status, 관리자 계정은 서버가 거부)
+      async function toggleAccount(user, generation) {
+        if (generation !== accountGeneration || currentRole !== "admin") return;
+        const next = !user.is_active;
+        if (!window.confirm(document.documentElement.lang === "en"
+          ? `${next ? "Activate" : "Deactivate"} ${user.email}?`
+          : `${user.email} 계정을 ${next ? "활성화" : "비활성화"}하시겠습니까?`)) return;
+        try {
+          await accountRequest(`/api/auth/users/${user.id}/status`, {
+            method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({is_active: next}),
+          });
+          await loadAccountManagement();
+        } catch (error) {
+          if (generation === accountGeneration) accountStatus.textContent = error.message;
+        }
+      }
+      // 라인 배정 대화상자는 line-admin.js 가 그린다 (PUT /api/lines/assignments/{id})
+      const assignButton = (user, place) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = "라인 배정";
+        button.dataset.focusKey = `${place}-assign-${user.id}`;
+        button.setAttribute("aria-haspopup", "dialog");
+        button.addEventListener("click", () => window.ZeroDefectLines?.assign(user, button));
+        button.disabled = !user.is_active;
+        if (!user.is_active) button.title = "비활성 계정은 배정을 바꿀 수 없습니다.";
+        return button;
+      };
+      const accountActionButton = (user, generation, place) => {
+        const button = accountAction(user.is_active ? "비활성화" : "활성화", () => toggleAccount(user, generation));
+        button.dataset.focusKey = `${place}-status-${user.id}`;
+        return button;
+      };
+
+      function renderUserDetail(generation) {
+        const dialog = document.getElementById("user-detail-dialog");
+        const user = accountUsers.find(item => item.id === detailUserId);
+        if (!user) { if (dialog.open) dialog.close(); return; }
+        const worker = user.role === "worker";
+        document.getElementById("user-detail-email").textContent = user.email;
+        const rows = [
+          ["역할", worker ? "작업자" : "관리자"],
+          ["권한", ACCOUNT_RIGHTS[user.role] || "-"],
+          ["배정 생산라인", accountLines(user)],
+          ["계정 상태", user.is_active ? "활성" : "비활성 (로그인 불가)"],
+          ["유효 로그인 세션", Number.isInteger(user.active_sessions) ? `${user.active_sessions}개 · 로그인이 만료되지 않은 브라우저·기기` : "—"],
+          ["마지막 로그인", user.last_login_at ? accountDate(user.last_login_at) : "기록 없음"],
+          ["초대", ACCOUNT_INVITES[user.invitation_status] ?? "초대 없음"],
+          ["가입 일시", accountDate(user.created_at)],
+        ];
+        document.getElementById("user-detail-body").replaceChildren(...rows.flatMap(([key, value]) => {
+          const term = document.createElement("dt");
+          term.textContent = key;
+          const data = document.createElement("dd");
+          data.textContent = value;
+          return [term, data];
+        }));
+        const actions = document.getElementById("user-detail-actions");
+        if (worker) actions.replaceChildren(assignButton(user, "detail"), accountActionButton(user, generation, "detail"));
+        else {
+          const note = document.createElement("p");
+          note.className = "hint";
+          note.textContent = "관리자 계정의 상태와 라인 범위는 이 화면에서 바꿀 수 없습니다.";
+          actions.replaceChildren(note);
+        }
+      }
+
       function renderAccounts(generation) {
         const query = document.getElementById("account-search").value.trim().toLowerCase();
         const role = document.getElementById("account-role-filter").value;
@@ -642,47 +814,65 @@
           return true;
         });
         accountRows.replaceChildren();
+        const small = text => {
+          const node = document.createElement("small");
+          node.className = "hint";
+          node.textContent = text;
+          return node;
+        };
+        const stack = (...children) => {
+          const node = document.createElement("div");
+          node.className = "acc-cell";
+          node.append(...children);
+          return node;
+        };
         for (const user of shown) {
           const worker = user.role === "worker";
-          const button = worker ? accountAction(user.is_active ? "비활성화" : "활성화", async () => {
-            if (generation !== accountGeneration || currentRole !== "admin") return;
-            const next = !user.is_active;
-            if (!window.confirm(document.documentElement.lang === "en"
-              ? `${next ? "Activate" : "Deactivate"} ${user.email}?`
-              : `${user.email} 계정을 ${next ? "활성화" : "비활성화"}하시겠습니까?`)) return;
-            try {
-              await accountRequest(`/api/auth/users/${user.id}/status`, {
-                method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({is_active: next}),
-              });
-              window.dispatchEvent(new Event("account-users-changed"));
-              await loadAccountManagement();
-            } catch (error) {
-              if (generation === accountGeneration) accountStatus.textContent = error.message;
-            }
-          }) : "변경 불가";
+          const identity = document.createElement("button");
+          identity.type = "button";
+          identity.className = "acc-user";
+          identity.textContent = user.email;
+          identity.setAttribute("aria-haspopup", "dialog");
+          identity.title = "사용자 상세 보기";
+          identity.dataset.focusKey = `user-${user.id}`;
+          identity.addEventListener("click", () => {
+            detailUserId = user.id;
+            renderUserDetail(generation);
+            openAccountDialog(document.getElementById("user-detail-dialog"), identity);
+          });
           const status = document.createElement("span");
           status.className = "badge";
           status.dataset.tone = user.is_active ? "normal" : "";
           status.textContent = user.is_active ? "활성" : "비활성";
-          const accountState = document.createElement("div");
-          accountState.append(status);
-          const sessions = document.createElement("small");
-          sessions.className = "hint";
-          sessions.textContent = `유효 세션 ${Number.isInteger(user.active_sessions) ? user.active_sessions : "—"}`;
-          accountState.append(document.createElement("br"), sessions);
+          const lines = document.createElement("span");
+          lines.textContent = accountLines(user);
+          if (worker && !user.lines.length) { lines.className = "badge"; lines.dataset.tone = "untyped"; }
+          const manage = document.createElement("div");
+          manage.className = "acc-manage";
+          if (worker) manage.append(assignButton(user, "row"), accountActionButton(user, generation, "row"));
+          else manage.append(small("변경 불가"));
           addAccountRow(accountRows, [
-            user.email,
+            identity,
             worker ? "작업자" : "관리자",
-            accountState,
-            worker ? (user.lines.map(line => line.name).join(", ") || "미배정") : "전체 라인",
-            user.last_login_at ? accountDate(user.last_login_at) : "기록 없음",
-            ACCOUNT_INVITES[user.invitation_status] ?? "초대 없음",
-            accountDate(user.created_at),
-            button,
+            lines,
+            stack(status, small(ACCOUNT_INVITES[user.invitation_status] ?? "초대 없음")),
+            stack(document.createTextNode(`유효 ${Number.isInteger(user.active_sessions) ? user.active_sessions : "—"}`),
+              small(user.last_login_at ? `마지막 ${accountDate(user.last_login_at)}` : "로그인 기록 없음")),
+            manage,
           ]);
+        }
+        if (!shown.length) {
+          const row = document.createElement("tr");
+          const cell = document.createElement("td");
+          cell.colSpan = 6;
+          cell.className = "hint";
+          cell.textContent = accountUsers.length ? "조건에 맞는 계정이 없습니다. 검색어나 필터를 바꾸세요." : "등록된 계정이 없습니다.";
+          row.append(cell);
+          accountRows.append(row);
         }
         const workers = accountUsers.filter(user => user.role === "worker").length;
         accountStatus.textContent = `전체 ${accountUsers.length}명 (작업자 ${workers}명) · 표시 ${shown.length}명`;
+        if (document.getElementById("user-detail-dialog").open) renderUserDetail(generation);
       }
       for (const id of ["account-search", "account-role-filter", "account-state-filter"]) {
         document.getElementById(id).addEventListener("input", () => accountRender?.());
@@ -695,6 +885,7 @@
         accountLoading = true;
         refreshAccounts.disabled = true;
         const generation = accountGeneration;
+        const focusKey = accountPanel.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
 
         renderAccountSummary(null);
         accountStatus.textContent = "조회 중...";
@@ -714,6 +905,7 @@
           renderAccountSummary(users);
           accountRender = () => renderAccounts(generation);
           renderAccounts(generation);
+          if (!accountPanel.contains(document.activeElement)) focusAccountKey(focusKey);
 
           const invitationLabels = {
             pending: "가입 대기",
@@ -772,10 +964,7 @@
         }
       }
 
-      refreshAccounts.addEventListener("click", () => {
-        loadAccountManagement();
-        window.dispatchEvent(new Event("account-users-changed"));
-      });
+      refreshAccounts.addEventListener("click", () => loadAccountManagement());
       window.addEventListener("account-assignments-changed", loadAccountManagement);
 
       // 비밀번호 변경
@@ -837,8 +1026,8 @@
           document.getElementById(`panel-${button.dataset.tab}`).hidden = !active;
           button.setAttribute("aria-pressed", String(active));
         }
-        if (name === "monitor") showMonitorView(selectedMonitorView);
-        else for (const { frames } of monitorViews) for (const frame of frames) frame.removeAttribute("src");
+        if (name === "monitor") showMonitoring();
+        else syncMonitoringFrames();
         if (LAZY[name]) {   // canOpenTab 을 통과한 역할만 여기 온다 (작업자 = 모니터링의 배정 라인 현황)
           loadLazy(name).then(() => {
             if (name === "training") training.setVisible(!document.getElementById("panel-training").hidden);   // 다시 그려 보조 화면에 전달
@@ -921,17 +1110,19 @@
           document.getElementById("logout-button").hidden = false;
           passwordButton.hidden = false;
           const roleChanged = currentRole !== user.role;
+          const accountChanged = currentAccount !== null && currentAccount !== account;   // 같은 역할의 다른 계정으로 바뀌어도 검사 이력 조건은 초기화
           currentRole = user.role;
+          currentAccount = account;
+          if (accountChanged && !roleChanged) resetHistory();
           if (roleChanged) {
             resetAccountManagement();
             resetHistory();
             training.reset();
             resetMonitoring();
           }
-          monitoringViews.hidden = currentRole !== "admin";
           for (const button of tabs) button.hidden = !canOpenTab(button.dataset.tab);
           document.getElementById("history-title").textContent = user.role === "admin" ? "전체 검사 이력" : "내 검사 이력";
-          showTab("inspect");
+          showTab(user.role === "admin" ? "monitor" : "inspect");   // 첫 화면: 관리자 = 통합 운영 관제, 작업자 = 실시간 이미지 검사
           inviteForm.hidden = user.role !== "admin";
           form.hidden = true;
           registerForm.hidden = true;
@@ -944,9 +1135,9 @@
         }
         const accountName = document.getElementById("account-name");
         currentRole = null;
+        currentAccount = null;
         training.reset();
         resetMonitoring();
-        monitoringViews.hidden = true;
         resetHistory();
         accountName.textContent = "";
         accountName.hidden = true;
@@ -1191,6 +1382,8 @@
         activeHistoryButton = undefined;
         historyStatus.textContent = "";
         historyButton.disabled = false;
+        historyButton.removeAttribute("aria-busy");
+        window.dispatchEvent(new Event("history-reset"));   // history-review.js: 필터 기본값 · 첫 진입 자동 조회 초기화
       }
 
       async function loadHistoryWorkers() {
@@ -1236,7 +1429,8 @@
           statusNames[record.model_prediction ?? record.prediction] ?? "—",
           statusNames[finalStatus] ?? "—",
           defectNames[record.defect_type] ?? (finalStatus === "normal" ? "—" : "분류 없음"),
-          record.has_image ? "있음" : "만료",
+          // 서버 파일 확인 결과만 표시한다 (삭제 사유는 단정하지 않음). 작업자 확정 원본은 재학습용으로 보존된다
+          record.has_image ? (record.review_status === "finalized" ? "있음 · 재학습" : "있음") : "없음",
           record.reviewer_account ?? (record.review_status === "pending" ? "대기" : "자동"),
           record.worker_account || "미기록",
         ];
@@ -1244,6 +1438,42 @@
         for (const value of values) { const cell = row.insertCell(); cell.textContent = value; cell.title = value; }
         row.cells[4].dataset.verdict = finalStatus === "normal" ? "normal"
           : finalStatus === "defect" ? "defect" : "untyped";
+        // 목업 V6: AI · 최종 판정은 알약 배지
+        for (const [index, status] of [[3, record.model_prediction ?? record.prediction], [4, finalStatus]]) {
+          const pill = document.createElement("span");
+          pill.className = "badge";
+          pill.dataset.tone = status === "normal" ? "normal" : status === "defect" ? "defect" : "untyped";
+          pill.textContent = row.cells[index].textContent;
+          row.cells[index].replaceChildren(pill);
+        }
+        // 원본 열: 서버가 파일이 있다고 한 경우만 작은 미리보기(기존 원본 API, 브라우저 캐시만 · 별도 저장 없음, 화면에 보일 때만 요청).
+        // 서버가 없음을 확인했으면 자리표시, 불러오기 실패는 '확인 불가' (image-state.js 와 같은 기준)
+        {
+          const NO_IMAGE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 3 18 18"/></svg>';
+          const cell = row.cells[6], thumb = document.createElement("span");
+          thumb.className = "hr-thumb";
+          if (record.has_image) {
+            thumb.dataset.phase = "loading";
+            const img = document.createElement("img");
+            img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+            img.onload = () => { thumb.dataset.phase = "loaded"; };
+            img.onerror = () => {   // 실패만으로 삭제라 단정하지 않는다 → 글자도 '확인 불가'로
+              thumb.dataset.phase = "failed"; thumb.innerHTML = NO_IMAGE_ICON;
+              cell.lastChild.textContent = "확인 불가"; cell.title = window.ZeroDefectImageState?.describe(record, "failed").note || "";
+            };
+            img.src = `/api/inference/${encodeURIComponent(record.id)}/image`;
+            thumb.append(img);
+          } else {
+            thumb.dataset.phase = "absent";
+            thumb.innerHTML = NO_IMAGE_ICON;
+            cell.title = window.ZeroDefectImageState?.describe(record, "absent").note || "";
+          }
+          thumb.setAttribute("aria-hidden", "true");
+          const label = document.createElement("span");   // 상세가 열려 표가 좁을 때는 화면에서만 숨긴다 (보조기기에는 유지)
+          label.className = "hr-thumb-label";
+          label.textContent = cell.textContent;
+          cell.replaceChildren(thumb, label);
+        }
 
         const button = document.createElement("button");
         button.type = "button";
@@ -1417,6 +1647,8 @@
         if (historyButton.disabled) return;
         const session = historySession;
         historyButton.disabled = true;
+        historyButton.setAttribute("aria-busy", "true");
+        historyStatus.classList.remove("error");
         historyStatus.textContent = "검사 이력을 불러오는 중입니다.";
         try {
           const params = new URLSearchParams(filters);
@@ -1440,7 +1672,7 @@
           historyDetailData.replaceChildren();
           historyDetailData.hidden = true;
           for (const record of records) addHistoryRecord(record);
-          window.dispatchEvent(new CustomEvent("history-loaded", {detail: {summary, filters}}));
+          window.dispatchEvent(new CustomEvent("history-loaded", {detail: {summary, filters, records, page, total}}));   // history-review.js: 요약 · CSV(현재 페이지 · 선택 기록)
           historyPage = page;
           historyFilters = filters;
           historyTotal = total;
@@ -1450,9 +1682,15 @@
             ? `총 ${total.toLocaleString("ko-KR")}건 · ${page}/${totalPages}페이지 · 현재 ${records.length}건`
             : `총 ${total.toLocaleString("ko-KR")}건 · 표시할 검사 이력이 없습니다.`;
         } catch (error) {
-          if (session === historySession) historyStatus.textContent = error.message;
+          if (session === historySession) {
+            historyStatus.classList.add("error");
+            historyStatus.textContent = `${error.message} 다시 조회해 주세요.${historyRows.children.length ? " 아래 표는 이전 조회 결과입니다." : ""}`;
+          }
         } finally {
-          if (session === historySession) historyButton.disabled = false;
+          if (session === historySession) {
+            historyButton.disabled = false;
+            historyButton.removeAttribute("aria-busy");
+          }
         }
       }
 

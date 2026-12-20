@@ -7,6 +7,8 @@ from prometheus_client import Counter
 from psycopg.types.json import Jsonb
 from psycopg.rows import dict_row
 
+import line_access
+
 logger = logging.getLogger(__name__)
 
 DB_HOST = os.getenv("INFERENCE_DB_HOST", "").strip()
@@ -49,8 +51,9 @@ def insert_inference(conn, record, created_at=None):
     conn.execute(
         """
         INSERT INTO inference_requests
-            (id, user_id, filename, model_choice, prediction, total_latency_ms, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s::timestamptz, CURRENT_TIMESTAMP))
+            (id, user_id, filename, model_choice, prediction, total_latency_ms, created_at, line_id)
+        VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s::timestamptz, CURRENT_TIMESTAMP),
+                (SELECT id FROM production_lines WHERE code = %s))
         """,
         (
             record["id"],
@@ -60,6 +63,9 @@ def insert_inference(conn, record, created_at=None):
             record["prediction"],
             record["total_latency_ms"],
             created_at,
+            # 라인 ID: 접수 API 가 라인 권한을 확인한 파일명(line-N/…)의 라인. 등록되지 않은 라인 · 수동 검사(접두사 제거됨)는 NULL.
+            # 인증된 라인 계정에서 정한 값이 아니다 (라인 전용 계정 도입은 별도 협의)
+            line_access.line_of(record["filename"]),
         ),
     )
     conn.execute(

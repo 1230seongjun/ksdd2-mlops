@@ -21,25 +21,44 @@
     if (frame.hasAttribute("src")) frame.src = frame.dataset.src;
   }
 
+  // 일반 · 야간 두 모드를 바로 보여 주는 전환 스위치 (role=switch, 켜짐 = 야간). 같은 버튼 · 같은 저장 키를 쓴다
+  button.classList.add("theme-switch");
+  button.setAttribute("role", "switch");
+  button.setAttribute("aria-label", "야간 모드");
+  button.innerHTML = '<span class="theme-switch-option" data-mode="day" aria-hidden="true">일반</span>'
+    + '<span class="theme-switch-track" aria-hidden="true"></span>'
+    + '<span class="theme-switch-option" data-mode="night" aria-hidden="true">야간</span>';
+
   function apply() {
     document.documentElement.dataset.theme = night ? "night" : "day";
-    button.setAttribute("aria-pressed", String(night));
-    // SVG stays legible without depending on the installed symbol font.
-    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${night
-      ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>'
-      : '<path d="M20.5 14a8.5 8.5 0 0 1-10.5-10.5A8.5 8.5 0 1 0 20.5 14Z"/>'}</svg>`;
-    button.setAttribute("aria-label", night ? "주간 모드로 전환" : "야간 모드로 전환");
-    button.title = night ? "주간 모드로 전환" : "야간 모드로 전환";
+    button.setAttribute("aria-checked", String(night));
+    button.title = night ? "일반 모드로 전환" : "야간 모드로 전환";
   }
 
-  button.addEventListener("click", () => {
-    night = !night;
-    apply();
-    try {
-      localStorage.setItem(storageKey, night ? "night" : "day");
-    } catch {
-      // 저장 못 해도 지금 화면에서는 바뀐다.
-    }
-  });
+  // 전환 연출: View Transitions 로 스위치 위치에서 새 테마가 원형으로 번진다 (clip-path, 0.48초 · 1회성).
+  // 미지원 브라우저 · 모션 감소 · 백그라운드 탭에서는 즉시 바뀐다 (기능 동일)
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  function switchTheme() {
+    const change = () => {
+      night = !night;
+      apply();
+      try {
+        localStorage.setItem(storageKey, night ? "night" : "day");
+      } catch {
+        // 저장 못 해도 지금 화면에서는 바뀐다.
+      }
+    };
+    if (!document.startViewTransition || reduce.matches || document.hidden) { change(); return; }
+    const r = (button.querySelector(".theme-switch-track") || button).getBoundingClientRect();
+    const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+    const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)));
+    const transition = document.startViewTransition(change);
+    transition.ready.then(() => document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+      { duration: 480, easing: "cubic-bezier(.16, 1, .3, 1)", pseudoElement: "::view-transition-new(root)" })).catch(() => {});
+  }
+
+  // 저장은 실제로 바뀌는 시점(change)에 한다: View Transition 은 바꾸는 함수를 비동기로 부른다
+  button.addEventListener("click", switchTheme);
   apply();
 })();

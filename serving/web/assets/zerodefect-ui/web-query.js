@@ -6,8 +6,10 @@ window.ZeroDefectQuery = (() => {
     return response.json();
   }
 
-  function poll({ read, success, failure, interval }) {
-    let active = false, busy = false, timer = null, controller = null, generation = 0, failures = 0;
+  // resume: 화면을 떠났다 돌아왔을 때 마지막 성공이 갱신 주기 안이면 바로 다시 읽지 않고 남은 시간 뒤에 읽는다
+  // (메뉴를 오갈 때마다 같은 조회가 몰리는 것 방지). 기본값 false = 기존 동작(돌아오면 즉시 조회)
+  function poll({ read, success, failure, interval, resume = false }) {
+    let active = false, busy = false, timer = null, controller = null, generation = 0, failures = 0, lastSuccess = 0;
     const clear = () => { clearTimeout(timer); timer = null; };
     async function run() {
       clear();
@@ -19,6 +21,7 @@ window.ZeroDefectQuery = (() => {
         const result = await read(controller.signal);
         if (current === generation && active && !controller.signal.aborted) {
           failures = 0;
+          lastSuccess = Date.now();
           success(result, new Date());
         }
       } catch (error) {
@@ -46,7 +49,9 @@ window.ZeroDefectQuery = (() => {
       if (active) return;
       active = true;
       generation++;
-      if (!busy && !document.hidden) run();
+      if (busy || document.hidden) return;
+      const wait = resume && lastSuccess ? Number(interval()) - (Date.now() - lastSuccess) : 0;
+      if (wait > 0) { clear(); timer = setTimeout(run, wait); } else run();
     }
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) { clear(); controller?.abort(); }
@@ -57,7 +62,13 @@ window.ZeroDefectQuery = (() => {
       if (!active) return;
       if (busy) { generation++; controller?.abort(); } else run();
     }
-    return { start, stop, refresh };
+    // 계정 전환 시 이전 세션의 조회 성공 시각과 재시도 상태를 남기지 않는다.
+    function reset() {
+      stop();
+      failures = 0;
+      lastSuccess = 0;
+    }
+    return { start, stop, refresh, reset };
   }
   // 사용 시점 로딩: 같은 출처 스크립트를 한 번만 붙인다 (CSP script-src 'self'). 번들러가 없는 정적 구성이라 화면 단위로 나눈다.
   const scripts = new Map();
