@@ -47,14 +47,17 @@
     }, 'image/jpeg', 0.92);
   };
 
-  // 관리자만 수동 검사 영역을 보여 준다 (생산라인 관리 메뉴는 관리자에게만 열린다)
+  // 관리자만 수동 검사를 쓸 수 있다 (계정 관리 메뉴는 관리자에게만 열린다). 대화상자를 닫으면 웹캠을 끈다 (진행 중 검사는 계속)
+  manual.addEventListener('close', stopWebcam);
+  $('manual-close').onclick = () => manual.close();
   const sync = () => {
-    const admin = document.querySelector('[data-tab="lines"]')?.hidden === false;
+    const admin = document.querySelector('[data-tab="invite"]')?.hidden === false;
+    if (!admin && manual.open) manual.close();
     if (manual.hidden === admin) manual.hidden = !admin;
     if (!admin) stopWebcam();
   };
   window.addEventListener('session-ready', sync);
-  new MutationObserver(sync).observe(document.querySelector('[data-tab="lines"]'), {attributes: true, attributeFilter: ['hidden']});
+  new MutationObserver(sync).observe(document.querySelector('[data-tab="invite"]'), {attributes: true, attributeFilter: ['hidden']});
   window.addEventListener('pagehide', stopWebcam);
   sync();
 })();

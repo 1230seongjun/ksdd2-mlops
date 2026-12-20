@@ -2,10 +2,10 @@
    토큰은 styles/tokens.css에서 관리한다. 기존 검사 컴포넌트의 상태별 색만 보완한다. 검사 이미지(canvas)는 색을 바꾸지 않는다. */
 
 /* 카드·입력·보조 버튼: 흰색 → 어두운 면 */
-:root[data-theme="night"] :is(header,.card,dialog,#login-form,#register-form,#invite-form,.model-dropdown,
+:root[data-theme="night"] :is(header:not(.console-header),dialog,#login-form,#register-form,#invite-form,.model-dropdown,
   #inspection-center>.inspection-list-panel,#history-pagination,#history-period summary,#history-period-fields,
   .history-detail-card,#history-detail-data){background:var(--surface);color:var(--ink)}
-:root[data-theme="night"] :is(input,select,.thumb,.categories button,.text-size-controls button,
+:root[data-theme="night"] :is(input:not([type="range"],[type="checkbox"],[type="radio"]),select,.thumb,.categories button,.text-size-controls button,
   button.secondary,#logout-button,#clear-button){background:var(--surface-2);color:var(--ink);border-color:var(--line)}
 :root[data-theme="night"] :is(pre,#status,#history-detail,#viewer-empty,th,.badge){background:var(--surface-2)}
 :root[data-theme="night"] .viewer{background:#0b0f14}

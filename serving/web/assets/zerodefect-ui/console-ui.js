@@ -36,7 +36,7 @@ window.ZeroDefectUI = (() => {
       if (row.problem) tr.dataset.problem = 'true';
       if (row.key != null) tr.dataset.key = row.key;
       if (row.selected) tr.setAttribute('aria-selected', 'true');
-      if (onRow) { tr.tabIndex = 0; tr.className = 'rm-row'; tr.onclick = () => onRow(row); tr.onkeydown = e => { if (e.key === 'Enter') onRow(row); }; }
+      if (onRow) { tr.tabIndex = 0; tr.className = 'rm-row'; tr.onclick = () => onRow(row); tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onRow(row); } }; }
       body.append(tr);
     }
     return el('div', {className: 'sm-scroll'}, el('table', {className: 'sm-table'},

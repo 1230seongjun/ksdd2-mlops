@@ -1,1 +1,4 @@
 .assets
+# 웹 화면 개발 문서는 이미지에 넣지 않는다 (nginx 가 /DESIGN.md · /README.md 로 제공하지 않게). 저장소 문서는 그대로 둔다
+serving/web/DESIGN.md
+serving/web/README.md
