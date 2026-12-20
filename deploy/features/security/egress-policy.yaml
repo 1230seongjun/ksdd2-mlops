@@ -31,7 +31,7 @@ spec:
     - toEndpoints: [{matchLabels: {app: grafana}}]
       toPorts: [{ports: [{port: "3000", protocol: TCP}]}]
 ---
-# 3) api: DB, MLflow, 학습 서버, 모델 서버
+# 3) api: DB, MLflow, 학습 서버, 모델 서버, LLM, 모니터링 조회(Prometheus · Loki · 쿠버네티스 API 서버)
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -51,6 +51,12 @@ spec:
       toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: llm}}]
       toPorts: [{ports: [{port: "8090", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: prometheus}}]
+      toPorts: [{ports: [{port: "9090", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: loki}}]
+      toPorts: [{ports: [{port: "3100", protocol: TCP}]}]
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
 ---
 # 4) 라인 시뮬레이터: api 로만 보낸다
 apiVersion: cilium.io/v2
@@ -157,7 +163,7 @@ spec:
     - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
 ---
-# 12) prometheus: 추론 지표 (api-pods 이름이 모델 서버를 켜면 model-server, 끄면 api 를 가리킨다)
+# 12) prometheus: 추론 · 비동기 검사 · RabbitMQ · 로그 수집기 지표 (api-pods 이름이 모델 서버를 켜면 model-server, 끄면 api 를 가리킨다)
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -169,6 +175,16 @@ spec:
   egress:
     - toEndpoints: [{matchLabels: {app: model-server}}, {matchLabels: {app: api}}]
       toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: inspection-consumer}}]
+      toPorts: [{ports: [{port: "9101", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: inspection-publisher}}]
+      toPorts: [{ports: [{port: "9102", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: rabbitmq}}]
+      toPorts: [{ports: [{port: "15692", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: loki}}]
+      toPorts: [{ports: [{port: "3100", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: alloy}}]
+      toPorts: [{ports: [{port: "12345", protocol: TCP}]}]
 ---
 # 13) 보존 기간 정리 CronJob: DB 만
 apiVersion: cilium.io/v2
@@ -211,3 +227,18 @@ spec:
   egress:
     - toEndpoints: [{matchLabels: {app: rabbitmq}}]
       toPorts: [{ports: [{port: "4369", protocol: TCP}, {port: "25672", protocol: TCP}]}]
+---
+# 16) alloy: 쿠버네티스 API 서버에서 파드 로그를 읽어 Loki 로 보낸다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-alloy
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: alloy}
+  egress:
+    - toEndpoints: [{matchLabels: {app: loki}}]
+      toPorts: [{ports: [{port: "3100", protocol: TCP}]}]
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "6443", protocol: TCP}]}]

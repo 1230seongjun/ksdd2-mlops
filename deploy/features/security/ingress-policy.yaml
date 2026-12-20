@@ -52,7 +52,7 @@ spec:
             matchLabels: {app: web}
       ports: [{protocol: TCP, port: 3000}]
 ---
-# prometheus: grafana 만 조회한다
+# prometheus: grafana 와 api(모니터링 화면)가 조회한다
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: prometheus}
@@ -63,7 +63,8 @@ spec:
   ingress:
     - from:
         - podSelector:
-            matchLabels: {app: grafana}
+            matchExpressions:
+              - {key: app, operator: In, values: [grafana, api]}
       ports: [{protocol: TCP, port: 9090}]
 ---
 # mlflow: 모델을 읽고 쓰는 곳
@@ -179,3 +180,78 @@ spec:
         - podSelector:
             matchLabels: {app: api}
       ports: [{protocol: TCP, port: 8090}]
+---
+# loki: alloy 가 로그를 넣고, api 가 조회하고, prometheus 가 지표를 수집한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: loki}
+spec:
+  podSelector:
+    matchLabels: {app: loki}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [alloy, api, prometheus]}
+      ports: [{protocol: TCP, port: 3100}]
+---
+# alloy · consumer · publisher · rabbitmq: prometheus 의 지표 수집만
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: alloy-metrics}
+spec:
+  podSelector:
+    matchLabels: {app: alloy}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [prometheus]}
+      ports: [{protocol: TCP, port: 12345}]
+---
+# 검사 Consumer 지표
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: inspection-consumer-metrics}
+spec:
+  podSelector:
+    matchLabels: {app: inspection-consumer}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [prometheus]}
+      ports: [{protocol: TCP, port: 9101}]
+---
+# 검사 Publisher 지표
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: inspection-publisher-metrics}
+spec:
+  podSelector:
+    matchLabels: {app: inspection-publisher}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [prometheus]}
+      ports: [{protocol: TCP, port: 9102}]
+---
+# RabbitMQ 지표 (메시지 5672 는 features/async/rabbitmq.yaml 에서 연다)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rabbitmq-metrics}
+spec:
+  podSelector:
+    matchLabels: {app: rabbitmq}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [prometheus]}
+      ports: [{protocol: TCP, port: 15692}]
