@@ -188,11 +188,11 @@ CREATE TABLE inspection_outbox (
 );
 CREATE INDEX inspection_outbox_pending_idx ON inspection_outbox (available_at, id) WHERE published_at IS NULL;
 
--- 장애 기록 (026)
+-- 장애 기록 (026 · 027)
 CREATE TABLE incidents (
     id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     fingerprint     text NOT NULL,
-    source          text NOT NULL CHECK (source IN ('prometheus', 'kubernetes', 'storage')),
+    source          text NOT NULL CHECK (source IN ('prometheus', 'kubernetes', 'storage', 'chaos')),
     rules           text[] NOT NULL DEFAULT '{}',
     severity        text NOT NULL CHECK (severity IN ('critical', 'warning')),
     status          text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'acknowledged', 'resolved')),

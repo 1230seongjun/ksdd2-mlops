@@ -235,6 +235,22 @@
     "RabbitMQ 대기": "RabbitMQ backlog", "가장 오래 기다린 작업": "Oldest waiting job", "접수 / 처리": "Intake / processed",
     "처리 실패율": "Failure rate", "진행 중 장애": "Open incidents", "서버 자원": "Server resources", "노드": "Nodes", "메모리": "Memory",
     "파드": "Pods", "모델 서버": "Model server", "저장 공간": "Storage", "수신 중": "Receiving", "수신 없음": "No input",
+    // 장애 주입 콘솔
+    "장애 주입": "Fault injection", "‹ 장애 주입": "‹ Fault injection", "STAGE 전용": "STAGE only", "실제 장애": "real faults", "접기": "Collapse", "묶음 실행": "Bundles",
+    "추론 경로 복합": "Inference path", "데이터 계층": "Data layer", "관측 계층": "Observability", "장애 선택": "Faults",
+    "Model Server 파드 삭제": "Delete a Model Server pod", "Consumer 파드 삭제": "Delete a Consumer pod", "처리량 급증": "Throughput surge",
+    "RabbitMQ 1대 삭제": "Delete one RabbitMQ node", "DB primary 삭제": "Delete the DB primary", "Prometheus 1대 삭제": "Delete one Prometheus",
+    "영향: 추론 지연": "Impact: slower inference", "영향: 처리량 감소": "Impact: lower throughput", "영향: 라인 1→3대, 접수 증가": "Impact: lines 1→3, more intake",
+    "영향: 큐 여유 감소": "Impact: less queue redundancy", "영향: 로그인 · 저장 잠시 중단": "Impact: login and saving pause briefly", "영향: 지표 일부 공백": "Impact: short metric gaps",
+    "복구: 새 파드 자동 생성": "Recovery: a new pod is created", "복구: 유지 시간이 지나면 1대로 원복": "Recovery: back to 1 after the hold time",
+    "복구: 같은 자리에 다시 합류": "Recovery: rejoins the cluster", "복구: 대기 DB 승격": "Recovery: standby is promoted", "복구: 파드 자동 재생성": "Recovery: the pod is recreated",
+    "라인 급증 유지 시간": "Surge hold time", "실행 간격": "Interval", "확인: stage 를 입력하세요": "Type stage to confirm",
+    "선택한 장애 주입": "Inject selected", "전체 원복": "Restore all", "실행 기록": "Run history", "실행 기록이 없습니다.": "No runs yet.",
+    "전체 원복은 라인 수를 되돌리고 남은 주입을 취소합니다. 삭제된 파드는 자동으로 복구됩니다.": "Restore all resets the line count and cancels pending faults. Deleted pods recover on their own.",
+    "연결이 끊겼습니다. DB 전환 중일 수 있으며 자동으로 다시 연결합니다.": "Connection lost. The DB may be failing over; reconnecting automatically.",
+    "가상 시연 중에는 주입할 수 없습니다.": "Not available during the simulated demo.", "주입한 장애의 복구를 확인하는 중입니다.": "Waiting for the injected fault to recover.",
+    "응답을 받지 못했습니다. 실행 기록을 확인하세요.": "No response. Check the run history.",
+    "주입": "Injected", "복구": "Recovered", "확인 중": "Checking", "탐지 안 됨": "Not detected", "복구 중": "Recovering", "주입 안 됨": "Not injected",
     // 재학습 대화상자
     "새 학습": "New training", "진행 중인 학습이 끝난 뒤 시작할 수 있습니다.": "Available after the running training finishes.",
   };
@@ -247,6 +263,11 @@
 
   // [패턴, 바꾸는 함수] — 위에서부터 처음 맞는 것 하나만 쓴다 (넓게 맞는 규칙은 아래쪽에)
   const RULES = [
+    // 장애 주입 콘솔
+    [/^(\d+)(분|초)$/, (n, u) => `${n} ${u === "분" ? "min" : "s"}`],
+    [/^([\d:]+) 원복 예정$/, t => `restores at ${t}`],
+    [/^다음 주입: (.+) \(([\d:]+)\)$/, (a, t) => `Next: ${tr(a)} (${t})`],
+    [/^주입하지 않음: (.+)$/, a => `Not injected: ${tr(a)}`],
     // 계정 관리 · CSV
     [/^전체 작업자 (\d+)명$/, n => `${n} worker${n === "1" ? "" : "s"} in total`],
     [/^전체 초대 (\d+)건$/, n => `${n} invitation${n === "1" ? "" : "s"} in total`],

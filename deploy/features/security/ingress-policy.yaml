@@ -255,3 +255,31 @@ spec:
             matchExpressions:
               - {key: app, operator: In, values: [prometheus]}
       ports: [{protocol: TCP, port: 15692}]
+---
+# chaos-console(장애 주입): api 만 요청한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: chaos-console, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {app: chaos-console}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: api}
+      ports: [{protocol: TCP, port: 8200}]
+---
+# chaos-console → DB: 로그인 확인, 장애 이력 기록
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: zd-pg-from-chaos-console, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: zd-pg}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: chaos-console}
+      ports: [{protocol: TCP, port: 5432}]

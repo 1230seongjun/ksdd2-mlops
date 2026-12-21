@@ -16,6 +16,7 @@ components:
   - ../../features/logging
   - ../../features/llm
   - ../../features/gpu-trainer
+  - ../../features/chaos
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
     newTag: "2fcf54ff7b0a"

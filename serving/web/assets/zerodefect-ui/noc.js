@@ -977,5 +977,6 @@
     setSimulation(s) { const was = !!sim; sim = s; if (was !== !!s) { clearTokens(); selLine = 'all'; feed.records = null; feed.line = null; } syncSimFlow(); render(); }, render, openDetail, toast: o => window.ZeroDefectToast?.show({...o, simulated: true}),
   };
   ZeroDefectQuery.script('./assets/zerodefect-ui/noc-demo.js').catch(() => {});
+  ZeroDefectQuery.script('./assets/zerodefect-ui/noc-chaos.js').catch(() => {});   // 실제 장애 주입 (chaos-console 이 있는 stage 에서만 버튼이 보인다)
   render();
 })();
