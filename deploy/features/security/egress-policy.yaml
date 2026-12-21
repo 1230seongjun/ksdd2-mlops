@@ -16,7 +16,7 @@ spec:
       toPorts:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
 ---
-# 2) web(nginx): api, grafana, airflow, 모델 서버(/api/predict · models · health)
+# 2) web(nginx): api, grafana, airflow, 모델 서버(/api/predict · models · health), LLM 전용 API(/api/llm/)
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -26,7 +26,7 @@ spec:
   endpointSelector:
     matchLabels: {app: web}
   egress:
-    - toEndpoints: [{matchLabels: {app: api}}, {matchLabels: {app: model-server}}]
+    - toEndpoints: [{matchLabels: {app: api}}, {matchLabels: {app: model-server}}, {matchLabels: {app: llm-api}}]
       toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: grafana}}]
       toPorts: [{ports: [{port: "3000", protocol: TCP}]}]
@@ -55,6 +55,27 @@ spec:
       toPorts: [{ports: [{port: "8090", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: chaos-console}}]
       toPorts: [{ports: [{port: "8200", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: prometheus}}]
+      toPorts: [{ports: [{port: "9090", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: loki}}]
+      toPorts: [{ports: [{port: "3100", protocol: TCP}]}]
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
+---
+# 3-1) llm-api (LLM 전용 API): api 중 LLM 이 쓰는 것만. DB, LLM, 모니터링 조회(Prometheus · Loki · 쿠버네티스 API 서버)
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-llm-api
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: llm-api}
+  egress:
+    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: llm}}]
+      toPorts: [{ports: [{port: "8090", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: prometheus}}]
       toPorts: [{ports: [{port: "9090", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: loki}}]

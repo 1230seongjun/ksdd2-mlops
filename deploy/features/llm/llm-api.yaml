@@ -1,0 +1,62 @@
+# LLM 전용 API: 같은 앱 이미지에서 LLM 라우터만 띄운다 (serving/api/llm_main.py)
+# 검사 API 와 나눈 이유: LLM 질문 · 긴 SSE 응답이 검사 · 로그인 · 이력 조회 자원을 쓰지 않게.
+# 모델을 올리지 않고 백그라운드 작업도 돌리지 않는다. nginx /api/llm/ → Service llm-api (kustomization 에서 이 파드로 바꿈)
+# 사실 수집에 api 와 같은 것이 필요하다: DB · Prometheus · Loki · 쿠버네티스 조회(api-monitor) · 저장 경로 용량(같은 PVC 읽기 전용)
+# PROMETHEUS_URL · LOKI_URL · api-monitor 는 observability · logging 피처가 api 에 붙이는 값과 같다 (stage 는 모두 켜져 있음)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-api
+  labels: {app: llm-api}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {app: llm-api}
+  template:
+    metadata:
+      labels: {app: llm-api}
+    spec:
+      serviceAccountName: api-monitor
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: llm-api
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/api
+          command: [uvicorn, "llm_main:app", --host, 0.0.0.0, --port, "8000"]
+          ports:
+            - containerPort: 8000
+          env:
+            - {name: LLM_BASE_URL, value: "http://llm:8090"}
+            - {name: PROMETHEUS_URL, value: "http://prometheus:9090"}
+            - {name: LOKI_URL, value: "http://loki:3100"}
+            - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
+            - {name: INFERENCE_DB_PORT, value: "5432"}
+            - {name: INFERENCE_DB_NAME, value: inference}
+            - name: INFERENCE_DB_USER
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
+            - name: INFERENCE_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8000}
+            periodSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - {name: inference-images, mountPath: /data/inference, readOnly: true}
+            - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
+            - {name: assets, mountPath: /opt/ksdd2, readOnly: true}
+      volumes:
+        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images-shared}}
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts-shared}}
+        - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets-shared}}

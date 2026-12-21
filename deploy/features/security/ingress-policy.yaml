@@ -38,6 +38,20 @@ spec:
               - {key: app, operator: In, values: [web, line, prometheus]}
       ports: [{protocol: TCP, port: 8000}]
 ---
+# llm-api (LLM 전용 API): 화면(web)의 /api/llm/ 만
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: llm-api}
+spec:
+  podSelector:
+    matchLabels: {app: llm-api}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: web}
+      ports: [{protocol: TCP, port: 8000}]
+---
 # grafana: web 만. grafana 는 X-WEBAUTH-USER 헤더를 믿고 로그인시키므로 web(api 인증을 거친 요청) 말고는 막아야 한다
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -64,7 +78,7 @@ spec:
     - from:
         - podSelector:
             matchExpressions:
-              - {key: app, operator: In, values: [grafana, api]}
+              - {key: app, operator: In, values: [grafana, api, llm-api]}
       ports: [{protocol: TCP, port: 9090}]
 ---
 # mlflow: 모델을 읽고 쓰는 곳
@@ -111,7 +125,7 @@ spec:
             matchExpressions:
               - key: app
                 operator: In
-                values: [api, grafana, mlflow, trainer, inspection-consumer, inspection-publisher, inference-retention, airflow]
+                values: [api, llm-api, grafana, mlflow, trainer, inspection-consumer, inspection-publisher, inference-retention, airflow]
       ports: [{protocol: TCP, port: 5432}]
     - from:
         - podSelector:
@@ -168,7 +182,7 @@ spec:
             matchLabels: {app: model-server}
       ports: [{protocol: TCP, port: 5432}]
 ---
-# llm: api 가 현장 분석 및 대응 방안을 요청한다
+# llm: api · llm-api 가 현장 분석 및 대응 방안을 요청한다
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: llm, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
@@ -179,7 +193,8 @@ spec:
   ingress:
     - from:
         - podSelector:
-            matchLabels: {app: api}
+            matchExpressions:
+              - {key: app, operator: In, values: [api, llm-api]}
       ports: [{protocol: TCP, port: 8090}]
 ---
 # loki: alloy 가 로그를 넣고, api 가 조회하고, prometheus 가 지표를 수집한다
@@ -194,7 +209,7 @@ spec:
     - from:
         - podSelector:
             matchExpressions:
-              - {key: app, operator: In, values: [alloy, api, prometheus]}
+              - {key: app, operator: In, values: [alloy, api, llm-api, prometheus]}
       ports: [{protocol: TCP, port: 3100}]
 ---
 # alloy · consumer · publisher · rabbitmq: prometheus 의 지표 수집만
