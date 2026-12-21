@@ -45,6 +45,8 @@
 .la-facts [data-level="bad"] dd{color:var(--defect-ink)}
 .la-src{color:var(--muted);font-size:var(--fs-caption)!important}
 .la-text{white-space:pre-line;overflow-wrap:anywhere}
+.la-typing::after{content:'';display:inline-block;width:.45em;height:1em;margin-left:2px;vertical-align:-.15em;background:currentColor;animation:la-caret 1s steps(1) infinite}   /* 답을 만드는 중 */
+@keyframes la-caret{50%{opacity:0}}
 .la-wait{color:var(--muted)}
 .la-err{color:var(--defect-ink)}
 .la-more{display:flex;flex-wrap:wrap;gap:6px}
@@ -56,11 +58,10 @@
 .la-scope{display:flex;align-items:center;gap:8px;font-size:var(--fs-caption);color:var(--muted)}
 .la-scope label{margin:0;font-size:inherit;font-weight:500}
 .la-scope select{width:auto;padding:3px 6px;font-size:inherit}
-.la-scope select+label{margin-left:auto}
 .la-form{display:flex;gap:8px}
 .la-form input{flex:1;min-width:0;min-height:40px}
 .la-form button{flex:none}
 .la-state[hidden],.la-open[hidden],.la-panel[hidden],.la-badge[hidden]{display:none}
 @media(max-width:560px){.la-open{right:12px;bottom:12px}
 .la-panel{right:12px;bottom:78px;height:calc(100dvh - 98px)}}
-@media(prefers-reduced-motion:reduce){.la-panel,.la-open,.la-open .la-z mask path{animation:none!important}}
+@media(prefers-reduced-motion:reduce){.la-panel,.la-open,.la-open .la-z mask path,.la-typing::after{animation:none!important}}

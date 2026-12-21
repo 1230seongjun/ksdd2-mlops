@@ -13,9 +13,11 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from typing import Any, Literal, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import alerts
@@ -35,6 +37,7 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "qwen")
 LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "60"))
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "").strip()
 LLM_DEADLINE = min(LLM_TIMEOUT, 50)   # 다시 쓰기까지 합친 시간. nginx 기본 제한(60초)보다 짧아야 화면이 이유를 받는다
+LLM_STREAM_LIMIT = 180              # 스트리밍 답변 전체 상한(초). 조각 사이 간격은 LLM_DEADLINE 으로 따로 막는다
 TELEMETRY_STALE_SECONDS = 30
 USAGE_LIMIT = 0.8                    # CPU · 메모리 · 저장 공간 확인 필요 기준 (관제 화면의 저장 공간 기준과 같음)
 MAX_PROMPT_LINES = 20                # LLM 컨텍스트(4096 토큰)를 넘지 않게
@@ -47,7 +50,9 @@ KOREAN_GRAMMAR = (
 LEAKED_SCRIPT = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
 SYSTEM_PROMPT = """너는 ZeroDefect 제조 표면 결함 검사 현장의 운영 도우미다.
-반드시 자연스러운 한국어 존댓말로만 답하라. 한자·일본어·불필요한 영어를 섞지 마라.
+반드시 자연스러운 한국어로만 답하라. 한자·일본어·불필요한 영어를 섞지 마라.
+말투는 처음부터 끝까지 '~입니다', '~하십시오'로 끝나는 합니다체로 통일한다. 반말이나 '~해요' 체를 섞지 마라.
+예: 'line-01의 불량률이 기준보다 높습니다. 조명 상태를 점검하십시오.'
 판정은 서버가 이미 정했다. 판정을 바꾸지 말고 제공된 수치로 설명만 하라.
 제공된 수치에 없는 원인을 지어내지 마라. 추정은 추정이라고 말하라.
 '수집 불가' 항목은 정상이라고 말하지 말고 확인할 수 없다고 말하라.
@@ -358,7 +363,7 @@ def _prompt_text(body: dict[str, Any]) -> str:
                       *(f"- 참고: {note}" for note in body["notes"])])
 
 
-# ---------------------------------------------------------------- 달라진 점 (자동 점검)
+# ---------------------------------------------------------------- 달라진 점 ('달라진 점 확인' 버튼)
 # 기준을 넘는 순간은 알림(alerts.py)이 알린다. 여기서는 기준을 넘지 않았어도 지난 값에서 얼마나 움직였는지를 본다.
 # 기준값은 서버에 저장하지 않고 화면이 들고 있다가 돌려준다 (DB 변경 없음, api Pod 가 여러 개여도 같은 결과).
 # 달라졌다고 알린 항목만 기준값을 새로 잡는다 → 조금씩 나빠져도 쌓인 변화가 기준을 넘으면 알려 준다.
@@ -436,23 +441,27 @@ def _compare(baseline: dict[str, tuple[float, float]], values: dict[str, float |
 
 # ---------------------------------------------------------------- LLM 호출
 
-def _call_llm(messages: list[dict[str, str]], deadline: float, use_grammar: bool = True) -> str:
+def _llm_request(messages: list[dict[str, str]], use_grammar: bool, stream: bool = False) -> urllib.request.Request:
     body: dict[str, Any] = {
         "model": LLM_MODEL,
         "temperature": 0.2,
         "repeat_penalty": 1.0,
         "max_tokens": 350,
         "messages": messages,
+        "stream": stream,
     }
     if use_grammar:
         body["grammar"] = KOREAN_GRAMMAR
-
-    req = urllib.request.Request(
+    return urllib.request.Request(
         f"{LLM_BASE_URL}/v1/chat/completions",
         data=json.dumps(body).encode("utf-8"),
         headers=_llm_headers(),
         method="POST",
     )
+
+
+def _call_llm(messages: list[dict[str, str]], deadline: float, use_grammar: bool = True) -> str:
+    req = _llm_request(messages, use_grammar)
     with urllib.request.urlopen(req, timeout=max(1.0, deadline - time.monotonic())) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return (data["choices"][0]["message"]["content"] or "").strip()
@@ -524,19 +533,68 @@ def _generate(messages: list[dict[str, str]]) -> str:
     if LEAKED_SCRIPT.search(answer) and deadline - time.monotonic() > 10:
         answer = _call_llm(messages + [
             {"role": "assistant", "content": answer},
-            {"role": "user", "content": "한자와 일본어를 모두 제거하고 순수 한국어로만 다시 작성해줘."},
+            {"role": "user", "content": "한자와 일본어를 모두 빼고 같은 합니다체 한국어로 다시 작성해 주십시오."},
         ], deadline)
     return LEAKED_SCRIPT.sub("", answer)
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _open_stream(messages: list[dict[str, str]]):
+    """timeout 은 읽기 한 번마다 적용된다 → 다음 조각이 LLM_DEADLINE 넘게 안 오면 끊는다 (nginx 60초보다 먼저)."""
+    try:
+        return urllib.request.urlopen(_llm_request(messages, True, stream=True), timeout=LLM_DEADLINE)
+    except urllib.error.HTTPError as e:
+        if e.code != 400:
+            raise
+        return urllib.request.urlopen(_llm_request(messages, False, stream=True), timeout=LLM_DEADLINE)   # 문법 제한을 모르는 서버
+
+
+def _stream_answer(messages: list[dict[str, str]], facts: dict[str, Any] | None) -> Iterator[str]:
+    """SSE: facts(주제 질문일 때) → delta(답 조각, 여러 번) → done. 실패하면 error 로 끝난다.
+    이미 보낸 글은 고칠 수 없으므로 한자 · 일본어는 다시 쓰기 대신 조각에서 지운다 (grammar 가 이미 막는다).
+    화면이 연결을 끊으면 이 generator 가 닫히고 LLM 연결도 닫혀 생성이 멈춘다."""
+    if facts is not None:
+        yield _sse("facts", facts)
+    started = False
+    try:
+        deadline = time.monotonic() + LLM_STREAM_LIMIT
+        with _open_stream(messages) as resp:
+            for raw in resp:   # llama.cpp 도 SSE 로 보낸다: 'data: {...}' 줄 단위
+                if time.monotonic() > deadline:
+                    raise TimeoutError
+                line = raw.decode("utf-8").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                choices = json.loads(data).get("choices") or [{}]
+                text = LEAKED_SCRIPT.sub("", (choices[0].get("delta") or {}).get("content") or "")
+                if not started:
+                    text = text.lstrip()
+                if text:
+                    started = True
+                    yield _sse("delta", {"text": text})
+        yield _sse("done", {})
+    except urllib.error.HTTPError as e:
+        log.warning("LLM 서버 오류: HTTP %s", e.code)
+        yield _sse("error", {"detail": "LLM 서버가 오류를 반환했습니다."})
+    except Exception as e:
+        log.warning("LLM 스트리밍 실패: %s", type(e).__name__)
+        timeout = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
+        yield _sse("error", {"detail": "응답 시간이 초과되었습니다." if timeout else "LLM 서버에 연결할 수 없습니다."})
 
 
 @router.post("/llm/analyze")
 def analyze_status(
     req: AnalyzeRequest,
-    response: Response,
     user: tuple[int, str] = Depends(get_current_user),
 ):
-    """LLM 설명. 설명에 쓴 숫자(facts)를 같이 돌려줘 화면의 숫자와 설명이 어긋나지 않게 한다."""
-    response.headers["Cache-Control"] = "no-store"
+    """LLM 설명을 만들어지는 대로 보낸다 (SSE). 설명에 쓴 숫자(facts)를 먼저 보내 화면의 숫자와 설명이 어긋나지 않게 한다.
+    입력 오류 · LLM 미설정은 스트리밍 전에 일반 오류 응답으로 돌려준다."""
     question = req.question.strip()
     if not req.topic and not question:
         raise HTTPException(422, "질문을 입력하세요.")
@@ -545,12 +603,13 @@ def analyze_status(
 
     topics = [req.topic] if req.topic else ["risk", "lines", "resources"] if user[1] == "admin" else ["lines"]
     bodies = [_collect(topic, user, req.line or None) for topic in topics]
-    ask = f"질문: {question}\n위 데이터로 답할 수 없는 질문이면 확인할 수 없다고 답해줘." if question else "위 데이터를 바탕으로 현재 상황을 설명해줘."
+    ask = f"질문: {question}\n위 데이터로 답할 수 없는 질문이면 확인할 수 없다고 답해 주십시오." if question else "위 데이터를 바탕으로 현재 상황을 설명해 주십시오."
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": "현재 데이터:\n" + "\n\n".join(map(_prompt_text, bodies)) + f"\n\n{ask}"},
     ]
-    return {"answer": _answer(messages), "facts": bodies[0] if req.topic else None}
+    return StreamingResponse(_stream_answer(messages, bodies[0] if req.topic else None), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})   # nginx 가 모아 두지 않게
 
 
 @router.post("/llm/check")
@@ -574,7 +633,7 @@ def check_changes(req: CheckRequest, response: Response, user: tuple[int, str] =
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": "달라진 점:\n" + "\n".join(lines) + "\n\n현재 데이터:\n" + "\n\n".join(map(_prompt_text, bodies))
-         + "\n\n무엇이 달라졌고 서로 어떤 관련이 있어 보이는지 설명해줘. 달라진 점에 없는 변화는 말하지 마."},
+         + "\n\n무엇이 달라졌고 서로 어떤 관련이 있어 보이는지 설명해 주십시오. 달라진 점에 없는 변화는 말하지 마십시오."},
     ]
     try:
         return {**result, "answer": _answer(messages)}

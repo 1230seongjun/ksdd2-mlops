@@ -1,11 +1,11 @@
 // LLM 도우미: 오른쪽 아래 버튼을 누르면 열리는 대화창 (조회 전용). 서버: routes/llm.py
-// 순서: 숫자(/api/llm/facts)를 먼저 보여 주고 LLM 설명(/api/llm/analyze)을 뒤에 붙인다 → LLM 이 멈춰도 숫자는 보인다.
-// 자동 점검(/api/llm/check): 고른 주기마다 지난 값과 달라진 점만 설명한다. 화면을 열어 둔 동안에만 돈다.
+// 순서: 숫자(/api/llm/facts)를 먼저 보여 주고 LLM 설명(/api/llm/analyze, SSE)을 만들어지는 대로 붙인다 → LLM 이 멈춰도 숫자는 보인다.
+// 달라진 점 확인(/api/llm/check): 누를 때만 지난 값과 달라진 점을 설명한다.
 // 판정(정상 · 확인 필요 · 위험)과 볼 수 있는 범위는 서버가 정한다. 여기 역할 구분은 버튼을 숨기는 용도다.
 (() => {
   const shell = document.getElementById('inspection-screen');
   if (!shell) return;
-  const BADGE_MS = 30000;
+  const BADGE_MS = 30000, IDLE_MS = 75000;   // IDLE_MS: 답 조각 사이 최대 대기 (서버의 50초 제한보다 길게 → 서버가 이유를 먼저 보낸다)
   const svg = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   const el = (tag, props, ...children) => {
     const node = Object.assign(document.createElement(tag), props || {});
@@ -45,8 +45,6 @@
   log.setAttribute('role', 'log');
   log.setAttribute('aria-label', '대화 내용');
   const lineSelect = el('select', {id: 'llm-chat-line'});
-  const checkSelect = el('select', {id: 'llm-chat-check', title: '화면을 열어 둔 동안 지난 점검과 달라진 점을 알려 줍니다.'},
-    ...[[0, '끔'], [10, '10분마다'], [30, '30분마다'], [60, '1시간마다']].map(([value, textContent]) => el('option', {value, textContent})));
   const input = el('input', {type: 'text', maxLength: 300, autocomplete: 'off', placeholder: '궁금한 점을 입력하세요'});
   input.setAttribute('aria-label', '질문');
   const send = el('button', {type: 'submit', textContent: '보내기'});
@@ -57,8 +55,7 @@
         iconButton('닫기', '<path d="m6 6 12 12M18 6 6 18"/>', () => toggle(false)))),
     log,
     el('div', {className: 'la-foot'},
-      el('div', {className: 'la-scope'}, el('label', {htmlFor: 'llm-chat-line', textContent: '대상'}), lineSelect,
-        el('label', {htmlFor: 'llm-chat-check', textContent: '자동 점검'}), checkSelect), form));
+      el('div', {className: 'la-scope'}, el('label', {htmlFor: 'llm-chat-line', textContent: '대상'}), lineSelect), form));
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-labelledby', 'llm-chat-title');
   document.body.append(panel, opener);
@@ -95,12 +92,38 @@
     setBusy(false);
   }
 
+  async function failure(response) {
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 401) return new Error('세션이 만료되었습니다. 다시 로그인하세요.');
+    return new Error(typeof body.detail === 'string' ? body.detail : `요청 실패 (${response.status})`);
+  }
   async function request(url, options, signal, timeout) {
     const response = await fetch(url, {cache: 'no-store', ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)])});
-    const body = await response.json().catch(() => ({}));
-    if (response.ok) return body;
-    if (response.status === 401) throw new Error('세션이 만료되었습니다. 다시 로그인하세요.');
-    throw new Error(typeof body.detail === 'string' ? body.detail : `요청 실패 (${response.status})`);
+    if (!response.ok) throw await failure(response);
+    return response.json();
+  }
+  // SSE 응답을 읽어 이벤트마다 onEvent(이름, 값)를 부른다. 조각 사이가 IDLE_MS 넘게 멈추면 시간 초과로 끊는다
+  async function stream(url, options, signal, onEvent) {
+    const idle = new AbortController();
+    let timer;
+    const kick = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(new DOMException('응답 시간이 초과되었습니다.', 'TimeoutError')), IDLE_MS); };
+    kick();
+    try {
+      const response = await fetch(url, {cache: 'no-store', ...options, signal: AbortSignal.any([signal, idle.signal])});
+      if (!response.ok) throw await failure(response);
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = '';
+      for (;;) {
+        const {value, done} = await reader.read();
+        if (done) return;
+        kick();
+        buffer += value;
+        for (let end; (end = buffer.indexOf('\n\n')) >= 0; buffer = buffer.slice(end + 2)) {
+          const block = buffer.slice(0, end), name = /^event: (.*)$/m.exec(block)?.[1], data = /^data: (.*)$/m.exec(block)?.[1];
+          if (name && data) onEvent(name, JSON.parse(data));
+        }
+      }
+    } finally { clearTimeout(timer); }
   }
   const reason = error => error.name === 'TimeoutError' ? '응답 시간이 초과되었습니다.' : error instanceof TypeError ? '서버에 연결할 수 없습니다.' : error.message;
 
@@ -126,7 +149,7 @@
     log.append(question, box);
     const show = () => { log.scrollTop = question.offsetTop - log.offsetTop - 12; };   // 질문이 위에 오게 (긴 답은 처음부터 읽는다)
     show();
-    let facts = null;
+    let facts = null, answer = null;
     const fill = data => { facts = data; numbers.replaceChildren(factsView(data)); numbers.hidden = false; if (topic === 'risk' && !line) setBadge(data.count); };
     try {
       if (topic) {
@@ -134,16 +157,26 @@
         wait.textContent = '설명을 작성하는 중입니다.';
         show();
       }
-      const data = await request('/api/llm/analyze', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({topic, line: line || null, question: topic ? '' : text})}, signal, 75000);
+      let finished = false, failed = null;
+      await stream('/api/llm/analyze', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({topic, line: line || null, question: topic ? '' : text})}, signal, (name, data) => {
+        if (name === 'facts') fill(data);   // 설명에 쓴 값으로 맞춘다
+        else if (name === 'delta') {
+          if (!answer) { answer = el('p', {className: 'la-text la-typing'}); wait.replaceWith(answer); }
+          answer.textContent += data.text;
+        } else if (name === 'done') finished = true;
+        else if (name === 'error') failed = data.detail;
+      });
       if (signal.aborted) return;
-      if (data.facts) fill(data.facts);   // 설명에 쓴 값으로 맞춘다
-      wait.replaceWith(el('p', {className: 'la-text', textContent: data.answer || '답변이 비어 있습니다. 다시 시도하세요.'}));
+      if (failed || !finished) throw new Error(failed || '응답이 중간에 끊겼습니다. 다시 시도하세요.');
+      if (!answer) wait.replaceWith(el('p', {className: 'la-text', textContent: '답변이 비어 있습니다. 다시 시도하세요.'}));
     } catch (error) {
       if (signal.aborted) return;
-      wait.replaceWith(el('p', {className: 'la-err', textContent: reason(error)}),
-        ...(facts ? [el('p', {textContent: '설명은 만들지 못했지만 위 숫자는 실제 값입니다.'})] : []));
+      const message = el('p', {className: 'la-err', textContent: reason(error)});
+      if (answer) answer.after(message);   // 이미 나온 글은 두고 아래에 이유를 붙인다
+      else wait.replaceWith(message, ...(facts ? [el('p', {textContent: '설명은 만들지 못했지만 위 숫자는 실제 값입니다.'})] : []));
     }
+    answer?.classList.remove('la-typing');
     if (facts) {
       const [label, go] = LINKS[topic](admin);
       box.append(el('div', {className: 'la-more'}, el('button', {type: 'button', className: 'secondary', textContent: label, onclick: () => { go(); if (innerWidth <= 560) toggle(false); }})),
@@ -153,27 +186,26 @@
     show();
   }
 
-  // ---------------------------------------------------------------- 달라진 점 · 자동 점검
-  // 기준값은 이 브라우저에 계정별로 둔다. 다른 계정으로 로그인하면 버린다. 여러 탭을 열어도 주기마다 한 번만 점검한다
+  // ---------------------------------------------------------------- 달라진 점 확인
+  // 기준값은 이 브라우저에 계정별로 둔다. 다른 계정으로 로그인하면 버린다
   const CHECK_KEY = 'zerodefect.llm-chat-check';
   const account = () => document.getElementById('account-name').textContent;
   function readCheck() {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(CHECK_KEY)); } catch { /* 저장값이 깨졌으면 처음부터 */ }
-    return saved?.account === account() ? saved : {account: account(), minutes: 0, last: 0, baseline: {}};
+    return saved?.account === account() ? saved : {account: account(), baseline: {}};
   }
   function writeCheck(change) {
     try { localStorage.setItem(CHECK_KEY, JSON.stringify({...readCheck(), ...change})); } catch { /* 저장 못 하면 다음 점검이 첫 점검이 된다 */ }
   }
   async function requestCheck(signal) {
-    writeCheck({last: Date.now()});
     const data = await request('/api/llm/check', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({baseline: readCheck().baseline})}, signal, 75000);
     signal.throwIfAborted();
     writeCheck({baseline: data.baseline});
     return data;
   }
-  function checkView(data, auto) {
+  function checkView(data) {
     const pill = el('span', {className: 'la-pill', textContent: data.level_label});
     pill.dataset.level = data.level;
     const box = el('div', {className: 'la-ans'}, el('div', {className: 'la-verdict'}, el('span', {textContent: data.title}), pill));
@@ -189,7 +221,7 @@
       if (data.more) box.append(el('p', {className: 'la-src', textContent: `외 ${data.more}개`}));
       box.append(data.answer ? el('p', {className: 'la-text', textContent: data.answer}) : el('p', {className: 'la-err', textContent: data.error || '답변이 비어 있습니다. 다시 시도하세요.'}));
     } else box.append(el('p', {textContent: data.first ? '지금 값을 기준으로 저장했습니다. 다음 점검부터 달라진 점을 알려 줍니다.' : '눈에 띄게 달라진 점이 없습니다.'}));
-    box.append(el('p', {className: 'la-src', textContent: `${auto ? '자동 점검 · ' : ''}${clock(data.generated_at)} 수집 값`}));
+    box.append(el('p', {className: 'la-src', textContent: `${clock(data.generated_at)} 수집 값`}));
     return box;
   }
   async function askChanges() {
@@ -201,7 +233,7 @@
     const show = () => { log.scrollTop = question.offsetTop - log.offsetTop - 12; };
     show();
     try {
-      wait.replaceWith(checkView(await requestCheck(signal), false));
+      wait.replaceWith(checkView(await requestCheck(signal)));
     } catch (error) {
       if (signal.aborted) return;
       wait.replaceWith(el('p', {className: 'la-err', textContent: reason(error)}));
@@ -209,29 +241,6 @@
     setBusy(false);
     show();
   }
-  let checking = false;
-  async function autoCheck() {
-    const {minutes, last} = readCheck();
-    if (!minutes || checking || busy || !signedIn() || document.hidden || Date.now() - last < minutes * 60000) return;
-    checking = true;
-    const {signal} = controller;
-    try {
-      const data = await requestCheck(signal), box = checkView(data, true);
-      const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40, previous = log.lastElementChild;
-      if (data.changes.length || data.first) log.append(box);
-      else {   // 변화 없음이 이어지면 한 줄만 남긴다
-        box.classList.add('la-quiet');
-        if (previous?.classList.contains('la-quiet')) previous.replaceWith(box); else log.append(box);
-      }
-      if (atEnd) log.scrollTop = box.offsetTop - log.offsetTop - 12;
-      const worse = data.changes.filter(change => change.worse);
-      if (worse.length && panel.hidden) window.ZeroDefectToast?.show({level: 'warning', title: 'LLM 자동 점검',
-        text: worse.slice(0, 2).map(c => `${c.label} ${c.before} → ${c.after}`).join(' · '),
-        action: {label: '보기', run: () => { toggle(true); log.scrollTop = box.offsetTop - log.offsetTop - 12; }}});
-    } catch { /* 다음 주기에 다시 한다. 연결 상태는 대화창에서 보인다 */ }
-    checking = false;
-  }
-
   function setBadge(count) {
     badge.hidden = !count;
     badge.textContent = count > 99 ? '99+' : String(count || '');
@@ -350,12 +359,10 @@
     opener.setAttribute('aria-expanded', 'false');
     health.hidden = true;
     lineSelect.replaceChildren(el('option', {value: '', textContent: '전체 라인'}));
-    checkSelect.value = String(readCheck().minutes);
     input.value = '';
     setBadge(0);
     reset();
     refreshBadge();
-    autoCheck();
   }
 
   opener.addEventListener('click', () => toggle(panel.hidden));
@@ -369,9 +376,7 @@
   });
   window.addEventListener('session-ready', syncSession);
   new MutationObserver(() => { if (!signedIn() && !opener.hidden) syncSession(); }).observe(shell, {attributes: true, attributeFilter: ['style']});
-  checkSelect.addEventListener('change', () => { writeCheck({minutes: Number(checkSelect.value), last: 0}); autoCheck(); });   // 켜면 바로 한 번
-  const tick = () => { refreshBadge(); autoCheck(); };
-  document.addEventListener('visibilitychange', tick);
-  setInterval(tick, BADGE_MS);
+  document.addEventListener('visibilitychange', refreshBadge);
+  setInterval(refreshBadge, BADGE_MS);
   syncSession();
 })();
