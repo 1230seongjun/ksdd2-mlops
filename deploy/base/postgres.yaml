@@ -7,6 +7,8 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   instances: 2
+  # primary 를 끌 때 연결이 끝나길 기다리지 않고 바로 정상 종료한다 (기본 180초: 연결 풀이 있으면 전환이 3분 걸림)
+  smartShutdownTimeout: 0
   imageName: ghcr.io/cloudnative-pg/postgresql:16.16-standard-trixie
   storage: {storageClass: local-path, size: 5Gi}
   resources:
