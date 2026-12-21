@@ -26,6 +26,8 @@
       const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"] };
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
         .then(() => Promise.all(LAZY[name].map(file => ZeroDefectQuery.script(`./assets/zerodefect-ui/${file}`))));
+      // 패널 등록부: 모니터링 탭을 안 열었어도 다른 화면(LLM 분석)이 패널 코드를 불러올 수 있게 한다 (권한 검사는 같다)
+      window.ZeroDefectPanels?.setLoader(() => canOpenTab("monitor") ? loadLazy("monitor") : Promise.reject(new Error("monitor 권한 없음")));
 
       function canOpenTab(name) {
         if (name === "inspect" || name === "history") return true;

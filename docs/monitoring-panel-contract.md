@@ -38,6 +38,20 @@ window.ZeroDefectPanels?.register({
 | `target` | | 아래 3장 형식. 없으면 "모니터링 탭에서 열기"를 못 한다 |
 | `render(el, context)` | | 아래 2.1 |
 
+### 2.0 언제 등록되는가 (지연 로딩)
+
+모니터링 패널 코드(`noc.js` · `monitor-console.js` · `infra-console.js` …)는 모니터링 탭을 **처음 열 때** 불러온다(`session.js` 의 `LAZY.monitor`).
+그래서 탭을 안 열었으면 등록 목록이 비어 있다. 쓰는 쪽은 패널을 찾기 전에 먼저 불러온다.
+
+```js
+await window.ZeroDefectPanels.ensure();   // 모니터링 권한이 있으면 패널 코드를 불러온다 (한 번만)
+const panels = ZeroDefectPanels.match(question);
+```
+
+- 불러오기 함수는 `session.js` 가 `setLoader()` 로 넘긴다. 권한 검사(`canOpenTab("monitor")`)는 모니터링 탭과 같다.
+- 실패해도(권한 없음 · 네트워크) 오류 없이 `false` 를 돌려주고, 다음 호출에서 다시 시도한다.
+- 키 형식이 틀리면 콘솔 경고만 남기고 등록은 받는다.
+
 ### 2.1 `render(el, context)`
 
 - **`el` 안에만** 그린다. 고정 id(`document.getElementById`)에 그리지 않는다 → 같은 패널을 여러 곳에 띄울 수 있다.
@@ -82,6 +96,7 @@ window.ZeroDefectPanels?.register({
 | 위치 표시가 화면에 없음 | 콘솔 경고 · 번호를 화면에 띄우지 않고 글로만 짚는다 |
 | `render` 없음 · 실행 중 오류 | 콘솔 경고 · 패널 대신 "모니터링 탭에서 열기"만 보인다 |
 | `target` 없음 | 그 패널은 열기 링크도 없다 |
+| 패널 코드 불러오기 실패 | 지금 목록으로 진행 · 다음 `ensure()` 에서 다시 시도 |
 | 등록 안 된 키 | 아무것도 띄우지 않는다 (LLM 답변 글은 그대로) |
 
 ## 5. 새 패널 추가 점검표

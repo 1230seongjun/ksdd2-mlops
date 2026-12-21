@@ -3,12 +3,16 @@
 // 규칙이 깨져도 오류를 내지 않고 기능만 줄인다 (그리기 없음 → 이동만, 위치 표시 없음 → 번호 없이 글로만).
 (() => {
   const panels = new Map();
+  const KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+  let loader = null;   // session.js 가 넘기는 모니터링 패널 코드 불러오기 (모니터링 탭을 처음 열 때 불러오는 지연 로딩)
+  let loading = null;
   const warn = (key, message) => console.warn(`[panel-registry] ${key}: ${message}`);
   const words = value => Array.isArray(value) ? value.filter(x => typeof x === "string" && x.trim()).map(x => x.trim()) : [];
 
   function register(spec) {
     if (!spec || typeof spec.key !== "string" || !spec.key.trim()) { console.warn("[panel-registry] key 가 없는 등록은 무시합니다", spec); return false; }
     const key = spec.key.trim();
+    if (!KEY.test(key)) warn(key, "키는 영문 소문자 · 숫자 · 하이픈으로 정합니다 (등록은 받습니다)");
     if (panels.has(key)) warn(key, "같은 키로 다시 등록되어 새 정보로 바꿉니다");
     if (spec.render != null && typeof spec.render !== "function") warn(key, "render 는 함수여야 합니다 (무시하고 이동만 씁니다)");
     if (spec.target != null && typeof spec.target !== "object") warn(key, "target 은 ZeroDefectNav.go 형식의 객체여야 합니다 (무시합니다)");
@@ -73,8 +77,21 @@
     return window.ZeroDefectNav.go({...panel.target, ...selection});
   }
 
+  // 패널 코드가 아직 안 불러와졌으면 불러온다. 실패해도(권한 없음 · 네트워크) 오류를 내지 않고 지금 목록으로 끝낸다
+  function ensure() {
+    if (!loader) return Promise.resolve(false);
+    loading ??= Promise.resolve().then(loader).then(() => true, error => {
+      loading = null;   // 다음 호출에서 다시 시도
+      console.warn(`[panel-registry] 패널 코드 불러오기 실패: ${error?.message || error}`);
+      return false;
+    });
+    return loading;
+  }
+
   window.ZeroDefectPanels = Object.freeze({
     register,
+    setLoader: fn => { if (typeof fn === "function") loader = fn; },
+    ensure,
     get: key => panels.get(key) || null,
     list: () => [...panels.values()],
     match, anchor, check, mount, open,
