@@ -1,0 +1,42 @@
+/* 재학습 파이프라인 (retrain-pipeline.js): 흐름 7단계 · 일정 · 모델 승격(카나리) · 기록 */
+.rt-pipe { display: grid; gap: var(--space-3); margin-bottom: var(--space-3); }
+.rt-pipe[hidden] { display: none; }
+.rt-pipe h4 { margin: 0 0 var(--space-2); font-size: var(--fs-label); color: var(--muted); }
+.rt-flow-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); font-weight: 600; }
+.rt-flow-head small { color: var(--muted); font-weight: 400; }
+.rt-flow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: none; }
+.rt-node { position: relative; display: grid; align-content: start; gap: 2px; min-width: 0; padding: 10px 10px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); }
+.rt-node:not(:last-child)::after { content: ""; position: absolute; top: 50%; right: -6px; width: 6px; height: 2px; background: var(--line); }
+.rt-node[data-split="true"] { margin-right: 10px; }
+.rt-node[data-split="true"]::after { right: -16px; width: 16px; background: repeating-linear-gradient(90deg, var(--muted) 0 3px, transparent 3px 6px); }
+.rt-node b { font-size: var(--fs-label); }
+.rt-node small { color: var(--muted); font-size: var(--fs-caption); line-height: 1.35; }
+.rt-node em { margin-top: 4px; font-style: normal; font-size: var(--fs-caption); font-weight: 700; color: var(--muted); }
+.rt-dot { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: var(--line); color: var(--ink); font-size: 11px; font-weight: 700; }
+.rt-node[data-state="succeeded"] { border-color: var(--normal-ink); background: var(--normal-bg); }
+.rt-node[data-state="succeeded"] :is(.rt-dot) { background: var(--normal-ink); color: var(--surface); }
+.rt-node[data-state="succeeded"] em { color: var(--normal-ink); }
+.rt-node:is([data-state="running"], [data-state="waiting"]) { border-color: var(--blue); background: var(--blue-soft); }
+.rt-node:is([data-state="running"], [data-state="waiting"]) .rt-dot { background: var(--blue); color: var(--surface); animation: rt-pulse 1.4s var(--ease-change) infinite; }
+.rt-node:is([data-state="running"], [data-state="waiting"]) em { color: var(--blue-ink); }
+.rt-node[data-state="failed"] { border-color: var(--defect-ink); background: var(--defect-bg); }
+.rt-node[data-state="failed"] .rt-dot { background: var(--defect-ink); color: var(--surface); }
+.rt-node[data-state="failed"] em { color: var(--defect-ink); }
+.rt-node:is([data-state="none"], [data-state="skipped"]) { opacity: .55; }
+@keyframes rt-pulse { 50% { opacity: .45; } }
+.rt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--space-3); }
+.rt-sched { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+.rt-sched-title { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+.rt-sched-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rt-sched-form button { padding: 4px 10px; }
+.rt-canary { display: grid; gap: 6px; margin-top: var(--space-2); padding: 10px; border: 1px dashed var(--blue); border-radius: var(--radius-sm); }
+.rt-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--space-2); }
+.rt-log summary { cursor: pointer; font-weight: 600; font-size: var(--fs-label); }
+.rt-log[open] summary { margin-bottom: var(--space-2); }
+@media (max-width: 1100px) {
+  .rt-flow { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .rt-node::after { display: none; }
+  .rt-node[data-split="true"] { margin-right: 0; }
+  .rt-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .rt-dot { animation: none !important; } }

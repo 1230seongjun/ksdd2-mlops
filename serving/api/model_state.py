@@ -53,6 +53,9 @@ if CHALLENGER_MODEL_URI:
 
 DETECTOR_NAME = "Zero-Defects"
 CLASSIFIER_NAME = "Zero-Defects-Classifier"
+
+# 카나리 모델 서버(features/retrain)만 canary 로 설정한다. 이 별칭이 있으면 운영 모델 자리에 그 모델을 올리고, 없으면 @champion 을 쓴다.
+CANARY_ALIAS = os.getenv("CANARY_ALIAS", "").strip()
 MODEL_POLL_INTERVAL = int(os.getenv("MODEL_POLL_INTERVAL", "30"))
 
 
@@ -135,12 +138,18 @@ def resolve_alias_pair(client: MlflowClient, alias: str) -> tuple[str, str] | No
     return detector_uri, classifier_uri
 
 
+def resolve_served_pair(client: MlflowClient, alias: str) -> tuple[str, str] | None:
+    if alias == "champion" and CANARY_ALIAS:
+        return resolve_alias_pair(client, CANARY_ALIAS) or resolve_alias_pair(client, "champion")
+    return resolve_alias_pair(client, alias)
+
+
 async def sync_alias_slot(app: FastAPI, alias: str) -> None:
     client = MlflowClient(
         tracking_uri=MLFLOW_TRACKING_URI,
         registry_uri=MLFLOW_TRACKING_URI,
     )
-    pair = await run_in_threadpool(resolve_alias_pair, client, alias)
+    pair = await run_in_threadpool(resolve_served_pair, client, alias)
 
     if pair is None:
         if alias == "challenger":

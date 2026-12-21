@@ -12,6 +12,7 @@ components:
   - ../../features/security
   - ../../features/async
   - ../../features/model-server
+  - ../../features/retrain
   - ../../features/observability
   - ../../features/logging
   - ../../features/airflow
