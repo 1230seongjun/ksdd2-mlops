@@ -85,8 +85,8 @@ def build_anomaly(base: Path, target: Path, reviewed: list[dict]) -> None:
         folder = "normal" if item["label"] == "normal" else "anomaly"
         copy_png(item["image"], target / folder / f"review_{item['id']}.png")
         added[folder] += 1
-    print(f"[학습 데이터] normal: 기본 {len(normal)}장 + 작업자 확정 {added['normal']}장")
-    print(f"[학습 데이터] anomaly: 기본 {len(defects)}장 + 작업자 확정 {added['anomaly']}장")
+    report("normal", len(normal), added["normal"])
+    report("anomaly", len(defects), added["anomaly"])
     if not normal and not added["normal"]:
         sys.exit("정상 이미지가 없어 학습할 수 없습니다 (데이터셋이 이미지에 들어 있는지 확인: containers/app/runtime/assets.json)")
 
@@ -129,9 +129,30 @@ def build_classifier(base: Path, target: Path, reviewed: list[dict]) -> None:
     (target / "coco.json").write_text(json.dumps(coco, ensure_ascii=False), encoding="utf-8")
 
     for name in (NORMAL, *CLASSES):
-        print(f"[학습 데이터] {name}: 기본 {len(png_files(base / name))}장 + 작업자 확정 {added[name]}장")
+        report(name, len(png_files(base / name)), added[name])
     if skipped:
-        print(f"[학습 데이터] 유형이나 박스가 없어 분류 학습에서 뺀 결함 {skipped}장 (이상 탐지 학습에는 들어감)")
+        note(f"유형이나 박스가 없어 분류 학습에서 뺀 결함 {skipped}장 (이상 탐지 학습에는 들어감)", skipped=skipped)
+
+
+# 데이터 준비 요약: 로그에는 사람용 줄로, 학습 서버에는 결과 파일(TRAINING_RESULT_FILE, model/run_training.sh 가 넘김)의 data_summary 로
+SUMMARY = {"lines": [], "counts": {}}
+
+
+def note(text: str, **values) -> None:
+    print(f"[학습 데이터] {text}")
+    SUMMARY["lines"].append(text)
+    SUMMARY.update(values)
+
+
+def report(name: str, base_count: int, reviewed_count: int) -> None:
+    note(f"{name}: 기본 {base_count}장 + 작업자 확정 {reviewed_count}장")
+    SUMMARY["counts"][name] = {"base": base_count, "reviewed": reviewed_count}
+
+
+def save_summary() -> None:
+    if result_file := os.environ.get("TRAINING_RESULT_FILE"):
+        with open(result_file, "a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"data_summary": SUMMARY}, ensure_ascii=False) + "\n")
 
 
 def main() -> None:
@@ -147,6 +168,7 @@ def main() -> None:
         build_anomaly(base, target, reviewed)
     else:
         build_classifier(base, target, reviewed)
+    save_summary()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,11 @@
-/* 재학습 파이프라인 (retrain-pipeline.js): 흐름 그림(SVG) · 일정 · 모델 승격(카나리) · 기록 */
+/* 재학습 탭 (retrain-pipeline.js · model-deploy.js): 재학습 | 모델 배포 전환 · 흐름 그림(SVG) · 한 줄 상태 · 숫자 3개 · 버튼 · 접힌 자세히 */
+.rt-switch { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); }
+.rt-switch[hidden] { display: none; }
+.rt-switch button { width: auto; margin: 0; padding: 6px 16px; border: 0; border-radius: calc(var(--radius-sm) - 2px); background: transparent; color: var(--muted); font-weight: 600; }
+.rt-switch button[aria-pressed="true"] { background: var(--blue); color: #fff; }
+/* 모델 배포 보기: 재학습 쪽 내용(기존 카드 포함)은 숨기기만 하고 그대로 둔다. 재학습 보기: 모델 배포만 숨긴다 */
+#panel-training.rt-deploy-view > :not(.rt-switch, #model-deploy, dialog) { display: none !important; }
+#panel-training:not(.rt-deploy-view) > #model-deploy { display: none; }
 .rt-pipe { display: grid; gap: var(--space-3); margin-bottom: var(--space-3); }
 .rt-pipe[hidden] { display: none; }
 .rt-pipe h4 { margin: 0 0 var(--space-2); font-size: var(--fs-label); color: var(--muted); }
@@ -7,13 +14,12 @@
 .rt-map-wrap { overflow-x: auto; border-radius: var(--radius-sm); background: radial-gradient(120% 100% at 30% 20%, color-mix(in srgb, var(--blue) 6%, transparent), transparent 70%); }
 .rt-map { display: block; width: 100%; min-width: 760px; height: auto; }
 .rt-map text { text-anchor: middle; fill: var(--ink); font-family: inherit; }
-.rt-map .rt-zone { text-anchor: start; fill: var(--muted); font-size: 13px; font-weight: 700; }
-.rt-map .rt-t { font-size: 12.5px; font-weight: 700; }
-.rt-map .rt-s { fill: var(--muted); font-size: 10.5px; }
+.rt-map .rt-step { fill: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+.rt-map .rt-t { font-size: 13.5px; font-weight: 700; }
+.rt-map .rt-s { fill: var(--muted); font-size: 11.5px; }
 .rt-map .rt-w[data-state="succeeded"] { fill: var(--normal-ink); font-weight: 700; }
 .rt-map .rt-w:is([data-state="running"], [data-state="waiting"]) { fill: var(--blue-ink); font-weight: 700; }
 .rt-map .rt-w:is([data-state="failed"], [data-state="aborted"]) { fill: var(--defect-ink); font-weight: 700; }
-.rt-divider { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 5; }
 /* 연결선: idle 흐림 · done 초록 · on 파랑 흐름 · bad 빨강 · none 거의 안 보임 */
 .rt-e { fill: none; stroke: color-mix(in srgb, var(--muted) 45%, transparent); stroke-width: 3; stroke-linecap: round; }
 .rt-e[data-edge="done"] { stroke: var(--normal-ink); }
@@ -35,16 +41,22 @@
 .rt-n:is([data-state="none"], [data-state="skipped"]) { opacity: .45; }
 .rt-n[data-state="pending"] .rt-shape { stroke-dasharray: 4 3; }
 @keyframes rt-glow { 50% { filter: drop-shadow(0 0 6px var(--blue)); } }
-.rt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: var(--space-3); }
+.rt-status { margin: 0; font-size: 1.05rem; font-weight: 600; }
+.rt-map-train { min-width: 640px; max-width: 980px; margin: 0 auto; }
+.rt-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.rt-tile { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); }
+.rt-tile small { color: var(--muted); font-weight: 600; }
+.rt-tile strong { font-size: 1.25rem; }
+/* 재학습 보기: 학습 서버 상세(진행률 · 성능 비교 · 이력 · 로그 · 학습 데이터)는 접어 둔다 (retrain-pipeline.js 가 #training-more 로 감쌈) */
+#training-more > summary { cursor: pointer; margin: var(--space-3) 0 var(--space-2); font-weight: 600; color: var(--muted); }
 .rt-sched { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
 .rt-sched-title { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
 .rt-sched-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .rt-sched-form button { padding: 4px 10px; }
-.rt-canary { display: grid; gap: 6px; margin-top: var(--space-2); padding: 10px; border: 1px dashed var(--blue); border-radius: var(--radius-sm); }
 .rt-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--space-2); }
 .rt-log summary { cursor: pointer; font-weight: 600; font-size: var(--fs-label); }
 .rt-log[open] summary { margin-bottom: var(--space-2); }
-@media (max-width: 1100px) {
-  .rt-grid { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 700px) {
+  .rt-tiles { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .rt-e, .rt-shape { animation: none !important; } .rt-pulse { display: none; } }
