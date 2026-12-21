@@ -226,4 +226,18 @@ CREATE TABLE incident_events (
 );
 CREATE INDEX idx_incident_events ON incident_events (incident_id, at);
 
+-- LLM 도우미 기록 (028_llm_logs.sql)
+CREATE TABLE llm_logs (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    user_id    bigint REFERENCES users(id) ON DELETE SET NULL,
+    kind       text NOT NULL CHECK (kind IN ('analyze', 'check')),
+    line       text,
+    question   text NOT NULL,
+    answer     text NOT NULL DEFAULT '',
+    status     text NOT NULL CHECK (status IN ('ok', 'error', 'aborted')),
+    error      text
+);
+CREATE INDEX idx_llm_logs_recent ON llm_logs (created_at DESC);
+
 COMMIT;
