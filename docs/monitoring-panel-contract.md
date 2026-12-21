@@ -1,0 +1,97 @@
+# 모니터링 패널 약속 (v1)
+
+모니터링 패널을 다른 화면(LLM 분석 탭 등)에서 다시 쓰기 위한 약속이다.
+패널을 만드는 사람은 **등록만** 하면 되고, 쓰는 쪽은 패널 코드를 몰라도 등록 목록을 읽어 골라 띄운다.
+
+- 등록부: `serving/web/assets/zerodefect-ui/panel-registry.js` (`window.ZeroDefectPanels`)
+- 규칙이 깨져도 **오류를 내지 않고 기능만 줄어든다** (아래 4장).
+
+## 1. 무엇에 기대는가
+
+| 층 | 바뀌는 정도 | 쓰는 쪽이 기대는 정도 |
+|---|---|---|
+| 데이터 (서버 API JSON) | 낮음 · 서버 테스트로 지킨다 | 답변 · 설명의 근거는 **여기에만** 기댄다 |
+| 패널 등록 (키 → 그리기 · 이동 대상) | 중간 | 어떤 패널을 띄울지 |
+| 위치 표시 (`data-anchor`) | 높음 · 디자인 수정 때 바뀜 | **있으면 쓰고, 없으면 글로만** 짚는다 |
+
+## 2. 패널 등록
+
+패널 코드(예: `noc.js`, `monitor-console.js`)가 불러와질 때 한 번 부른다.
+
+```js
+window.ZeroDefectPanels?.register({
+  key: "node-resources",                 // 필수 · 바꾸지 않는다 (LLM · 알림이 이 키로 부른다)
+  title: "노드 자원",                      // 화면에 보이는 이름
+  topics: ["노드", "메모리", "cpu", "worker"], // 질문과 연결하는 주제어 (소문자 비교)
+  anchors: ["worker-01", "worker-02"],   // 선택 · 패널 안 [data-anchor] 이름
+  target: {tab: "monitor", view: "infra", type: "node"},  // 모니터링 탭에서 여는 대상
+  render(el, context) { /* el 안에 그린다 */ },            // 선택 · 없으면 이동만 된다
+});
+```
+
+| 항목 | 필수 | 설명 |
+|---|---|---|
+| `key` | ○ | 영문 소문자 · 하이픈. 한 번 정하면 바꾸지 않는다 |
+| `title` | | 없으면 key 를 쓴다 |
+| `topics` | | 비우면 질문으로는 골라지지 않는다 (키로 직접 부를 때만) |
+| `anchors` | | 선언했는데 화면에 없으면 콘솔에 경고가 남는다 |
+| `target` | | 아래 3장 형식. 없으면 "모니터링 탭에서 열기"를 못 한다 |
+| `render(el, context)` | | 아래 2.1 |
+
+### 2.1 `render(el, context)`
+
+- **`el` 안에만** 그린다. 고정 id(`document.getElementById`)에 그리지 않는다 → 같은 패널을 여러 곳에 띄울 수 있다.
+- `context = {data, selection}`
+  - `data`: 아래 2.2 형식. 없으면 패널이 스스로 조회해도 된다.
+  - `selection`: 처음 선택 상태 (예: `{node: "worker-03"}`, `{line: "1"}`, `{instance: "api-0"}`).
+- 배치는 화면 너비(`@media`)가 아니라 **패널 너비(`@container`)** 기준으로 한다. 좁은 칸에 들어가도 깨지지 않게.
+- 디자인 토큰(`--surface`, `--line`, `--normal-ink` …)을 쓴다. 색을 직접 쓰지 않는다.
+
+### 2.2 데이터 형식
+
+```json
+{
+  "as_of": "2026-12-21T05:10:00Z",
+  "items": {
+    "worker-03.memory": {"value": 0.92, "unit": "ratio", "source": "collected"},
+    "gpu.vram":         {"value": null, "source": "missing"},
+    "line-1.p95":       {"value": 418, "unit": "ms", "source": "example"}
+  }
+}
+```
+
+- `as_of`: 데이터 기준 시각 (UTC). 화면과 LLM 답변이 같은 시점을 말하도록.
+- `source`: `collected`(실측) · `missing`(미수집) · `example`(예시). **미수집을 0 이나 정상으로 채우지 않는다.**
+
+## 3. 이동 대상 (모니터링 탭에서 열기)
+
+새 주소 형식을 만들지 않고 기존 `ZeroDefectNav.go(target)` 형식을 그대로 쓴다. 알림 · 장애 기록(`incidents.target`)과 같은 형식이다.
+
+```js
+{tab: "monitor", view: "infra", type: "node", id: "worker-03"}
+```
+
+- `view`: `overview` · `pipeline` · `infra` · `iot` · `logs` · `incidents` · `admin` · `worker`
+- `type`: `training-job` · `inspection` · `lines` · `stage` · `node` · `pod` · `storage` · `topology` · `incident` · `log`
+- 여는 쪽: `ZeroDefectPanels.open(key, {id: "worker-03"})`
+
+## 4. 규칙이 깨졌을 때
+
+| 상황 | 결과 |
+|---|---|
+| 위치 표시가 화면에 없음 | 콘솔 경고 · 번호를 화면에 띄우지 않고 글로만 짚는다 |
+| `render` 없음 · 실행 중 오류 | 콘솔 경고 · 패널 대신 "모니터링 탭에서 열기"만 보인다 |
+| `target` 없음 | 그 패널은 열기 링크도 없다 |
+| 등록 안 된 키 | 아무것도 띄우지 않는다 (LLM 답변 글은 그대로) |
+
+## 5. 새 패널 추가 점검표
+
+- [ ] `register()` 로 등록했다 (`key` 는 기존 키와 겹치지 않는다)
+- [ ] `render` 는 `el` 안에만 그리고, `@container` 기준으로 배치한다
+- [ ] 데이터에 `as_of` 와 항목별 `source` 가 있다
+- [ ] 선언한 `anchors` 가 화면에 `data-anchor` 로 있다 (콘솔 경고 없음)
+- [ ] `target` 으로 모니터링 탭에서 열린다
+
+## 6. 바뀌는 방법
+
+키 이름 변경 · 데이터 형식 변경처럼 쓰는 쪽이 깨질 수 있는 수정은 이 문서를 먼저 고치고 PR 에 적는다.
