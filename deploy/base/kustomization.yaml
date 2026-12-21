@@ -8,6 +8,7 @@ resources:
   - mlflow.yaml
   - api.yaml
   - model-service.yaml
+  - llm-api-service.yaml
   - trainer.yaml
   - web-config.yaml
   - web.yaml
