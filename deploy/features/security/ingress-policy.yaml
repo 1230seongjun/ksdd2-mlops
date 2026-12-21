@@ -82,7 +82,7 @@ spec:
               - {key: app, operator: In, values: [api, inspection-consumer, trainer]}
       ports: [{protocol: TCP, port: 5000}]
 ---
-# trainer: api 가 재학습을 요청한다
+# trainer: api(버튼)와 airflow(주기적)가 재학습을 요청한다
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: trainer}
@@ -93,7 +93,8 @@ spec:
   ingress:
     - from:
         - podSelector:
-            matchLabels: {app: api}
+            matchExpressions:
+              - {key: app, operator: In, values: [api, airflow]}
       ports: [{protocol: TCP, port: 8100}]
 ---
 # DB(CNPG zd-pg): DB 를 쓰는 파드, DB 끼리(복제), CNPG 운영자(상태 확인 8000)
@@ -110,7 +111,7 @@ spec:
             matchExpressions:
               - key: app
                 operator: In
-                values: [api, grafana, mlflow, trainer, inspection-consumer, inspection-publisher, inference-retention]
+                values: [api, grafana, mlflow, trainer, inspection-consumer, inspection-publisher, inference-retention, airflow]
       ports: [{protocol: TCP, port: 5432}]
     - from:
         - podSelector:
@@ -240,6 +241,20 @@ spec:
             matchExpressions:
               - {key: app, operator: In, values: [prometheus]}
       ports: [{protocol: TCP, port: 9102}]
+---
+# airflow: web 만. 로그인 없이 모두 관리자로 받으므로 web(api 의 관리자 확인을 거친 요청) 말고는 막아야 한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: airflow, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {app: airflow}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: web}
+      ports: [{protocol: TCP, port: 8080}]
 ---
 # RabbitMQ 지표 (메시지 5672 는 features/async/rabbitmq.yaml 에서 연다)
 apiVersion: networking.k8s.io/v1
