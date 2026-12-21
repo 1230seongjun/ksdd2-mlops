@@ -1,30 +1,41 @@
-/* 재학습 파이프라인 (retrain-pipeline.js): 흐름 7단계 · 일정 · 모델 승격(카나리) · 기록 */
+/* 재학습 파이프라인 (retrain-pipeline.js): 흐름 그림(SVG) · 일정 · 모델 승격(카나리) · 기록 */
 .rt-pipe { display: grid; gap: var(--space-3); margin-bottom: var(--space-3); }
 .rt-pipe[hidden] { display: none; }
 .rt-pipe h4 { margin: 0 0 var(--space-2); font-size: var(--fs-label); color: var(--muted); }
 .rt-flow-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); font-weight: 600; }
 .rt-flow-head small { color: var(--muted); font-weight: 400; }
-.rt-flow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: none; }
-.rt-node { position: relative; display: grid; align-content: start; gap: 2px; min-width: 0; padding: 10px 10px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); }
-.rt-node:not(:last-child)::after { content: ""; position: absolute; top: 50%; right: -6px; width: 6px; height: 2px; background: var(--line); }
-.rt-node[data-split="true"] { margin-right: 10px; }
-.rt-node[data-split="true"]::after { right: -16px; width: 16px; background: repeating-linear-gradient(90deg, var(--muted) 0 3px, transparent 3px 6px); }
-.rt-node b { font-size: var(--fs-label); }
-.rt-node small { color: var(--muted); font-size: var(--fs-caption); line-height: 1.35; }
-.rt-node em { margin-top: 4px; font-style: normal; font-size: var(--fs-caption); font-weight: 700; color: var(--muted); }
-.rt-dot { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: var(--line); color: var(--ink); font-size: 11px; font-weight: 700; }
-.rt-node[data-state="succeeded"] { border-color: var(--normal-ink); background: var(--normal-bg); }
-.rt-node[data-state="succeeded"] :is(.rt-dot) { background: var(--normal-ink); color: var(--surface); }
-.rt-node[data-state="succeeded"] em { color: var(--normal-ink); }
-.rt-node:is([data-state="running"], [data-state="waiting"]) { border-color: var(--blue); background: var(--blue-soft); }
-.rt-node:is([data-state="running"], [data-state="waiting"]) .rt-dot { background: var(--blue); color: var(--surface); animation: rt-pulse 1.4s var(--ease-change) infinite; }
-.rt-node:is([data-state="running"], [data-state="waiting"]) em { color: var(--blue-ink); }
-.rt-node:is([data-state="failed"], [data-state="aborted"]) { border-color: var(--defect-ink); background: var(--defect-bg); }
-.rt-node:is([data-state="failed"], [data-state="aborted"]) .rt-dot { background: var(--defect-ink); color: var(--surface); }
-.rt-node:is([data-state="failed"], [data-state="aborted"]) em { color: var(--defect-ink); }
-.rt-node:is([data-state="none"], [data-state="skipped"]) { opacity: .55; }
-@keyframes rt-pulse { 50% { opacity: .45; } }
-.rt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--space-3); }
+.rt-map-wrap { overflow-x: auto; border-radius: var(--radius-sm); background: radial-gradient(120% 100% at 30% 20%, color-mix(in srgb, var(--blue) 6%, transparent), transparent 70%); }
+.rt-map { display: block; width: 100%; min-width: 760px; height: auto; }
+.rt-map text { text-anchor: middle; fill: var(--ink); font-family: inherit; }
+.rt-map .rt-zone { text-anchor: start; fill: var(--muted); font-size: 13px; font-weight: 700; }
+.rt-map .rt-t { font-size: 12.5px; font-weight: 700; }
+.rt-map .rt-s { fill: var(--muted); font-size: 10.5px; }
+.rt-map .rt-w[data-state="succeeded"] { fill: var(--normal-ink); font-weight: 700; }
+.rt-map .rt-w:is([data-state="running"], [data-state="waiting"]) { fill: var(--blue-ink); font-weight: 700; }
+.rt-map .rt-w:is([data-state="failed"], [data-state="aborted"]) { fill: var(--defect-ink); font-weight: 700; }
+.rt-divider { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 5; }
+/* 연결선: idle 흐림 · done 초록 · on 파랑 흐름 · bad 빨강 · none 거의 안 보임 */
+.rt-e { fill: none; stroke: color-mix(in srgb, var(--muted) 45%, transparent); stroke-width: 3; stroke-linecap: round; }
+.rt-e[data-edge="done"] { stroke: var(--normal-ink); }
+.rt-e[data-edge="on"] { stroke: var(--blue); stroke-dasharray: 8 6; animation: rt-flow .9s linear infinite; }
+.rt-e[data-edge="bad"] { stroke: var(--defect-ink); }
+.rt-e[data-edge="none"] { stroke-dasharray: 2 6; opacity: .45; }
+@keyframes rt-flow { to { stroke-dashoffset: -14; } }
+.rt-pulse { fill: var(--blue); filter: drop-shadow(0 0 4px var(--blue)); }
+/* 노드: 상태별 테두리 · 바탕 */
+.rt-shape { fill: var(--surface-subtle); stroke: var(--line); stroke-width: 1.5; }
+.rt-back { opacity: .7; }
+.rt-line, .rt-check { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rt-n[data-state="succeeded"] .rt-shape { fill: var(--normal-bg); stroke: var(--normal-ink); }
+.rt-n[data-state="succeeded"] :is(.rt-line, .rt-check) { stroke: var(--normal-ink); }
+.rt-n:is([data-state="running"], [data-state="waiting"]) .rt-shape { fill: var(--blue-soft); stroke: var(--blue); stroke-width: 2; animation: rt-glow 1.6s var(--ease-change) infinite; }
+.rt-n:is([data-state="running"], [data-state="waiting"]) :is(.rt-line, .rt-check) { stroke: var(--blue-ink); }
+.rt-n:is([data-state="failed"], [data-state="aborted"]) .rt-shape { fill: var(--defect-bg); stroke: var(--defect-ink); }
+.rt-n:is([data-state="failed"], [data-state="aborted"]) :is(.rt-line, .rt-check) { stroke: var(--defect-ink); }
+.rt-n:is([data-state="none"], [data-state="skipped"]) { opacity: .45; }
+.rt-n[data-state="pending"] .rt-shape { stroke-dasharray: 4 3; }
+@keyframes rt-glow { 50% { filter: drop-shadow(0 0 6px var(--blue)); } }
+.rt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: var(--space-3); }
 .rt-sched { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
 .rt-sched-title { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
 .rt-sched-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -34,9 +45,6 @@
 .rt-log summary { cursor: pointer; font-weight: 600; font-size: var(--fs-label); }
 .rt-log[open] summary { margin-bottom: var(--space-2); }
 @media (max-width: 1100px) {
-  .rt-flow { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .rt-node::after { display: none; }
-  .rt-node[data-split="true"] { margin-right: 0; }
   .rt-grid { grid-template-columns: minmax(0, 1fr); }
 }
-@media (prefers-reduced-motion: reduce) { .rt-dot { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .rt-e, .rt-shape { animation: none !important; } .rt-pulse { display: none; } }

@@ -22,6 +22,7 @@
 """
 import logging
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta
@@ -58,6 +59,9 @@ KINDS = {
                "summary": "정식 후보: 두 모델 전체 학습, 품질 기준을 통과하면 @challenger 로 등록"},
 }
 FINAL = {"succeeded", "failed", "cancelled", "busy"}
+# 학습 데이터 준비 (containers/app/runtime/build_dataset.py): model/run_training.sh 가 학습 전에 실행하고 결과를 학습 로그에 남긴다
+DATA_LINE = re.compile(r"\[학습 데이터\] (.+)")
+DATA_FAILED = "학습 데이터 준비 실패"
 METRIC_PREFIXES = ("val_", "champion_val_", "best_")
 
 _state = {"thread": None, "last_tick": None, "last_error": None}
@@ -73,7 +77,7 @@ def step(key, label):
 
 
 def initial_steps(kind):
-    steps = [step("trainer", "학습 서버 확인"),
+    steps = [step("trainer", "학습 서버 확인"), step("data", "학습 데이터 준비"),
              step("anomaly", "이상 탐지 학습 (기억 창고만)" if kind == "daily" else "이상 탐지 학습")]
     if kind == "weekly":
         steps += [step("classifier", "결함 분류 학습"), step("register", "품질 기준 · 후보 등록")]
@@ -185,7 +189,7 @@ def start_run(conn, run, trainer_error):
         return
     run["jobs"] = {job["model"]: {"job_id": job["job_id"]}, "batch_id": job.get("batch_id")}
     run["status"], run["started_at"], run["message"] = "running", now(), None
-    set_step(run["steps"], job["model"], "running")
+    set_step(run["steps"], "data", "running")
 
 
 def run_metrics(run_id):
@@ -209,11 +213,18 @@ def follow_run(conn, run, jobs):
         info = run["jobs"].setdefault(model, {})
         info.update({k: job.get(k) for k in ("job_id", "status", "started_at", "finished_at", "duration_seconds",
                                                "registration_status", "registered_model_version", "run_id")})
+        follow_data(info, job)
         status = {"queued": "pending", "running": "running", "stopping": "running",
                   "succeeded": "succeeded"}.get(job["status"], "failed")
+        prep = info.get("data", {}).get("status")
+        if prep == "running":
+            status = "pending"   # 아직 데이터를 만드는 중: 학습은 그다음
+        elif prep == "failed":
+            status = "skipped"   # 데이터 준비에서 멈춰 학습은 시작하지 않음
         set_step(run["steps"], model, status, started_at=job.get("started_at"), finished_at=job.get("finished_at"))
         if job["status"] in FINAL and job.get("run_id") and "metrics" not in info:
             info["metrics"], info["gate_status"], info["gate_reason"] = run_metrics(job["run_id"])
+    set_data_step(run)
     expected = ["anomaly"] if KINDS[run["kind"]]["model"] == "anomaly" else ["anomaly", "classifier"]
     if not all(m in mine and mine[m]["status"] in FINAL for m in expected):
         return
@@ -229,6 +240,43 @@ def follow_run(conn, run, jobs):
         set_step(run["steps"], "register", "succeeded", " · ".join(notes))
     ok = all(mine[m]["status"] == "succeeded" for m in expected)
     finish_run(run, "succeeded" if ok else "failed", None if ok else "학습 작업이 실패하거나 중단됨 (로그는 학습 이력에서)")
+
+
+def read_data_prep(job_id):
+    """학습 로그에서 데이터 준비 결과를 읽는다: (상태, [기록 줄]). 로그를 못 읽으면 None."""
+    try:
+        log = call_training_gpu("GET", f"/jobs/{job_id}/log").get("log", "")
+    except HTTPException:
+        return None
+    if DATA_FAILED in log:
+        return "failed", []
+    lines = DATA_LINE.findall(log)
+    return ("succeeded", lines) if lines else ("running", [])
+
+
+def follow_data(info, job):
+    """작업마다 데이터 준비가 끝날 때까지만 로그를 본다 (끝나면 기록 줄을 저장하고 더 읽지 않는다)."""
+    known = info.get("data", {}).get("status")
+    if known in ("succeeded", "failed") or job["status"] == "queued":
+        return
+    read = read_data_prep(job["job_id"])
+    if read is None:
+        return
+    status, lines = read
+    if status == "running" and job["status"] in FINAL:
+        # 끝난 작업인데 기록 줄이 없다: 준비 명령이 없는 환경이거나 로그가 길어 앞부분이 잘림
+        status = "succeeded" if job["status"] == "succeeded" else "failed"
+    info["data"] = {"status": status, "lines": lines}
+
+
+def set_data_step(run):
+    """두 모델의 데이터 준비를 한 단계로 묶는다. 실패 > 진행 중 > 이상 탐지 완료 순으로 본다."""
+    preps = {m: run["jobs"][m]["data"] for m in ("anomaly", "classifier") if isinstance(run["jobs"].get(m), dict) and "data" in run["jobs"][m]}
+    if not preps:
+        return
+    states = [p["status"] for p in preps.values()]
+    status = "failed" if "failed" in states else "running" if "running" in states else "succeeded"
+    set_step(run["steps"], "data", status, {m: p["lines"] for m, p in preps.items()})
 
 
 def advance_runs(conn):

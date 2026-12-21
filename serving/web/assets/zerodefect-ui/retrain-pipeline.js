@@ -35,35 +35,107 @@
   }
   const ask = (text, fn) => () => { if (window.confirm(text)) fn(); };
 
-  // ---------------------------------------------------------------- 흐름
+  // ---------------------------------------------------------------- 흐름 (모니터링의 검사 흐름처럼 한 장의 그림)
+  // 왼쪽 ① 재학습: 확정 데이터 → 학습 세트 → 이상 탐지 · 결함 분류 → 품질 기준 → 후보 등록 / 기준 미달
+  // 오른쪽 ② 승격: 라인 검사 요청이 모델 서버 3대(운영 2 · 카나리 1)로 나뉨 → 비교 판단 → @champion 또는 취소
+  // 움직이는 점은 지금 진행 중인 구간만 표시한다 (실제 데이터 양이 아니라 진행 여부). 모션 감소 설정이면 멈춘다
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const PATH = {
+    e1: 'M96 150 H146',
+    e2a: 'M208 150 C234 150 234 100 258 100', e2b: 'M208 150 C234 150 234 200 258 200',
+    e3a: 'M376 100 C400 100 400 150 418 150', e3b: 'M376 200 C400 200 400 150 418 150',
+    e4p: 'M472 150 C486 150 486 95 498 95', e4f: 'M472 150 C486 150 486 205 498 205',
+    feed: 'M562 95 C640 95 640 34 700 34 H800 V58',
+    e5c: 'M664 150 C706 150 706 80 748 80', e5a: 'M664 150 H748', e5b: 'M664 150 C706 150 706 220 748 220',
+    e6c: 'M852 80 C886 80 886 150 902 150', e6a: 'M852 150 H902', e6b: 'M852 220 C886 220 886 150 902 150',
+  };
+  const edgeOf = s => ['running', 'waiting'].includes(s) ? 'on' : s === 'succeeded' ? 'done' : ['failed', 'aborted'].includes(s) ? 'bad' : s === 'none' ? 'none' : 'idle';
+  const pulses = (d, n, dur) => Array.from({length: n}, (_, i) =>
+    `<circle r="4" class="rt-pulse"><animateMotion dur="${dur}s" begin="${(i * dur / n).toFixed(2)}s" repeatCount="indefinite" path="${d}"/></circle>`).join('');
+  const word = s => STEP[s] || '대기';
+
   function flow(run, rollout) {
     const steps = Object.fromEntries((run?.steps || []).map(s => [s.key, s]));
     const daily = run?.kind === 'daily';
     const live = rollout?.status === 'canary';
-    const nodes = [
-      ['데이터 준비', '작업자가 확정한 검사 결과로 학습 세트를 다시 만든다 (학습 시작 때)', ['running', 'succeeded', 'failed'].includes(steps.anomaly?.status) ? 'succeeded' : steps.trainer?.status],
-      ['이상 탐지 학습', daily ? '미세조정 없이 기억 창고만 새로' : '미세조정 + 기억 창고', steps.anomaly?.status],
-      ['결함 분류 학습', '결함 색 · 위치', daily ? 'none' : steps.classifier?.status],
-      ['품질 기준 비교', '같은 검증 세트로 운영 모델과 1:1', daily ? 'none' : steps.register?.status],
-      ['후보 등록', '@challenger', daily ? 'none' : steps.register?.status],
-      ['카나리', '모델 서버 1대만 새 모델', live ? 'running' : rollout ? (rollout.status === 'aborted' ? 'aborted' : 'succeeded') : 'pending'],
-      ['운영 반영', '@champion · 30초 안에 교체', live || !rollout ? 'pending' : rollout.status === 'promoted' ? 'succeeded' : 'skipped'],
-    ];
-    const list = el('ol', {className: 'rt-flow'});
-    nodes.forEach(([label, note, status], i) => {
-      const s = status || 'pending';
-      const item = el('li', {className: 'rt-node'}, el('span', {className: 'rt-dot', textContent: String(i + 1)}),
-        el('b', {textContent: label}), el('small', {textContent: note}), el('em', {textContent: STEP[s] || s}));
-      item.dataset.state = s;
-      if (i === 4) item.dataset.split = 'true';   // 여기까지 재학습, 다음부터 승격
-      list.append(item);
-    });
+    const reg = steps.register?.detail || '';
+    // 데이터 준비: 학습 로그의 [학습 데이터] 줄 (retrain_engine.follow_data). 예전 기록은 학습 시작 여부로 짐작
+    const prep = steps.data;
+    const prepLines = prep?.detail && typeof prep.detail === 'object' ? Object.values(prep.detail).flat() : [];
+    const added = (prep?.detail?.anomaly || []).reduce((n, line) => n + Number(line.match(/작업자 확정 (\d+)장/)?.[1] || 0), 0);
+    const st = {
+      data: prep ? (prep.status === 'pending' ? steps.trainer?.status || 'pending' : prep.status)
+        : ['running', 'succeeded', 'failed'].includes(steps.anomaly?.status) ? 'succeeded' : steps.trainer?.status || 'pending',
+      anomaly: steps.anomaly?.status || 'pending',
+      classifier: daily ? 'none' : steps.classifier?.status || 'pending',
+      gate: daily ? 'none' : steps.register?.status || 'pending',
+    };
+    st.pass = daily ? 'none' : /후보 등록/.test(reg) ? 'succeeded' : 'pending';
+    st.fail = daily ? 'none' : /기준 미달|등록 안 됨/.test(reg) ? 'failed' : 'pending';
+    st.canary = live ? 'running' : rollout ? ({promoted: 'succeeded', aborted: 'aborted', rolled_back: 'skipped'}[rollout.status] || 'pending') : 'pending';
+    const champ = data.aliases?.detector?.champion;
+    const vStable = live ? rollout.detector_from : champ, vCanary = live ? rollout.detector_to : champ;
+    const left = live ? Math.max(0, (new Date(rollout.decide_at) - Date.now()) / 1000) : null;
+    const verdict = live ? `판단까지 ${span(left)}` : !rollout ? '승격 대기' : rollout.status === 'promoted' ? `운영 반영 ${ver(rollout.detector_to)}`
+      : rollout.status === 'aborted' ? '취소 · 운영 그대로' : `되돌림 ${ver(rollout.detector_to)}`;
+    const edge = {e1: edgeOf(st.data), e2a: edgeOf(st.anomaly), e2b: edgeOf(st.classifier), e3a: edgeOf(st.gate),
+      e3b: edgeOf(st.gate), e4p: edgeOf(st.pass), e4f: st.fail === 'failed' ? 'bad' : edgeOf(st.fail),
+      feed: daily ? 'none' : live ? 'on' : rollout?.status === 'promoted' ? 'done' : 'idle'};   // 일별은 후보를 만들지 않는다
+    for (const k of ['e5c', 'e5a', 'e5b', 'e6c', 'e6a', 'e6b']) edge[k] = live ? 'on' : 'idle';
+    const moving = [];
+    if (edge.e1 === 'on') moving.push(pulses(PATH.e1, 2, 1.2));
+    if (edge.e2a === 'on') moving.push(pulses(PATH.e2a, 2, 1.4));
+    if (edge.e2b === 'on') moving.push(pulses(PATH.e2b, 2, 1.4));
+    if (edge.e3b === 'on' || edge.e3a === 'on') moving.push(pulses(PATH.e3a, 1, 1.4), pulses(PATH.e3b, 1, 1.4));
+    if (live && !daily) moving.push(pulses(PATH.feed, 1, 3));
+    if (live) moving.push(pulses(PATH.e5c, 1, 2.4), pulses(PATH.e5a, 2, 2.4), pulses(PATH.e5b, 2, 2.4),
+      pulses(PATH.e6c, 1, 2.4), pulses(PATH.e6a, 2, 2.4), pulses(PATH.e6b, 2, 2.4));
+    const box = (key, x, y, w, h, title, sub, state) => `<g class="rt-n" data-state="${state}" data-key="${key}">
+      <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" class="rt-shape"/>
+      <text x="${x + w / 2}" y="${y + h / 2 - 3}" class="rt-t">${esc(title)}</text>
+      <text x="${x + w / 2}" y="${y + h / 2 + 13}" class="rt-s">${esc(sub)}</text></g>`;
+    const under = (x, y, title, sub, state) => `<text x="${x}" y="${y}" class="rt-t">${esc(title)}</text><text x="${x}" y="${y + 16}" class="rt-s rt-w" data-state="${state}">${esc(sub)}</text>`;
+    const svg = `<svg viewBox="0 0 1000 262" class="rt-map" role="img" aria-label="${esc(`재학습 흐름: 데이터 ${word(st.data)}, 이상 탐지 ${word(st.anomaly)}, 결함 분류 ${word(st.classifier)}, 품질 기준 ${word(st.gate)}, 카나리 ${word(st.canary)}, ${verdict}`)}">
+      <text x="18" y="20" class="rt-zone">① 재학습 ${run ? (daily ? '· 일별 (가벼운 학습)' : '· 주별 (정식 후보)') : ''}</text>
+      <text x="604" y="20" class="rt-zone">② 승격 · 카나리</text>
+      <line x1="584" y1="8" x2="584" y2="254" class="rt-divider"/>
+      ${Object.entries(PATH).map(([k, d]) => `<path d="${d}" class="rt-e" data-edge="${edge[k]}"/>`).join('')}
+      <g class="rt-n" data-state="${st.data}" data-key="data"><title>${esc(prepLines.length ? prepLines.join('\n') : '작업자가 재검토에서 확정한 검사 기록 (review_status = finalized)')}</title>
+        <path d="M26 129 V171 A34 9 0 0 0 94 171 V129" class="rt-shape"/><ellipse cx="60" cy="129" rx="34" ry="9" class="rt-shape rt-cap"/>
+        <path d="M26 143 A34 9 0 0 0 94 143 M26 157 A34 9 0 0 0 94 157" class="rt-line"/></g>
+      ${under(60, 202, '확정 데이터', prepLines.length ? `작업자 확정 ${added}장` : word(st.data), st.data)}
+      <g class="rt-n" data-state="${st.data}" data-key="set"><title>${esc(prepLines.length ? prepLines.join('\n') : '학습 시작 때 기본 데이터 + 작업자 확정 이미지로 학습 폴더를 다시 만든다 (build_dataset.py)')}</title>
+        <rect x="158" y="124" width="44" height="34" rx="4" class="rt-shape rt-back"/><rect x="152" y="131" width="44" height="34" rx="4" class="rt-shape rt-back"/>
+        <rect x="146" y="138" width="44" height="34" rx="4" class="rt-shape"/></g>
+      ${under(176, 202, '학습 세트', {running: '만드는 중', waiting: '학습 서버 기다림', failed: '준비 실패', succeeded: prepLines.length ? '기본 + 확정 합침' : '완료'}[st.data] || '학습 시작 때 다시 만듦', st.data)}
+      ${box('anomaly', 258, 75, 118, 50, '이상 탐지', `${daily ? '기억 창고만' : '미세조정'} · ${word(st.anomaly)}`, st.anomaly)}
+      ${box('classifier', 258, 175, 118, 50, '결함 분류', daily ? '일별은 안 함' : `색 · 위치 · ${word(st.classifier)}`, st.classifier)}
+      <g class="rt-n" data-state="${st.gate}" data-key="gate"><polygon points="445,123 472,150 445,177 418,150" class="rt-shape"/>
+        <path d="M434 150 l7 7 l13 -14" class="rt-check"/></g>
+      ${under(445, 202, '품질 기준', daily ? '일별은 안 함' : word(st.gate), st.gate)}
+      ${box('pass', 498, 72, 64, 46, daily ? '등록 안 함' : '후보 등록', daily ? 'MLflow 기록만' : '@challenger', st.pass)}
+      ${box('fail', 498, 182, 64, 46, '기준 미달', daily ? '—' : '등록 안 함', st.fail)}
+      <text x="806" y="27" class="rt-s">${live ? `새 모델 ${esc(ver(vCanary))} → 카나리` : '@canary'}</text>
+      <g class="rt-n" data-state="${live ? 'running' : 'pending'}" data-key="src"><circle cx="642" cy="150" r="22" class="rt-shape"/>
+        <path d="M631 143 h22 M631 150 h22 M631 157 h14" class="rt-line"/></g>
+      ${under(642, 196, '라인 검사 요청', '요청마다 서버로 나뉨', live ? 'running' : 'pending')}
+      ${box('canary', 748, 58, 104, 44, `카나리 서버 ${esc(ver(vCanary))}`, live ? '새 모델 · 약 1/3' : '운영 모델과 같음', st.canary === 'aborted' ? 'aborted' : live ? 'running' : 'pending')}
+      ${box('s1', 748, 128, 104, 44, `운영 서버 ${esc(ver(vStable))}`, '@champion', 'succeeded')}
+      ${box('s2', 748, 198, 104, 44, `운영 서버 ${esc(ver(vStable))}`, '@champion (HPA)', 'succeeded')}
+      <g class="rt-n" data-state="${st.canary}" data-key="judge"><circle cx="928" cy="150" r="26" class="rt-shape"/>
+        <path d="M914 156 l8 -10 l8 6 l10 -14" class="rt-check"/></g>
+      ${under(928, 196, '비교 판단', verdict, st.canary)}
+      ${moving.join('')}
+    </svg>`;
+    const wrap = el('div', {className: 'rt-map-wrap'});
+    wrap.innerHTML = svg;
     const head = run
-      ? `${run.kind === 'daily' ? '일별' : '주별'} 재학습 #${run.id} (${run.trigger === 'schedule' ? '일정' : '수동'}) · ${when(run.created_at)}`
+      ? `${daily ? '일별' : '주별'} 재학습 #${run.id} (${run.trigger === 'schedule' ? '일정' : '수동'}) · ${when(run.created_at)}`
       : '아직 재학습 기록이 없습니다';
     return el('div', {className: 'rt-flow-wrap'},
-      el('div', {className: 'rt-flow-head'}, el('span', {textContent: head}), el('small', {textContent: '1~5 재학습 · 6~7 승격 (카나리는 가장 최근 승격 기준)'})),
-      list, run?.message ? el('p', {className: 'hint', textContent: run.message}) : '');
+      el('div', {className: 'rt-flow-head'}, el('span', {textContent: head}),
+        el('small', {textContent: '움직이는 점 = 지금 진행 중인 구간 · ② 는 가장 최근 승격 기준'})),
+      wrap, run?.message ? el('p', {className: 'hint', textContent: run.message}) : '');
   }
 
   // ---------------------------------------------------------------- 일정
