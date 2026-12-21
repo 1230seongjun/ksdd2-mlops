@@ -38,6 +38,7 @@ spec:
   params:
     - {name: registry, type: string}
     - {name: name, type: string, default: zd-torch-base-cpu}
+    - {name: pip_index, type: string, default: "", description: "사내 devpi 주소. 비우면 PyPI (ci/README.md)"}
   workspaces:
     - {name: source}
   results:
@@ -64,7 +65,13 @@ spec:
         set -eu
         base=$(cat "$(results.image.path)")
         buildah pull -q --tls-verify=false "docker://$base" && exit 0
-        buildah build --format oci --network host --tls-verify=false -f "containers/$(params.name)/Containerfile" -t "$base" .
+        # devpi 주소가 있으면 그곳에서만 받는다 (PyTorch 인터넷 주소는 비움)
+        index="$(params.pip_index)"
+        if [ -n "$index" ]; then
+          host=$(printf %s "$index" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')
+          set -- --build-arg "PIP_INDEX_URL=$index" --build-arg "PIP_TRUSTED_HOST=$host" --build-arg PIP_EXTRA_INDEX_URL=
+        fi
+        buildah build --format oci --network host --tls-verify=false "$@" -f "containers/$(params.name)/Containerfile" -t "$base" .
         buildah push --retry 3 --tls-verify=false "$base" "docker://$base"
 ---
 apiVersion: tekton.dev/v1

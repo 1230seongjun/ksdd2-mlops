@@ -3,6 +3,8 @@ apiVersion: tekton.dev/v1
 kind: Task
 metadata: {name: test}
 spec:
+  params:
+    - {name: pip_index, type: string, default: "", description: "사내 devpi 주소. 비우면 PyPI (ci/README.md)"}
   workspaces:
     - {name: source, readOnly: true}
   stepTemplate:
@@ -16,6 +18,10 @@ spec:
       script: |
         #!/bin/sh
         set -eu
+        index="$(params.pip_index)"
+        if [ -n "$index" ]; then
+          export PIP_INDEX_URL="$index" PIP_TRUSTED_HOST=$(printf %s "$index" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')
+        fi
         pip install -q --disable-pip-version-check --root-user-action=ignore pytest==9.2.0
         python -m pytest -q -rs -p no:cacheprovider serving/tests
     # Argo CD 와 같은 옵션으로 렌더링 (platform 저장소 addons.yaml 의 kustomize.buildOptions)

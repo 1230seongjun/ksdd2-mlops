@@ -27,6 +27,24 @@ infra/local/up.sh --build
 
 베이스 이미지를 zot에서 받으려면 서버의 `/etc/containers/registries.conf.d/`에 미러를 설정합니다(저장소와 무관).
 
+### Tekton 에서 devpi 쓰기 (기본은 꺼짐)
+
+Tekton 은 기본으로 PyPI · PyTorch 에서 라이브러리를 받습니다. 사내 devpi 를 쓰려면 아래 두 곳의 `pip_index` 기본값에 주소를 넣습니다.
+
+- `ci/tekton/test.yaml` (PR 검사의 pytest)
+- `ci/tekton/pipeline.yaml` 의 `base-image` (기반 이미지)
+
+주소 예: `http://pypi.zerodefect.internal:3141/zerodefect/internal/+simple/`
+
+켜기 전에 할 일:
+
+1. devpi 를 띄우고(`platform` 저장소 `repo-server/devpi/`), 클러스터 CoreDNS 에 `pypi.zerodefect.internal` 을 등록합니다.
+2. 인터넷이 되는 곳에서 `ci/devpi/fetch.sh` 로 라이브러리를 받습니다. 목록은 `ci/devpi/packages/` 에 있습니다.
+3. 사내망에서 `ci/devpi/upload.sh` 로 devpi 의 `zerodefect/internal` 에 올립니다.
+
+켠 뒤 새 라이브러리를 넣거나 버전을 바꿀 때는 devpi 에 먼저 올리고 `containers/app/requirements.txt` 를 고칩니다.
+devpi 에 없으면 빌드가 `No matching distribution found` 로 멈춥니다.
+
 ## 3. 데이터셋 · 모델을 자기 Gitea에 두려면 (빈 저장소 `ksdd2-assets`를 만든 뒤)
 
 ```bash
