@@ -1,157 +1,168 @@
-// 재학습 탭 위쪽: 재학습 흐름 · 일정(일별 · 주별) · 실행 기록 · 모델 승격(카나리) · 되돌리기.
-// 데이터: /api/retrain/overview (retrain_engine.py). retrain 피처가 없는 환경은 enabled=false 라 아무것도 그리지 않는다.
+// 재학습 탭 (#panel-training). 위쪽 전환 버튼으로 [재학습] 과 [모델 배포] 를 나눠 보여 준다.
+// - 이 파일: 공통 도구 · /api/retrain/overview 조회 · 전환 버튼 · 재학습 보기 (4단계 그림 · 지금 학습 시작 · 최근 학습 · 자동 일정)
+// - model-deploy.js: 모델 배포 보기 (카나리 그림 · 숫자 3개 · 버튼). 이 파일이 불러오고, 같은 조회 결과를 받아 그린다
+// 기존 학습 서버 카드들(session.js · training-insight.js 가 그림)은 id 를 그대로 둔 채 "학습 서버 상세" 접기 안으로 옮긴다 (공용 파일은 그대로).
+// retrain 피처가 없는 환경은 enabled=false 라 전환 버튼과 그림을 숨기고 상세를 펼쳐 둔다.
 // 재학습 탭을 처음 열 때 불러온다 (session.js LAZY). 모양은 styles/retrain-pipeline.css.
 (() => {
   const panel = document.getElementById('panel-training');
   if (!panel || !window.ZeroDefectQuery || !window.ZeroDefectUI) return;
   const {el, badge, table, when} = ZeroDefectUI;
-  const pct = v => v == null ? '—' : `${(v * 100).toFixed(1)}%`;
-  const ms = v => v == null ? '—' : `${Math.round(v)}ms`;
-  const span = s => s == null ? '—' : s < 60 ? `${Math.round(s)}초` : s < 3600 ? `${Math.floor(s / 60)}분` : `${Math.floor(s / 3600)}시간 ${Math.round(s / 60 % 60)}분`;
-  const WEEK = ['월', '화', '수', '목', '금', '토', '일'];
-  const RUN = {queued: ['대기', 'review'], running: ['진행 중', 'review'], succeeded: ['완료', 'normal'], failed: ['실패', 'defect'], skipped: ['건너뜀', '']};
+
+  // ---------------------------------------------------------------- 공통 도구 (model-deploy.js 와 같이 씀)
   const STEP = {pending: '대기', waiting: '기다리는 중', running: '진행 중', succeeded: '완료', failed: '실패', skipped: '건너뜀', aborted: '취소', none: '해당 없음'};
-  const ROLL = {canary: ['카나리 진행 중', 'review'], promoted: ['운영 반영', 'normal'], aborted: ['취소', 'defect'], rolled_back: ['되돌림', 'untyped']};
-  const ver = v => v ? `v${v}` : '없음';
-
-  let data = null, picked = null, busy = false;
-  const root = el('section', {className: 'card rt-pipe', id: 'retrain-pipeline', hidden: true});
-  root.setAttribute('aria-labelledby', 'rt-pipe-title');
-  document.getElementById('training-feedback')?.after(root);
-  const message = el('p', {className: 'status', role: 'status'});
-
-  async function send(url, method, body, done) {
-    if (busy) return;
-    busy = true; message.textContent = '처리 중입니다.'; message.classList.remove('error');
-    try {
-      const response = await fetch(url, {method, credentials: 'same-origin', cache: 'no-store',
-        headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined});
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : `요청 실패 (HTTP ${response.status})`);
-      message.textContent = done;
-    } catch (error) {
-      message.textContent = error.message; message.classList.add('error');
-    } finally { busy = false; poller.refresh(); }
-  }
-  const ask = (text, fn) => () => { if (window.confirm(text)) fn(); };
-
-  // ---------------------------------------------------------------- 흐름 (모니터링의 검사 흐름처럼 한 장의 그림)
-  // 왼쪽 ① 재학습: 확정 데이터 → 학습 세트 → 이상 탐지 · 결함 분류 → 품질 기준 → 후보 등록 / 기준 미달
-  // 오른쪽 ② 승격: 라인 검사 요청이 모델 서버 3대(운영 2 · 카나리 1)로 나뉨 → 비교 판단 → @champion 또는 취소
-  // 움직이는 점은 지금 진행 중인 구간만 표시한다 (실제 데이터 양이 아니라 진행 여부). 모션 감소 설정이면 멈춘다
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-  const PATH = {
-    e1: 'M96 150 H146',
-    e2a: 'M208 150 C234 150 234 100 258 100', e2b: 'M208 150 C234 150 234 200 258 200',
-    e3a: 'M376 100 C400 100 400 150 418 150', e3b: 'M376 200 C400 200 400 150 418 150',
-    e4p: 'M472 150 C486 150 486 95 498 95', e4f: 'M472 150 C486 150 486 205 498 205',
-    feed: 'M562 95 C640 95 640 34 700 34 H800 V58',
-    e5c: 'M664 150 C706 150 706 80 748 80', e5a: 'M664 150 H748', e5b: 'M664 150 C706 150 706 220 748 220',
-    e6c: 'M852 80 C886 80 886 150 902 150', e6a: 'M852 150 H902', e6b: 'M852 220 C886 220 886 150 902 150',
+  const active = s => ['running', 'waiting'].includes(s);
+  const kit = {
+    el, badge, table, when, esc, active, STEP,
+    pct: v => v == null ? '—' : `${(v * 100).toFixed(1)}%`,
+    ms: v => v == null ? '—' : `${Math.round(v)}ms`,
+    span: s => s == null ? '—' : s < 60 ? `${Math.round(s)}초` : s < 3600 ? `${Math.floor(s / 60)}분` : `${Math.floor(s / 3600)}시간 ${Math.round(s / 60 % 60)}분`,
+    ver: v => v ? `v${v}` : '없음',
+    pair: (d, c) => `탐지 ${kit.ver(d)} · 분류 ${kit.ver(c)}`,
+    word: s => STEP[s] || '대기',
+    // 그림 (SVG). 움직이는 점 = 지금 진행 중인 구간 (실제 데이터 양이 아니라 진행 여부). 모션 감소 설정이면 멈춘다 (CSS)
+    // 어떤 단계로 들어가는 선의 색: 그 단계가 진행 중이면 흐름(점이 움직임), 아니면 그 단계의 결과
+    into: b => active(b) ? 'on' : b === 'succeeded' ? 'done' : ['failed', 'aborted'].includes(b) ? 'bad' : b === 'none' ? 'none' : 'idle',
+    pulses: (d, n, dur) => Array.from({length: n}, (_, i) =>
+      `<circle r="4" class="rt-pulse"><animateMotion dur="${dur}s" begin="${(i * dur / n).toFixed(2)}s" repeatCount="indefinite" path="${d}"/></circle>`).join(''),
+    box: (key, x, y, w, h, title, sub, state, tip) => `<g class="rt-n" data-state="${state}" data-key="${key}">${tip ? `<title>${esc(tip)}</title>` : ''}
+      <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" class="rt-shape"/>
+      <text x="${x + w / 2}" y="${y + h / 2 - 3}" class="rt-t">${esc(title)}</text>
+      <text x="${x + w / 2}" y="${y + h / 2 + 13}" class="rt-s">${esc(sub)}</text></g>`,
+    under: (x, y, title, sub, state) => `<text x="${x}" y="${y}" class="rt-t">${esc(title)}</text><text x="${x}" y="${y + 16}" class="rt-s rt-w" data-state="${state}">${esc(sub)}</text>`,
+    lines: (paths, states) => Object.entries(paths).map(([k, d]) => `<path d="${d}" class="rt-e" data-edge="${states[k]}"/>`).join(''),
+    picture(svg, label) {
+      const wrap = el('div', {className: 'rt-map-wrap'});
+      wrap.innerHTML = svg;
+      wrap.firstElementChild.setAttribute('aria-label', label);
+      return wrap;
+    },
+    ask: (text, fn) => () => { if (window.confirm(text)) fn(); },
+    async send(url, method, body, done, message) {
+      if (busy) return;
+      busy = true; message.textContent = '처리 중입니다.'; message.classList.remove('error');
+      try {
+        const response = await fetch(url, {method, credentials: 'same-origin', cache: 'no-store',
+          headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined});
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : `요청 실패 (HTTP ${response.status})`);
+        message.textContent = done;
+      } catch (error) {
+        message.textContent = error.message; message.classList.add('error');
+      } finally { busy = false; poller.refresh(); }
+    },
+    show: name => show(name),
+    deploy: null,   // model-deploy.js 가 {root, render(data)} 를 넣는다
   };
-  const edgeOf = s => ['running', 'waiting'].includes(s) ? 'on' : s === 'succeeded' ? 'done' : ['failed', 'aborted'].includes(s) ? 'bad' : s === 'none' ? 'none' : 'idle';
-  const pulses = (d, n, dur) => Array.from({length: n}, (_, i) =>
-    `<circle r="4" class="rt-pulse"><animateMotion dur="${dur}s" begin="${(i * dur / n).toFixed(2)}s" repeatCount="indefinite" path="${d}"/></circle>`).join('');
-  const word = s => STEP[s] || '대기';
+  window.ZeroDefectRetrain = kit;
+  const {ver, word, into, pulses, box, under, lines, picture, send, ask} = kit;
+  let data = null, picked = null, busy = false, directJob = null, seenSelected;
 
-  function flow(run, rollout, traffic) {
+  // ---------------------------------------------------------------- 화면 배치: 전환 버튼 · 재학습 그림 · 접힌 학습 서버 상세
+  const NAMES = {train: '재학습', deploy: '모델 배포'};
+  const tabs = Object.fromEntries(Object.entries(NAMES).map(([key, label]) => [key, el('button', {type: 'button', textContent: label})]));
+  const switcher = el('div', {className: 'rt-switch', hidden: true}, ...Object.values(tabs));
+  switcher.setAttribute('aria-label', '재학습 화면 나누기');
+  for (const [key, button] of Object.entries(tabs)) button.onclick = () => show(key);
+  function show(name) {
+    panel.classList.toggle('rt-deploy-view', name === 'deploy');   // 모델 배포 보기: 재학습 쪽 내용은 CSS 로만 숨긴다
+    for (const [key, button] of Object.entries(tabs)) button.setAttribute('aria-pressed', String(key === name));
+  }
+  show('train');
+  panel.querySelector('.tr-head')?.before(switcher);
+  const trainRoot = el('section', {className: 'card rt-pipe', id: 'retrain-pipeline', hidden: true});
+  trainRoot.setAttribute('aria-labelledby', 'rt-pipe-title');
+  document.getElementById('training-feedback')?.after(trainRoot);
+  const more = el('details', {id: 'training-more'}, el('summary', {textContent: '학습 서버 상세: 운영 · 후보 모델 · 진행률 · 성능 비교 · 학습 이력 · 로그 · 학습 데이터'}));
+  const cards = ['.training-top-grid', '.training-results', '#training-insight'].map(s => panel.querySelector(`:scope > ${s}`)).filter(Boolean);
+  if (cards.length) { cards[0].before(more); more.append(...cards); }
+  const trainMessage = el('p', {className: 'status', role: 'status'});
+
+  // ---------------------------------------------------------------- 재학습 흐름 (4단계)
+  const RUN = {queued: ['대기', 'review'], running: ['진행 중', 'review'], succeeded: ['완료', 'normal'], failed: ['실패', 'defect'], skipped: ['건너뜀', '']};
+  const KIND = {daily: '일별 (가벼운 학습)', weekly: '주별 (정식 후보)'};
+  const MODEL = {anomaly: '이상 탐지', classifier: '결함 분류', both: '두 모델'};
+  const WEEK = ['월', '화', '수', '목', '금', '토', '일'];
+  const TRAIN_PATH = {d2t: 'M150 100 H250', t2q: 'M450 100 H535', q2c: 'M595 100 H690'};
+  function trainStates(run) {
     const steps = Object.fromEntries((run?.steps || []).map(s => [s.key, s]));
     const daily = run?.kind === 'daily';
-    const waiting = rollout?.status === 'canary' && rollout.result?.verdict === 'passed';   // 기준 통과 · 사람이 운영 반영 대기
-    const live = rollout?.status === 'canary' && !waiting;
     const reg = steps.register?.detail || '';
-    // 데이터 준비: 학습 로그의 [학습 데이터] 줄 (retrain_engine.follow_data). 예전 기록은 학습 시작 여부로 짐작
+    // 데이터 준비: 학습 서버 결과 파일(또는 예전 로그)의 [학습 데이터] 줄 (retrain_schedule.follow_data). 예전 기록은 학습 시작 여부로 짐작
     const prep = steps.data;
     const prepLines = prep?.detail && typeof prep.detail === 'object' ? Object.values(prep.detail).flat() : [];
     const added = (prep?.detail?.anomaly || []).reduce((n, line) => n + Number(line.match(/작업자 확정 (\d+)장/)?.[1] || 0), 0);
-    const st = {
-      data: prep ? (prep.status === 'pending' ? steps.trainer?.status || 'pending' : prep.status)
-        : ['running', 'succeeded', 'failed'].includes(steps.anomaly?.status) ? 'succeeded' : steps.trainer?.status || 'pending',
-      anomaly: steps.anomaly?.status || 'pending',
-      classifier: daily ? 'none' : steps.classifier?.status || 'pending',
-      gate: daily ? 'none' : steps.register?.status || 'pending',
+    const dataState = prep ? (prep.status === 'pending' ? steps.trainer?.status || 'pending' : prep.status)
+      : ['running', 'succeeded', 'failed'].includes(steps.anomaly?.status) ? 'succeeded' : steps.trainer?.status || 'pending';
+    const parts = [['탐지', steps.anomaly?.status || 'pending'], ...(daily ? [] : [['분류', steps.classifier?.status || 'pending']])];   // 이상 탐지 · 결함 분류
+    const ss = parts.map(([, s]) => s);
+    const train = ss.includes('failed') ? 'failed' : ss.includes('running') ? 'running'
+      : ss.every(s => ['succeeded', 'skipped'].includes(s)) ? (ss.includes('succeeded') ? 'succeeded' : 'skipped')
+      : ss.includes('succeeded') ? 'running' : 'pending';   // 이상 탐지가 끝나고 결함 분류를 기다리는 사이도 '학습 중'
+    const quality = daily ? 'none' : steps.register?.status || 'pending';
+    const cand = daily ? 'none' : /후보 등록/.test(reg) ? 'succeeded' : /기준 미달|등록 안 됨/.test(reg) ? 'failed' : 'pending';
+    return {
+      st: {data: dataState, train, quality, cand}, daily, reg,
+      dataTip: prepLines.length ? prepLines.join('\n') : '작업자가 재검토에서 확정한 검사 기록 + 기본 데이터로 학습 폴더를 다시 만든다',
+      dataSub: prepLines.length ? `작업자 확정 ${added}장 추가` : {running: '모으는 중', waiting: '학습 서버 기다림', failed: '준비 실패', skipped: '서버에 있는 데이터 사용'}[dataState] || '학습 시작 때 모음',
+      trainSub: parts.map(([name, s]) => `${name} ${word(s)}`).join(' · '),
     };
-    st.pass = daily ? 'none' : /후보 등록/.test(reg) ? 'succeeded' : 'pending';
-    st.fail = daily ? 'none' : /기준 미달|등록 안 됨/.test(reg) ? 'failed' : 'pending';
-    st.canary = live ? 'running' : waiting ? 'waiting' : rollout ? ({promoted: 'succeeded', aborted: 'aborted', rolled_back: 'skipped'}[rollout.status] || 'pending') : 'pending';
-    const champ = data.aliases?.detector?.champion;
-    const vStable = live ? rollout.detector_from : champ, vCanary = live ? rollout.detector_to : champ;
-    const left = live ? Math.max(0, (new Date(rollout.decide_at) - Date.now()) / 1000) : null;
-    const verdict = live ? `판단까지 ${span(left)}` : waiting ? '통과 · 사람 반영 대기' : !rollout ? '승격 대기' : rollout.status === 'promoted' ? `운영 반영 ${ver(rollout.detector_to)}`
-      : rollout.status === 'aborted' ? '취소 · 운영 그대로' : `되돌림 ${ver(rollout.detector_to)}`;
-    const edge = {e1: edgeOf(st.data), e2a: edgeOf(st.anomaly), e2b: edgeOf(st.classifier), e3a: edgeOf(st.gate),
-      e3b: edgeOf(st.gate), e4p: edgeOf(st.pass), e4f: st.fail === 'failed' ? 'bad' : edgeOf(st.fail),
-      feed: daily ? 'none' : live ? 'on' : rollout?.status === 'promoted' ? 'done' : 'idle'};   // 일별은 후보를 만들지 않는다
-    // 라인 → 서버: 최근 1분에 검사가 있으면 카나리가 없어도 흐름 (카나리 서버도 운영 모델로 검사). 서버 → 비교 판단: 카나리 중에만
-    const flowing = live || traffic > 0;
-    for (const k of ['e5c', 'e5a', 'e5b']) edge[k] = flowing ? 'on' : 'idle';
-    for (const k of ['e6c', 'e6a', 'e6b']) edge[k] = live ? 'on' : 'idle';
-    const moving = [];
-    if (edge.e1 === 'on') moving.push(pulses(PATH.e1, 2, 1.2));
-    if (edge.e2a === 'on') moving.push(pulses(PATH.e2a, 2, 1.4));
-    if (edge.e2b === 'on') moving.push(pulses(PATH.e2b, 2, 1.4));
-    if (edge.e3b === 'on' || edge.e3a === 'on') moving.push(pulses(PATH.e3a, 1, 1.4), pulses(PATH.e3b, 1, 1.4));
-    if (live && !daily) moving.push(pulses(PATH.feed, 1, 3));
-    if (flowing) moving.push(pulses(PATH.e5c, 1, 2.4), pulses(PATH.e5a, 2, 2.4), pulses(PATH.e5b, 2, 2.4));
-    if (live) moving.push(pulses(PATH.e6c, 1, 2.4), pulses(PATH.e6a, 2, 2.4), pulses(PATH.e6b, 2, 2.4));
-    const box = (key, x, y, w, h, title, sub, state) => `<g class="rt-n" data-state="${state}" data-key="${key}">
-      <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" class="rt-shape"/>
-      <text x="${x + w / 2}" y="${y + h / 2 - 3}" class="rt-t">${esc(title)}</text>
-      <text x="${x + w / 2}" y="${y + h / 2 + 13}" class="rt-s">${esc(sub)}</text></g>`;
-    const under = (x, y, title, sub, state) => `<text x="${x}" y="${y}" class="rt-t">${esc(title)}</text><text x="${x}" y="${y + 16}" class="rt-s rt-w" data-state="${state}">${esc(sub)}</text>`;
-    const svg = `<svg viewBox="0 0 1000 262" class="rt-map" role="img" aria-label="${esc(`재학습 흐름: 데이터 ${word(st.data)}, 이상 탐지 ${word(st.anomaly)}, 결함 분류 ${word(st.classifier)}, 품질 기준 ${word(st.gate)}, 카나리 ${word(st.canary)}, ${verdict}`)}">
-      <text x="18" y="20" class="rt-zone">① 재학습 ${run ? (daily ? '· 일별 (가벼운 학습)' : '· 주별 (정식 후보)') : ''}</text>
-      <text x="604" y="20" class="rt-zone">② 승격 · 카나리</text>
-      <line x1="584" y1="8" x2="584" y2="254" class="rt-divider"/>
-      ${Object.entries(PATH).map(([k, d]) => `<path d="${d}" class="rt-e" data-edge="${edge[k]}"/>`).join('')}
-      <g class="rt-n" data-state="${st.data}" data-key="data"><title>${esc(prepLines.length ? prepLines.join('\n') : '작업자가 재검토에서 확정한 검사 기록 (review_status = finalized)')}</title>
-        <path d="M26 129 V171 A34 9 0 0 0 94 171 V129" class="rt-shape"/><ellipse cx="60" cy="129" rx="34" ry="9" class="rt-shape rt-cap"/>
-        <path d="M26 143 A34 9 0 0 0 94 143 M26 157 A34 9 0 0 0 94 157" class="rt-line"/></g>
-      ${under(60, 202, '확정 데이터', prepLines.length ? `작업자 확정 ${added}장` : word(st.data), st.data)}
-      <g class="rt-n" data-state="${st.data}" data-key="set"><title>${esc(prepLines.length ? prepLines.join('\n') : '학습 시작 때 기본 데이터 + 작업자 확정 이미지로 학습 폴더를 다시 만든다 (build_dataset.py)')}</title>
-        <rect x="158" y="124" width="44" height="34" rx="4" class="rt-shape rt-back"/><rect x="152" y="131" width="44" height="34" rx="4" class="rt-shape rt-back"/>
-        <rect x="146" y="138" width="44" height="34" rx="4" class="rt-shape"/></g>
-      ${under(176, 202, '학습 세트', {running: '만드는 중', waiting: '학습 서버 기다림', failed: '준비 실패', succeeded: prepLines.length ? '기본 + 확정 합침' : '완료'}[st.data] || '학습 시작 때 다시 만듦', st.data)}
-      ${box('anomaly', 258, 75, 118, 50, '이상 탐지', `${daily ? '기억 창고만' : '미세조정'} · ${word(st.anomaly)}`, st.anomaly)}
-      ${box('classifier', 258, 175, 118, 50, '결함 분류', daily ? '일별은 안 함' : `색 · 위치 · ${word(st.classifier)}`, st.classifier)}
-      <g class="rt-n" data-state="${st.gate}" data-key="gate"><polygon points="445,123 472,150 445,177 418,150" class="rt-shape"/>
-        <path d="M434 150 l7 7 l13 -14" class="rt-check"/></g>
-      ${under(445, 202, '품질 기준', daily ? '일별은 안 함' : word(st.gate), st.gate)}
-      ${box('pass', 498, 72, 64, 46, daily ? '등록 안 함' : '후보 등록', daily ? 'MLflow 기록만' : '@challenger', st.pass)}
-      ${box('fail', 498, 182, 64, 46, '기준 미달', daily ? '—' : '등록 안 함', st.fail)}
-      <text x="806" y="27" class="rt-s">${live ? `새 모델 ${esc(ver(vCanary))} → 카나리` : '@canary'}</text>
-      <g class="rt-n" data-state="${flowing ? 'running' : 'pending'}" data-key="src"><circle cx="642" cy="150" r="22" class="rt-shape"/>
-        <path d="M631 143 h22 M631 150 h22 M631 157 h14" class="rt-line"/></g>
-      ${under(642, 196, '라인 검사 요청', traffic == null ? '요청마다 서버로 나뉨' : traffic ? `최근 1분 ${traffic}건` : '최근 1분 검사 없음', flowing ? 'running' : 'pending')}
-      ${box('canary', 748, 58, 104, 44, `카나리 서버 ${esc(ver(vCanary))}`, live ? '새 모델 · 약 1/3' : st.canary === 'aborted' ? '운영 모델로 복귀' : '운영 모델과 같음', live ? 'running' : 'succeeded')}
-      ${box('s1', 748, 128, 104, 44, `운영 서버 ${esc(ver(vStable))}`, '@champion', 'succeeded')}
-      ${box('s2', 748, 198, 104, 44, `운영 서버 ${esc(ver(vStable))}`, '@champion (HPA)', 'succeeded')}
-      <g class="rt-n" data-state="${st.canary}" data-key="judge"><circle cx="928" cy="150" r="26" class="rt-shape"/>
-        <path d="M914 156 l8 -10 l8 6 l10 -14" class="rt-check"/></g>
-      ${under(928, 196, '비교 판단', verdict, st.canary)}
-      ${moving.join('')}
-    </svg>`;
-    const wrap = el('div', {className: 'rt-map-wrap'});
-    wrap.innerHTML = svg;
-    const head = run
-      ? `${daily ? '일별' : '주별'} 재학습 #${run.id} (${run.trigger === 'schedule' ? '일정' : '수동'}) · ${when(run.created_at)}`
-      : '아직 재학습 기록이 없습니다';
-    return el('div', {className: 'rt-flow-wrap'},
-      el('div', {className: 'rt-flow-head'}, el('span', {textContent: head}),
-        el('small', {textContent: '움직이는 점 = 지금 진행 중인 구간 · ② 는 가장 최근 승격 기준'})),
-      wrap, run?.message ? el('p', {className: 'hint', textContent: run.message}) : '');
   }
 
-  // ---------------------------------------------------------------- 일정
+  // [새 학습] 으로 직접 시작한 학습 (실행 기록 없음): session.js 의 학습 목록 이벤트로 받은 진행 중 작업만 그린다
+  function jobStates(job) {
+    const dataState = job.data_prep === 'running' ? 'running' : job.data_prep === 'failed' ? 'failed' : 'succeeded';
+    const train = dataState === 'running' ? 'pending' : 'running';
+    return {st: {data: dataState, train, quality: 'none', cand: 'none'}, daily: false, reg: '', dataTip: (job.data_summary?.lines || []).join('\n') || '학습 시작 때 모음',
+      dataSub: {running: '모으는 중', failed: '준비 실패'}[dataState] || '모음', trainSub: `${MODEL[job.model] || job.model} ${word(train)}`};
+  }
+
+  function trainFlow(view) {
+    const {st, daily} = view;
+    const e = {d2t: active(st.data) ? 'on' : into(st.train), t2q: into(st.quality), q2c: into(st.cand)};   // 데이터를 모으는 중에도 학습 쪽으로 흐름
+    const moving = Object.entries(e).filter(([, v]) => v === 'on').map(([k]) => pulses(TRAIN_PATH[k], 2, 1.4));
+    const candSub = daily ? '후보 안 만듦 (기록만)' : st.cand === 'succeeded' ? '새 후보 등록됨' : st.cand === 'failed' ? '기준 미달 · 운영 그대로' : st.cand === 'none' ? '등록 설정에 따름' : '품질 검사 뒤';
+    const svg = `<svg viewBox="0 0 870 178" class="rt-map rt-map-train" role="img">
+      ${['1단계', '2단계', '3단계', '4단계'].map((t, i) => `<text x="${[100, 350, 565, 775][i]}" y="40" class="rt-step">${t}</text>`).join('')}
+      ${lines(TRAIN_PATH, e)}
+      <g class="rt-n" data-state="${st.data}" data-key="data"><title>${kit.esc(view.dataTip)}</title>
+        <path d="M66 79 V121 A34 9 0 0 0 134 121 V79" class="rt-shape"/><ellipse cx="100" cy="79" rx="34" ry="9" class="rt-shape rt-cap"/>
+        <path d="M66 93 A34 9 0 0 0 134 93 M66 107 A34 9 0 0 0 134 107" class="rt-line"/></g>
+      ${under(100, 152, '확정 데이터', view.dataSub, st.data)}
+      ${box('train', 250, 72, 200, 56, daily ? '학습 (가볍게)' : '학습', view.trainSub, st.train, '이상 탐지 · 결함 분류 모델을 학습 서버(GPU)에서 학습')}
+      <g class="rt-n" data-state="${st.quality}" data-key="quality"><polygon points="565,72 595,100 565,128 535,100" class="rt-shape"/>
+        <path d="M554 100 l7 7 l13 -14" class="rt-check"/></g>
+      ${under(565, 152, '품질 검사', daily ? '일별은 안 함' : word(st.quality), st.quality)}
+      ${box('cand', 690, 72, 170, 56, '새 모델 후보', candSub, st.cand, view.reg)}
+      ${moving.join('')}
+    </svg>`;
+    return picture(svg, `재학습 흐름: 확정 데이터 ${word(st.data)}, 학습 ${word(st.train)}, 품질 검사 ${word(st.quality)}, 새 모델 후보 ${candSub}`);
+  }
+
+  function trainStatus(run, view) {
+    if (directJob) return `[새 학습] 으로 시작한 학습 진행 중: ${MODEL[directJob.model] || directJob.model} (자세한 진행은 아래 학습 서버 상세)`;
+    if (run?.status === 'queued') return '학습 대기 중: 학습 서버를 확인하고 곧 시작합니다.';
+    if (run?.status === 'running') {
+      const order = [['data', '데이터 모으기'], ['train', '학습'], ['quality', '품질 검사'], ['cand', '후보 등록']];
+      const at = order.findIndex(([k]) => !['succeeded', 'skipped', 'none'].includes(view.st[k]));
+      return `지금 ${KIND[run.kind]} 진행 중: ${at < 0 ? '마무리' : `${order[at][1]} (${at + 1}/4단계)`}`;
+    }
+    const next = data.schedules.map(s => s.next_at).filter(Boolean).sort()[0];
+    const last = data.runs[0];
+    const lastText = last ? `마지막 학습 ${when(last.finished_at || last.created_at)} ${(RUN[last.status] || [last.status])[0]}` : '아직 학습 기록이 없습니다';
+    return `${lastText}${next ? ` · 다음 자동 학습 ${when(next)}` : ' · 자동 학습 꺼짐'}`;
+  }
+
   function scheduleRow(s) {
     const on = el('input', {type: 'checkbox', checked: s.enabled});
     const at = el('input', {type: 'time', value: s.run_time, required: true});
     const day = el('select', {}, ...WEEK.map((w, i) => el('option', {value: String(i), textContent: `${w}요일`, selected: s.weekday === i})));
     const save = el('button', {type: 'button', className: 'secondary', textContent: '저장'});
     save.onclick = () => send(`/api/retrain/schedules/${s.kind}`, 'PUT',
-      {enabled: on.checked, run_time: at.value, weekday: s.kind === 'weekly' ? Number(day.value) : null}, `${s.label} 일정을 저장했습니다.`);
+      {enabled: on.checked, run_time: at.value, weekday: s.kind === 'weekly' ? Number(day.value) : null}, `${s.label} 일정을 저장했습니다.`, trainMessage);
     const run = el('button', {type: 'button', className: 'secondary', textContent: '지금 실행'});
-    run.onclick = ask(`${s.label} 재학습을 지금 실행할까요?\n${s.summary}`, () => send('/api/retrain/runs', 'POST', {kind: s.kind}, `${s.label} 재학습을 대기열에 넣었습니다.`));
+    run.onclick = ask(`${s.label} 재학습을 지금 실행할까요?\n${s.summary}`, () => send('/api/retrain/runs', 'POST', {kind: s.kind}, `${s.label} 재학습을 대기열에 넣었습니다.`, trainMessage));
     return el('div', {className: 'rt-sched'},
       el('div', {className: 'rt-sched-title'}, el('label', {}, on, ` ${s.label}`), badge(s.enabled ? '켜짐' : '꺼짐', s.enabled ? 'normal' : '')),
       el('small', {className: 'hint', textContent: s.summary}),
@@ -159,93 +170,78 @@
       el('small', {className: 'hint', textContent: s.next_at ? `다음 실행: ${when(s.next_at)}` : '일정 꺼짐 (버튼으로만 실행)'}));
   }
 
-  // ---------------------------------------------------------------- 모델 · 카나리
-  function models() {
-    const a = data.aliases;
-    if (!a) return el('p', {className: 'sm-na'}, badge('MLflow 조회 실패', 'defect'));
-    const live = data.rollouts[0]?.status === 'canary' ? data.rollouts[0] : null;
-    const waiting = live?.result?.verdict === 'passed';
-    const rows = [['이상 탐지', a.detector || {}], ['결함 분류', a.classifier || {}]]
-      .map(([label, m]) => [label, ver(m.champion), m.challenger && m.challenger !== m.champion ? badge(ver(m.challenger), 'review') : '없음',
-        m.canary ? badge(ver(m.canary), 'untyped') : '—', ver(m.previous)]);
-    const parts = [table(['모델', '운영 @champion', '후보 @challenger', '카나리 @canary', '이전 @previous'], rows)];
-    if (live) {
-      const c = data.canary_live || {}, s = data.settings, left = Math.max(0, (new Date(live.decide_at) - Date.now()) / 1000);
-      const MODEL = {detector: '이상 탐지', classifier: '결함 분류'};
-      const models = c.models || (c.stable ? {[c.compared_by || 'detector']: {stable: c.stable, canary: c.canary}} : {});
-      const rows = Object.entries(models).flatMap(([key, m]) => [['운영', m.stable], ['카나리', m.canary]].map(([who, g]) => [
-        `${MODEL[key]} · ${who}`, ver(g.version), String(g.samples ?? 0), key === 'detector' ? pct(g.defect_rate) : '—',
-        key === 'detector' ? pct(g.review_rate) : '—', key === 'detector' && g.reviewed ? `${g.missed ?? 0}/${g.reviewed}` : '—',
-        ms(g.latency_ms), ms(g.p95_ms)]));
-      parts.push(el('div', {className: 'rt-canary'},
-        el('div', {className: 'rt-canary-head'}, waiting ? badge('기준 통과 · 반영 대기', 'normal') : badge('카나리 진행 중', 'review'),
-          el('span', {textContent: waiting ? ' 운영 모델은 아직 그대로입니다. 지표를 확인하고 "운영 반영" 또는 "반영 안 함"을 누르세요.' : ` 자동 판단까지 ${span(left)}`})),
-        table(['', '버전', '라인 검사 수', '불량 판정', '재검토 요청', '확정 미검출', '평균 시간', 'P95 시간'], rows),
-        ...(c.notes || []).map(n => el('small', {className: 'hint', textContent: n})),
-        el('small', {className: 'hint', textContent: `판단 기준: 라인 검사만(수동 · 후보 모델 검사 제외) 운영 · 카나리 각 ${s.min_samples}건 이상 · 불량 판정 비율 +${Math.round(s.max_defect_rise * 100)}%p / -${Math.round(s.max_defect_drop * 100)}%p 이내 · 재검토 요청 +${Math.round(s.max_review_rise * 100)}%p 이내 · 평균 · P95 검사 시간 ${s.max_latency_ratio}배 이하 · 작업자 확정 ${s.min_reviewed}건 이상이면 미검출 비교. 통과해도 운영 반영은 사람이 버튼으로 합니다.`})));
-    }
-    const promote = el('button', {type: 'button', className: 'primary', textContent: '카나리 시험 시작', disabled: !!live});
-    promote.onclick = ask(`후보 모델로 카나리 시험을 시작할까요?\n모델 서버 1대만 새 모델로 검사하고, ${data.settings.canary_minutes}분 뒤 비교합니다. 기준을 통과해도 운영 반영은 따로 눌러야 합니다.`,
-      () => send('/api/retrain/rollouts', 'POST', null, '카나리를 시작했습니다. 카나리 서버가 30초 안에 새 모델로 바뀝니다.'));
-    // 운영 반영: 카나리 판단에서 기준을 통과한 뒤에만 (비교를 건너뛰는 즉시 확정은 없음)
-    const confirm = el('button', {type: 'button', className: 'primary', textContent: '운영 반영', hidden: !waiting});
-    confirm.onclick = ask('카나리 기준을 통과한 모델을 운영(@champion)에 반영할까요? 모든 모델 서버가 30초 안에 바뀝니다.', () => send('/api/retrain/rollouts/current', 'POST', {action: 'promote'}, '운영 모델을 바꿨습니다.'));
-    const abort = el('button', {type: 'button', className: 'secondary', textContent: waiting ? '반영 안 함' : '카나리 취소', hidden: !live});
-    abort.onclick = ask('카나리를 취소하고 운영 모델만 쓰게 할까요?', () => send('/api/retrain/rollouts/current', 'POST', {action: 'abort'}, '카나리를 취소했습니다.'));
-    const back = el('button', {type: 'button', className: 'secondary', textContent: '이전 모델로 되돌리기', disabled: !!live});
-    back.onclick = ask('운영 모델을 @previous 로 되돌릴까요? 모든 모델 서버가 30초 안에 바뀝니다.', () => send('/api/retrain/rollback', 'POST', null, '이전 모델로 되돌렸습니다.'));
-    parts.push(el('div', {className: 'rt-actions'}, promote, confirm, abort, back));
-    return el('div', {}, ...parts);
-  }
-
-  // ---------------------------------------------------------------- 기록
-  function runs() {
+  function recentRuns() {
     if (!data.runs.length) return el('p', {className: 'hint', textContent: '재학습 기록이 없습니다.'});
-    return table(['시각', '종류', '방식', '상태', '걸린 시간', '결과'], data.runs.map(r => {
+    return table(['시각', '종류', '상태', '결과'], data.runs.slice(0, 5).map(r => {
       const [text, tone] = RUN[r.status] || [r.status, ''];
-      const took = r.started_at ? ((r.finished_at ? new Date(r.finished_at) : new Date()) - new Date(r.started_at)) / 1000 : null;
       const reg = r.steps.find(s => s.key === 'register')?.detail;
-      return {key: r.id, selected: r.id === picked?.id, cells: [when(r.due_at || r.created_at), r.kind === 'daily' ? '일별' : '주별',
-        r.trigger === 'schedule' ? '일정' : '수동', badge(text, tone), span(took), reg || r.message || '—'], run: r};
-    }), row => { picked = row.run; render(); });
+      return {key: r.id, selected: r.id === picked?.id, run: r, cells: [when(r.due_at || r.created_at),
+        `${r.kind === 'daily' ? '일별' : '주별'} · ${r.trigger === 'schedule' ? '자동' : '수동'}`, badge(text, tone), reg || r.message || '—']};
+    }), row => { picked = row.run; renderTrain(); });
   }
 
-  function rollouts() {
-    if (!data.rollouts.length) return el('p', {className: 'hint', textContent: '승격 기록이 없습니다.'});
-    return table(['시작', '상태', '이상 탐지', '결함 분류', '사유'], data.rollouts.map(r => {
-      const [text, tone] = r.status === 'canary' && r.result?.verdict === 'passed' ? ['반영 대기', 'normal'] : ROLL[r.status] || [r.status, ''];
-      const change = (a, b) => a === b ? ver(a) : `${ver(a)} → ${ver(b)}`;
-      return [when(r.started_at), badge(text, tone), change(r.detector_from, r.detector_to), change(r.classifier_from, r.classifier_to), r.reason || '—'];
-    }));
-  }
-
-  function render() {
-    if (!data?.enabled) { root.hidden = true; return; }
-    root.hidden = false;
-    const latest = data.runs[0] || null;
-    const run = (picked && data.runs.find(r => r.id === picked.id)) || latest;
-    const scheduler = data.scheduler ? (data.last_error ? badge(`실행기 오류: ${data.last_error}`, 'defect') : badge('일정 실행기 켜짐', 'normal')) : badge('일정 실행기 꺼짐', '');
-    root.replaceChildren(
-      el('div', {className: 'ii-bar'}, el('h3', {id: 'rt-pipe-title', textContent: '재학습 파이프라인'}), scheduler),
-      flow(run, data.rollouts[0], data.traffic_1m),
-      message,
-      el('div', {className: 'rt-grid'},
-        el('section', {}, el('h4', {textContent: '재학습 일정'}), ...data.schedules.map(scheduleRow)),
-        el('section', {}, el('h4', {textContent: '모델 상태 · 승격'}), models())),
-      el('details', {className: 'rt-log', open: true}, el('summary', {textContent: `재학습 기록 (최근 ${data.runs.length}건, 줄을 누르면 위 흐름에 표시)`}), runs()),
-      el('details', {className: 'rt-log'}, el('summary', {textContent: `승격 기록 (최근 ${data.rollouts.length}건)`}), rollouts()));
+  function renderTrain() {
+    const on = !!data?.enabled;
+    switcher.hidden = trainRoot.hidden = !on;
+    if (!on) { show('train'); more.open = true; return; }   // 이 그림이 없는 환경은 예전처럼 상세를 펼쳐 둔다
+    const busyRun = data.runs.find(r => ['queued', 'running'].includes(r.status)) || null;
+    if (busyRun) directJob = null;   // 학습 서버는 한 번에 한 작업만: 진행 중 작업은 그 실행 기록의 것
+    const run = busyRun || (picked && data.runs.find(r => r.id === picked.id)) || data.runs[0] || null;
+    const view = directJob ? jobStates(directJob) : trainStates(run);
+    const rolling = data.rollouts[0]?.status === 'canary';
+    const a = data.aliases || {};
+    const fresh = [a.detector, a.classifier].some(m => m?.challenger && m.challenger !== m.champion);
+    const weekly = data.schedules.find(s => s.kind === 'weekly');
+    const start = el('button', {type: 'button', className: 'primary', textContent: '지금 학습 시작', disabled: !!(busyRun || directJob || rolling)});
+    start.title = busyRun || directJob ? '진행 중인 학습이 끝난 뒤 시작할 수 있습니다.' : rolling ? '모델 배포(시험) 중에는 시험 중인 후보가 바뀌지 않게 시작할 수 없습니다.' : '';
+    start.onclick = ask(`지금 학습을 시작할까요?\n${weekly?.summary || ''}\n품질 기준을 통과한 모델은 후보로만 등록되고, 운영 반영은 [모델 배포] 화면에서 따로 합니다.`,
+      () => send('/api/retrain/runs', 'POST', {kind: 'weekly'}, '학습을 대기열에 넣었습니다. 곧 시작합니다.', trainMessage));
+    const go = el('button', {type: 'button', className: 'secondary', textContent: '모델 배포에서 시험하기', hidden: !fresh || rolling || !kit.deploy});
+    go.onclick = () => show('deploy');
+    const head = directJob ? '[새 학습] 으로 시작한 학습' : run ? `${KIND[run.kind]} #${run.id} (${run.trigger === 'schedule' ? '자동' : '수동'}) · ${when(run.created_at)}` : '아직 재학습 기록이 없습니다';
+    trainRoot.replaceChildren(
+      el('div', {className: 'ii-bar'}, el('h3', {id: 'rt-pipe-title', textContent: '재학습'}),
+        data.last_error ? badge(`실행기 오류: ${data.last_error}`, 'defect') : badge(data.scheduler ? '자동 학습 켜짐' : '자동 학습 꺼짐', data.scheduler ? 'normal' : '')),
+      el('p', {className: 'rt-status', textContent: trainStatus(busyRun, view)}),
+      el('div', {className: 'rt-flow-head'}, el('span', {textContent: head}), el('small', {textContent: '움직이는 점 = 지금 진행 중인 단계'})),
+      trainFlow(view),
+      run?.message && !directJob ? el('p', {className: 'hint', textContent: run.message}) : '',
+      el('div', {className: 'rt-actions'}, start, go), trainMessage,
+      el('section', {}, el('h4', {textContent: '최근 학습 (줄을 누르면 위 그림에 표시)'}), recentRuns()),
+      el('details', {className: 'rt-log'}, el('summary', {textContent: '자동 학습 일정'}), ...data.schedules.map(scheduleRow)));
     // 예전 안내 문구(승격은 MLflow 에서 수동)를 이 화면 기준으로 바꾼다
     const hint = panel.querySelector('.tr-head .hint');
-    if (hint) hint.textContent = '학습 서비스는 한 번에 한 작업만 실행합니다. 일정 실행과 승격(카나리 → 운영 반영)은 아래 재학습 파이프라인에서 관리합니다.';
+    if (hint) hint.textContent = '보통은 아래 [지금 학습 시작] 이나 자동 일정을 씁니다. [새 학습] 은 모델 · Fold 를 직접 골라 학습 서버에 바로 보내는 고급 기능입니다.';
     const modelHint = panel.querySelector('#training-models + .hint');
-    if (modelHint) modelHint.textContent = '등록 → @challenger(후보) · 승격은 위 재학습 파이프라인의 버튼(카나리 → @champion) · 모델 서버는 30초마다 운영 모델 확인·교체';
+    if (modelHint) modelHint.textContent = '등록 → @challenger(후보) · 운영 반영은 [모델 배포] 화면의 버튼(시험 → @champion) · 모델 서버는 30초마다 운영 모델 확인·교체';
   }
+
+  const render = () => { renderTrain(); kit.deploy?.render(data); };
+  kit.current = () => data;
+  // 모델 배포 보기는 따로 불러온다 (못 불러오면 전환 버튼만 막고 재학습 보기는 그대로)
+  ZeroDefectQuery.script('./assets/zerodefect-ui/model-deploy.js').then(() => { if (data) render(); }, () => {
+    tabs.deploy.disabled = true; tabs.deploy.title = '모델 배포 화면을 불러오지 못했습니다.';
+  });
+
+  // session.js 의 학습 목록 이벤트 (재학습 탭이 열려 있을 때만 온다)
+  // - [새 학습] 으로 직접 시작한 학습도 그림이 움직이게 진행 중 작업을 받는다
+  // - 알림 등으로 다른 학습 작업이 골라지면 접힌 상세를 펼친다 (새로 시작한 작업으로 바뀌는 것은 제외)
+  document.addEventListener('training-jobs', event => {
+    const {active: job = null, selected = null} = event.detail || {};
+    const id = selected?.job_id ?? null;
+    if (seenSelected !== undefined && id && id !== seenSelected && id !== job?.job_id && !more.open) { more.open = true; show('train'); }
+    seenSelected = id;
+    const key = j => j ? `${j.job_id}:${j.status}:${j.data_prep}` : '';
+    if (key(job) === key(directJob)) return;
+    directJob = job;
+    if (data) renderTrain();
+  });
 
   const poller = ZeroDefectQuery.poll({
     read: signal => ZeroDefectQuery.json('/api/retrain/overview', {signal}),
     success: result => { data = result; render(); },
-    failure: () => { if (!data) root.hidden = true; },   // 관리자가 아니거나 API 가 없으면 조용히 숨긴다
-    interval: () => (data?.runs?.some(r => ['queued', 'running'].includes(r.status)) || data?.rollouts?.[0]?.status === 'canary') ? 10000 : 30000,
+    failure: () => { if (!data) { switcher.hidden = trainRoot.hidden = true; more.open = true; } },   // 관리자가 아니거나 API 가 없으면 조용히 숨긴다
+    interval: () => (data?.runs?.some(r => ['queued', 'running'].includes(r.status)) || data?.rollouts?.[0]?.status === 'canary' || directJob) ? 10000 : 30000,
   });
   const sync = () => panel.hidden ? poller.stop() : poller.start();
   new MutationObserver(sync).observe(panel, {attributes: true, attributeFilter: ['hidden']});

@@ -35,13 +35,25 @@ cd "$ROOT/$MODEL_DIR" || exit 2
   command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader
 } >> "$LOG"
 
+# 데이터 준비 상태를 결과 파일에 한 줄 남긴다 (학습 서버가 /jobs 의 data_prep 으로 돌려준다: running · succeeded · failed · not_configured)
+record_data_prep() {
+  if [ -n "${TRAINING_RESULT_FILE:-}" ]; then
+    echo "{\"data_prep\": \"$1\"}" >> "$TRAINING_RESULT_FILE"
+  fi
+}
+
 # 학습 데이터를 준비하는 명령이 있으면 먼저 실행한다 (로컬 실행에서만 설정: 기본 데이터 + 작업자가 확정한 검사 이미지 합치기)
 if [ -n "${PREPARE_DATASET_CMD:-}" ]; then
+  record_data_prep running
   if ! $PREPARE_DATASET_CMD "$MODEL_KEY" >> "$LOG" 2>&1; then
     echo "[$(date '+%F %T')] 학습 데이터 준비 실패" >> "$LOG"
+    record_data_prep failed
     echo 1 > "$LOG.exit"
     exit 1
   fi
+  record_data_prep succeeded
+else
+  record_data_prep not_configured
 fi
 
 PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 "$PYTHON" train.py "$@" >> "$LOG" 2>&1 &
