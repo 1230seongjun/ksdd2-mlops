@@ -163,6 +163,8 @@ def describe_job(path: Path) -> dict:
         "registered_model_name": result.get("registered_model_name"),
         "registered_model_version": result.get("registered_model_version"),
         "run_id": result.get("run_id"),
+        "data_prep": result.get("data_prep"),         # model/run_training.sh: running · succeeded · failed · not_configured
+        "data_summary": result.get("data_summary"),   # containers/app/runtime/build_dataset.py: {lines, counts}
         "experiment_id": result.get("experiment_id"),
         "batch_id": stored.get("batch_id"),
         "profile": stored.get("profile", "full"),
