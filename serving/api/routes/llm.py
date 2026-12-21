@@ -21,6 +21,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import alerts
+import db
 import incidents
 import k8s_inventory
 import line_access
@@ -538,6 +539,20 @@ def _generate(messages: list[dict[str, str]]) -> str:
     return LEAKED_SCRIPT.sub("", answer)
 
 
+TOPIC_LABELS = {"risk": "위험 상태 확인", "lines": "생산라인 현황 요약", "resources": "리소스 요약"}   # 화면 버튼 이름과 같게
+
+
+def _save_log(user: tuple[int, str], kind: str, line: str | None, question: str, answer: str, status: str,
+              error: str | None = None) -> None:
+    """llm_logs 에 한 행 남긴다. 기록이 실패해도 답변은 그대로 나가야 하므로 경고만 남긴다."""
+    try:
+        with db.connect_db() as conn:
+            conn.execute("INSERT INTO llm_logs (user_id, kind, line, question, answer, status, error)"
+                         " VALUES (%s, %s, %s, %s, %s, %s, %s)", (user[0], kind, line, question, answer, status, error))
+    except Exception as e:
+        log.warning("LLM 기록 저장 실패: %s", type(e).__name__)
+
+
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
@@ -552,14 +567,17 @@ def _open_stream(messages: list[dict[str, str]]):
         return urllib.request.urlopen(_llm_request(messages, False, stream=True), timeout=LLM_DEADLINE)   # 문법 제한을 모르는 서버
 
 
-def _stream_answer(messages: list[dict[str, str]], facts: dict[str, Any] | None) -> Iterator[str]:
+def _stream_answer(messages: list[dict[str, str]], facts: dict[str, Any] | None, record) -> Iterator[str]:
     """SSE: facts(주제 질문일 때) → delta(답 조각, 여러 번) → done. 실패하면 error 로 끝난다.
     이미 보낸 글은 고칠 수 없으므로 한자 · 일본어는 다시 쓰기 대신 조각에서 지운다 (grammar 가 이미 막는다).
-    화면이 연결을 끊으면 이 generator 가 닫히고 LLM 연결도 닫혀 생성이 멈춘다."""
-    if facts is not None:
-        yield _sse("facts", facts)
+    화면이 연결을 끊으면 이 generator 가 닫히고 LLM 연결도 닫혀 생성이 멈춘다.
+    끝나면(끊겨도) record(답, 상태, 오류)로 기록한다."""
+    parts: list[str] = []
+    status, error = "aborted", None   # 끝까지 못 가고 닫히면 사용자가 끊은 것
     started = False
     try:
+        if facts is not None:
+            yield _sse("facts", facts)
         deadline = time.monotonic() + LLM_STREAM_LIMIT
         with _open_stream(messages) as resp:
             for raw in resp:   # llama.cpp 도 SSE 로 보낸다: 'data: {...}' 줄 단위
@@ -577,15 +595,21 @@ def _stream_answer(messages: list[dict[str, str]], facts: dict[str, Any] | None)
                     text = text.lstrip()
                 if text:
                     started = True
+                    parts.append(text)
                     yield _sse("delta", {"text": text})
+        status = "ok"
         yield _sse("done", {})
     except urllib.error.HTTPError as e:
         log.warning("LLM 서버 오류: HTTP %s", e.code)
-        yield _sse("error", {"detail": "LLM 서버가 오류를 반환했습니다."})
+        status, error = "error", "LLM 서버가 오류를 반환했습니다."
+        yield _sse("error", {"detail": error})
     except Exception as e:
         log.warning("LLM 스트리밍 실패: %s", type(e).__name__)
         timeout = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
-        yield _sse("error", {"detail": "응답 시간이 초과되었습니다." if timeout else "LLM 서버에 연결할 수 없습니다."})
+        status, error = "error", "응답 시간이 초과되었습니다." if timeout else "LLM 서버에 연결할 수 없습니다."
+        yield _sse("error", {"detail": error})
+    finally:
+        record("".join(parts), status, error)
 
 
 @router.post("/llm/analyze")
@@ -608,7 +632,9 @@ def analyze_status(
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": "현재 데이터:\n" + "\n\n".join(map(_prompt_text, bodies)) + f"\n\n{ask}"},
     ]
-    return StreamingResponse(_stream_answer(messages, bodies[0] if req.topic else None), media_type="text/event-stream",
+    line = req.line or None
+    record = lambda answer, status, error: _save_log(user, "analyze", line, question or TOPIC_LABELS[req.topic], answer, status, error)
+    return StreamingResponse(_stream_answer(messages, bodies[0] if req.topic else None, record), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})   # nginx 가 모아 두지 않게
 
 
@@ -636,6 +662,9 @@ def check_changes(req: CheckRequest, response: Response, user: tuple[int, str] =
          + "\n\n무엇이 달라졌고 서로 어떤 관련이 있어 보이는지 설명해 주십시오. 달라진 점에 없는 변화는 말하지 마십시오."},
     ]
     try:
-        return {**result, "answer": _answer(messages)}
+        answer = _answer(messages)
     except HTTPException as e:   # 설명이 없어도 달라진 값은 보여 준다
+        _save_log(user, "check", None, "달라진 점 확인", "", "error", e.detail)
         return {**result, "error": e.detail}
+    _save_log(user, "check", None, "달라진 점 확인", answer, "ok")
+    return {**result, "answer": answer}
