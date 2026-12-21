@@ -7,7 +7,7 @@ resources:
   - airflow_db.yaml
 configMapGenerator:
   - name: airflow-dags
-    files: [retrain.py]
+    files: [scheduled_retrain.py]
 patches:
   # Airflow 가 쓰는 DB 계정
   - target: {kind: Cluster, name: ^zd-pg$}

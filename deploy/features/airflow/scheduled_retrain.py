@@ -39,7 +39,7 @@ def find_or_start(model, since):
 
 @dag(schedule=CronTriggerTimetable("0 12 * * 6", timezone="Asia/Seoul"),
      start_date=pendulum.datetime(2026, 12, 20, tz="Asia/Seoul"), catchup=False, max_active_runs=1, tags=["재학습"])
-def retrain():
+def scheduled_retrain():
     @task(retries=5, retry_delay=timedelta(seconds=10))
     def check_trainer():
         call("/health")
@@ -77,4 +77,4 @@ def retrain():
     classifier = train.override(task_id="train_classifier")("classifier")
     ready >> anomaly >> classifier
     summary(anomaly, classifier)
-retrain()
+scheduled_retrain()
