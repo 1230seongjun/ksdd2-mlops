@@ -25,6 +25,7 @@ import db
 import incidents
 import k8s_inventory
 import line_access
+import llm_focus
 import observability
 from deps import get_current_user
 from routes import monitoring
@@ -74,6 +75,8 @@ SYSTEM_PROMPT = """너는 ZeroDefect 제조 표면 결함 검사 현장의 운�
 - 할 일이 있을 때만 번호를 붙여 최대 3가지를 쓴다. 정상이면 쓰지 않는다.
 - 생산라인은 line-01 처럼 쓴다.
 - 제목이나 굵은 글씨 같은 꾸밈은 쓰지 않는다."""
+# LLM 탭(cite=true): 데이터 줄 앞의 번호로 근거를 짚게 한다. 화면이 그 번호를 패널 위 위치와 잇는다
+CITE_PROMPT = "\n- 데이터 줄 앞에 ①② 같은 번호가 있다. 어떤 값을 근거로 말할 때는 그 문장 끝에 해당 번호를 붙인다. 없는 번호를 만들지 않는다."
 
 _telemetry_lock = threading.Lock()
 _telemetry: dict[str, dict[str, Any]] = {}
@@ -102,6 +105,7 @@ class AnalyzeRequest(BaseModel):
     topic: Topic | None = None   # 없으면 자유 질문: 볼 수 있는 항목을 모두 근거로 쓴다
     line: str | None = None
     question: str = Field(default="", max_length=300)
+    cite: bool = False           # LLM 탭: 근거 번호(①)를 답에 붙이게 한다. 떠 있는 버튼은 지금처럼 번호 없이
 
 
 def _llm_headers() -> dict[str, str]:
@@ -124,8 +128,8 @@ PROCESSING_LABEL = ("원활", "지연", "멈춤 의심")
 
 def _fact(label: str, value: str | None, level: str = "ok") -> dict[str, str]:
     if value is None:
-        return {"label": label, "value": "수집 불가", "level": "unknown"}
-    return {"label": label, "value": value, "level": level}
+        return {"label": label, "value": "수집 불가", "level": "unknown", "source": "missing"}
+    return {"label": label, "value": value, "level": level, "source": "collected"}
 
 
 def _summary(topic: str, title: str, facts: list[dict], notes: list[str], level: str | None = None, count: int = 0,
@@ -356,11 +360,27 @@ def _collect(topic: str, user: tuple[int, str], line: str | None) -> dict[str, A
     return _resources_summary()
 
 
-def _prompt_text(body: dict[str, Any]) -> str:
+def _mark(n: int) -> str:
+    return chr(0x2460 + n - 1) if 1 <= n <= 20 else f"({n})"   # ① ~ ⑳, 그 뒤는 (21)
+
+
+def _number_facts(bodies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """LLM 에 넘길 근거에 주제를 건너 이어지는 번호를 붙인다 (n · mark). 화면 · 답변 · 기록이 같은 번호를 쓴다."""
+    numbered, n = [], 0
+    for body in bodies:
+        for f in body["facts"][:MAX_PROMPT_LINES]:
+            n += 1
+            f["n"], f["mark"] = n, _mark(n)
+            numbered.append({**f, "topic": body["topic"]})
+    return numbered
+
+
+def _prompt_text(body: dict[str, Any], cite: bool = False) -> str:
     name = {"risk": "위험 상태", "lines": "생산라인 현황", "resources": "서버 자원"}[body["topic"]]
     facts = body["facts"][:MAX_PROMPT_LINES]
+    head = (lambda f: f"{f['mark']} ") if cite else (lambda f: "- ")   # noqa: E731
     return "\n".join([f"[{name}] 판정: {body['level_label']} / {body['title']}",
-                      *(f"- {f['label']}: {f['value']} ({LEVEL_LABEL[f['level']]})" for f in facts),
+                      *(f"{head(f)}{f['label']}: {f['value']} ({LEVEL_LABEL[f['level']]})" for f in facts),
                       *(f"- 참고: {note}" for note in body["notes"])])
 
 
@@ -567,8 +587,10 @@ def _open_stream(messages: list[dict[str, str]]):
         return urllib.request.urlopen(_llm_request(messages, False, stream=True), timeout=LLM_DEADLINE)   # 문법 제한을 모르는 서버
 
 
-def _stream_answer(messages: list[dict[str, str]], facts: dict[str, Any] | None, record) -> Iterator[str]:
-    """SSE: facts(주제 질문일 때) → delta(답 조각, 여러 번) → done. 실패하면 error 로 끝난다.
+def _stream_answer(messages: list[dict[str, str]], facts: dict[str, Any] | None, record,
+                   focus: dict[str, Any] | None = None) -> Iterator[str]:
+    """SSE: focus(볼 곳 · 번호 붙은 근거) → facts(주제 질문일 때) → delta(답 조각, 여러 번) → done. 실패하면 error 로 끝난다.
+    focus 는 LLM 탭이 쓴다. 떠 있는 버튼(llm-chat.js)은 모르는 이벤트를 무시한다.
     이미 보낸 글은 고칠 수 없으므로 한자 · 일본어는 다시 쓰기 대신 조각에서 지운다 (grammar 가 이미 막는다).
     화면이 연결을 끊으면 이 generator 가 닫히고 LLM 연결도 닫혀 생성이 멈춘다.
     끝나면(끊겨도) record(답, 상태, 오류)로 기록한다."""
@@ -576,6 +598,8 @@ def _stream_answer(messages: list[dict[str, str]], facts: dict[str, Any] | None,
     status, error = "aborted", None   # 끝까지 못 가고 닫히면 사용자가 끊은 것
     started = False
     try:
+        if focus is not None:
+            yield _sse("focus", focus)
         if facts is not None:
             yield _sse("facts", facts)
         deadline = time.monotonic() + LLM_STREAM_LIMIT
@@ -625,16 +649,32 @@ def analyze_status(
     if not LLM_BASE_URL:
         raise HTTPException(503, "LLM 서버 주소(LLM_BASE_URL)가 설정되지 않았습니다.")
 
-    topics = [req.topic] if req.topic else ["risk", "lines", "resources"] if user[1] == "admin" else ["lines"]
-    bodies = [_collect(topic, user, req.line or None) for topic in topics]
+    admin = user[1] == "admin"
+    found = llm_focus.focus(question, admin=admin, topic=req.topic)
+    if admin and not req.topic and llm_focus.wants_nodes(question):   # 노드 이름은 실제 목록과 맞춰 본다 (캐시된 조회)
+        nodes = [n["name"] for n in monitoring.inventory().get("nodes") or []]
+        found = llm_focus.focus(question, admin=admin, nodes=nodes)
+    line = req.line or None
+    try:
+        bodies = [_collect(topic, user, line or found["line"]) for topic in found["topics"]]
+    except HTTPException as e:
+        if e.status_code != 404 or line or not found["line"]:
+            raise
+        # 질문에서 읽은 라인이 없거나 볼 수 없는 라인이면 라인을 좁히지 않고 그 선택도 지운다 (없는 라인과 같은 답)
+        found["panels"] = [{**p, "selection": {k: v for k, v in p["selection"].items() if k != "line"}}
+                           for p in found["panels"] if p["key"] != "line-status"]
+        found["line"] = None
+        bodies = [_collect(topic, user, None) for topic in found["topics"]]
+    numbered = _number_facts(bodies)
     ask = f"질문: {question}\n위 데이터로 답할 수 없는 질문이면 확인할 수 없다고 답해 주십시오." if question else "위 데이터를 바탕으로 현재 상황을 설명해 주십시오."
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": "현재 데이터:\n" + "\n\n".join(map(_prompt_text, bodies)) + f"\n\n{ask}"},
+        {"role": "system", "content": SYSTEM_PROMPT + (CITE_PROMPT if req.cite else "")},
+        {"role": "user", "content": "현재 데이터:\n" + "\n\n".join(_prompt_text(b, req.cite) for b in bodies) + f"\n\n{ask}"},
     ]
-    line = req.line or None
+    focus = {"panels": found["panels"], "topics": found["topics"], "matched": found["matched"], "facts": numbered,
+             "generated_at": time.time()}
     record = lambda answer, status, error: _save_log(user, "analyze", line, question or TOPIC_LABELS[req.topic], answer, status, error)
-    return StreamingResponse(_stream_answer(messages, bodies[0] if req.topic else None, record), media_type="text/event-stream",
+    return StreamingResponse(_stream_answer(messages, bodies[0] if req.topic else None, record, focus), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})   # nginx 가 모아 두지 않게
 
 

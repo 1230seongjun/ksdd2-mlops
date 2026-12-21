@@ -89,6 +89,36 @@ const panels = ZeroDefectPanels.match(question);
 - `type`: `training-job` · `inspection` · `lines` · `stage` · `node` · `pod` · `storage` · `topology` · `incident` · `log`
 - 여는 쪽: `ZeroDefectPanels.open(key, {id: "worker-03"})`
 
+## 3.1 LLM 이 고른 패널 (SSE `focus` 이벤트)
+
+`POST /api/llm/analyze` 는 답변(`delta`)보다 먼저 `focus` 를 보낸다. 질문 키워드로 서버가 정한다 (`serving/api/llm_focus.py`).
+
+```
+event: focus
+data: {"panels": [{"key": "node-resources", "selection": {"node": "zd-worker-03"}}],
+       "topics": ["resources"], "matched": ["메모리"],
+       "facts": [{"n": 1, "mark": "①", "label": "메모리", "value": "평균 61% · 최고 92%",
+                  "level": "warn", "source": "collected", "topic": "resources"}],
+       "generated_at": 1797831000.0}
+```
+
+- `panels[].key` 를 `ZeroDefectPanels.get(key)` 로 찾고, `selection` 을 `render` 의 `context.selection` 으로 넘긴다.
+- `facts[].mark` 는 답변 글의 번호와 같다 (요청에 `"cite": true` 일 때 LLM 이 문장 끝에 붙인다).
+- `source`: `collected` · `missing`. `missing` 은 정상이 아니라 확인할 수 없는 값이다.
+
+임시 패널 키 (모니터링 화면 개편 뒤 이름을 맞춘다. 바뀌면 `llm_focus.py` 의 표만 고친다):
+
+| key | 질문 키워드 예 | selection |
+|---|---|---|
+| `line-status` | line-01 · 1번 라인 | `{line: "line-1"}` |
+| `quality-trend` | 불량 | `{line}` (라인이 있을 때) |
+| `review-queue` | 판정 · 재검토 · 미분류 | `{line}` (라인이 있을 때) |
+| `pipeline` | 큐 · 지연 · 처리량 · 병목 | |
+| `node-resources` | 메모리 · cpu · 노드 · gpu | `{node}` (실제 노드 이름과 맞을 때) |
+| `storage` | 저장 · 디스크 · 용량 · pv | |
+| `pods` | 파드 · 재시작 | |
+| `incidents` | 장애 · 고장 · 복구 | |
+
 ## 4. 규칙이 깨졌을 때
 
 | 상황 | 결과 |
