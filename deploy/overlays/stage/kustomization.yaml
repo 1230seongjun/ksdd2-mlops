@@ -19,11 +19,11 @@ components:
   - ../../features/chaos
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "2fcf54ff7b0a"
+    newTag: "73f907803622"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "2fcf54ff7b0a"
+    newTag: "73f907803622"
   - name: registry.zerodefect.internal:5000/ksdd2/trainer
-    newTag: "2fcf54ff7b0a"
+    newTag: "73f907803622"
 
 patches:
   - patch: |-
