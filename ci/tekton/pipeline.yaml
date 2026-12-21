@@ -40,7 +40,7 @@ spec:
     - {name: name, type: string, default: zd-torch-base-cpu}
     - {name: pip_index, type: string, default: "", description: "사내 devpi 주소. 비우면 PyPI (ci/README.md)"}
   workspaces:
-    - {name: source}
+    - {name: source, readOnly: true}
   results:
     - {name: image, description: base image with tag}
   volumes:
@@ -86,7 +86,7 @@ spec:
     - {name: dockerfile, type: string, default: ""}
     - {name: cpu_only, type: string, default: "1"}
   workspaces:
-    - {name: source}
+    - {name: source, readOnly: true}
   volumes:
     - {name: storage, emptyDir: {}}
   stepTemplate:
@@ -182,13 +182,20 @@ spec:
     - name: build
       runAfter: [base]
       taskRef: {name: build-image}
-      matrix:
-        params:
-          - {name: image, value: [app, web]}
       params:
         - {name: registry, value: $(params.registry)}
         - {name: tag, value: $(tasks.clone.results.tag)}
+        - {name: image, value: app}
         - {name: base, value: $(tasks.base.results.image)}
+      workspaces: [{name: source, workspace: source}]
+    - name: build-web
+      runAfter: [test]
+      taskRef: {name: build-image}
+      params:
+        - {name: registry, value: $(params.registry)}
+        - {name: tag, value: $(tasks.clone.results.tag)}
+        - {name: image, value: web}
+        - {name: base, value: ""} # Web Containerfile의 FROM은 Nginx 이미지로 고정
       workspaces: [{name: source, workspace: source}]
     - name: build-trainer
       runAfter: [base-gpu]
@@ -202,7 +209,7 @@ spec:
         - {name: cpu_only, value: "0"}
       workspaces: [{name: source, workspace: source}]
     - name: stage
-      runAfter: [build, build-trainer]
+      runAfter: [build, build-web, build-trainer]
       taskRef: {name: deploy-stage}
       params: [{name: tag, value: $(tasks.clone.results.tag)}]
       workspaces: [{name: source, workspace: source}, {name: ssh, workspace: git-write}]

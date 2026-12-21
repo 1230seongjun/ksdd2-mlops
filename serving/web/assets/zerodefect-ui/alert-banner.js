@@ -217,7 +217,7 @@
       if (!seen.has(alert.id)) item.dataset.unread = "true";
       const time = document.createElement("time");
       time.dateTime = alert.at;
-      time.textContent = new Date(alert.at).toLocaleTimeString(t === MESSAGES.en ? "en-US" : "ko-KR", { hour: "2-digit", minute: "2-digit" });
+      time.textContent = new Date(alert.at).toLocaleTimeString(t === MESSAGES.en ? "en-US" : "ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" });
       const message = document.createElement("span");
       const format = t[alert.kind];
       message.textContent = typeof format === "function" ? format(alert.data ?? {}) : alert.kind;

@@ -317,7 +317,7 @@
       box.setAttribute('aria-label', `${r.filename} 선택`);
       box.addEventListener('click', e => e.stopPropagation());   // 행 클릭 = 상세 열기와 분리
       box.addEventListener('change', () => { if (box.checked) picked.set(box.dataset.id, r); else picked.delete(box.dataset.id); syncPicks(); });
-      row.cells[0]?.prepend(box);
+      (row.cells[0]?.querySelector('.hr-file') || row.cells[0])?.prepend(box);   // 선택 상자 · 미리보기 · 파일명을 한 줄로
     }
     syncPicks();
   });

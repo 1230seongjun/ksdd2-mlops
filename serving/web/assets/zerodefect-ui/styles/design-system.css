@@ -61,7 +61,9 @@
 #panel-invite .acc-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-3); margin-bottom:var(--space-4); }
 #panel-invite .acc-summary > div { display:flex; flex-direction:column; padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface); }
 #panel-invite .acc-summary strong, #panel-training .tr-summary-value { font-size:calc(22px * var(--text-scale,1)); }
-#panel-invite .acc-summary small { color:var(--muted); }
+#panel-invite .acc-summary small { color:var(--muted); word-break:keep-all; }   /* 한국어 낱말 중간에서 줄이 갈리지 않게 (잘라내지 않고 낱말 단위로 줄바꿈) */
+/* 계정 관리 화면만: 반투명 카드 표면(--card-surface, 흰색 84%)이 배경 그라데이션과 섞여 흐려 보이던 문제 → 불투명 표면 토큰 */
+#panel-invite { --card-surface: var(--surface); }
 #panel-invite [id^="account-subpanel-"] { min-width:0; padding:var(--space-4); }
 #panel-invite .account-invitation-grid, #panel-training .training-top-grid, #panel-training #training-insight, #panel-training .training-results { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-3); }
 #panel-invite .account-invitation-grid { margin-top:var(--space-3); }

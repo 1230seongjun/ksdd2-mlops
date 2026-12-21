@@ -33,7 +33,8 @@
 .noc :is(.noc-line, .noc-tnode, .noc-row, .noc-qtile, .noc-inc, .noc-result, .noc-station, .noc-chart-btn, .noc-tab, .noc-link):hover:not(:disabled) { filter: none; }
 
 /* ---------------------------------------------------------------- 머리 도구 (페이지 제목 줄 오른쪽) */
-.console-page-heading { grid-template-columns: auto minmax(0, 1fr) auto; }
+/* 제목 열이 0 까지 줄지 않게 최소 폭을 주고, 도구 열이 남는 폭만 쓴다 (도구는 flex-wrap). 좁으면 도구를 제목 아래 줄로 (아래 @container) */
+.console-page-heading { grid-template-columns: auto minmax(min(15rem, 100%), 1fr) minmax(0, max-content); }
 .console-page-tools { grid-column: 3; grid-row: 1 / span 3; align-self: center; min-width: 0; }
 .console-page-tools:empty, .console-page-tools:has(> [hidden]:only-child) { display: none; }
 .noc-head-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; font-size: var(--fs-label, 12.5px); }
@@ -44,7 +45,8 @@
 .noc-updated { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-variant-numeric: tabular-nums; }
 .noc-updated small { color: var(--muted); }
 .noc-updated b { font-weight: 600; }
-.noc-updated .bad { color: var(--defect-ink); } .noc-updated .warn { color: var(--untyped-ink); }
+.noc-updated .bad { color: var(--defect-ink); }
+.noc-updated .bad, .noc-updated .warn { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* 조회 실패 요약은 건수만, 이름은 title */ .noc-updated .warn { color: var(--untyped-ink); }
 .noc-icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--muted); box-shadow: none; }
 .noc-icon-btn:hover { background: var(--chip-surface, var(--surface-hover)); color: var(--ink); }
 .noc-icon-btn svg { width: 17px; height: 17px; }
@@ -70,7 +72,7 @@
 .noc-kpi[data-tone="fault"] .noc-kpi-icon { background: var(--defect-bg); color: var(--defect-ink); }
 .noc-kpi-state .noc-kpi-icon { background: var(--tone-bg); color: var(--tone); }
 .noc-kpi-state .noc-kpi-text > b { display: inline-flex; align-items: center; gap: 7px; color: var(--tone); }
-.noc-kpi-state .noc-kpi-text > b > i { width: 9px; height: 9px; }
+.noc-kpi-state .noc-kpi-text > b > i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }   /* [data-state] > i 직계 규칙이 닿지 않아 빈 칸으로 남던 점 */
 .noc-kpi-state .noc-kpi-text > b { white-space: normal; font-size: calc(16px * var(--text-scale, 1)); line-height: 1.25; }
 .noc-kpi-state .noc-kpi-text > b > i { flex: none; }
 
@@ -84,8 +86,17 @@
 .noc-tab-slider { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; width: 0; border-radius: 999px; background: var(--primary, var(--blue)); box-shadow: var(--primary-shadow, none); pointer-events: none; }
 .noc-tabs[data-animate] .noc-tab-slider { transition: transform var(--motion-spring, 420ms) var(--ease-spring, ease), width var(--motion-spring, 420ms) var(--ease-spring, ease); }
 .noc-tabs:not(:has(.noc-tab-slider[style])) .noc-tab[aria-pressed="true"] { background: var(--primary, var(--blue)); }
+/* 관제 보기 (생산라인 · 실행 인프라 · 장애 및 성능): 라인 선택 알약보다 한 단계 위 구분이라 밑줄 탭 */
+.noc-views { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--card-border, var(--line)); }
+.noc-vtab { margin-bottom: -1px; padding: 8px 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; box-shadow: none; color: var(--muted); font-size: calc(14px * var(--text-scale, 1)); font-weight: 600; white-space: nowrap; }
+.noc-vtab:hover { color: var(--ink); }
+.noc-vtab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--primary, var(--blue)); }
+.noc-view { display: grid; gap: 12px; min-width: 0; }
+.noc-view[hidden] { display: none; }
+.noc-stack { display: grid; gap: 12px; align-content: start; min-width: 0; }
 /* 라인 카드: 라인이 늘면 가로 스크롤 (5개 고정 아님) */
-.noc-lines { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(122px, 1fr); gap: 8px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+/* 라인 카드는 가용 폭에 맞춰 열 수를 줄이고 줄바꿈한다 (한 줄 가로 스크롤 대신). 넓은 화면에서는 기존처럼 한 줄 */
+.noc-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; padding-bottom: 2px; }
 .noc-line { display: grid; gap: 4px; min-width: 0; padding: 7px 9px; border: 1px solid var(--card-border, var(--line)); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); text-align: left; font-weight: 400; box-shadow: none; }
 .noc-line:hover { border-color: var(--blue-border, var(--blue)); }
 .noc-line[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-soft); box-shadow: inset 0 0 0 1px var(--blue); }
@@ -171,9 +182,22 @@
   box-shadow: 0 2px 6px -3px rgb(16 24 40 / .18); pointer-events: auto; }
 .noc-station:nth-child(1) { left: 10%; } .noc-station:nth-child(2) { left: 29%; } .noc-station:nth-child(3) { left: 52%; }
 .noc-station b { font-size: calc(12.5px * var(--text-scale, 1)); }
-.noc-station small { max-width: 100%; color: var(--muted); font-size: calc(10.5px * var(--text-scale, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.noc-station small { max-width: 100%; color: var(--muted); font-size: calc(10.5px * var(--text-scale, 1)); word-break: keep-all; overflow-wrap: anywhere; line-height: 1.3; }
 .noc-station .noc-pill { font-size: calc(10.5px * var(--text-scale, 1)); padding: 0 6px; }
 .noc-stage[data-focus] :is(.noc-station, .noc-result)[data-key]:not(:hover) { transition: opacity var(--motion-interaction) var(--ease-change); }
+/* 공정 패널 폭 기준 배치 전환 (화면 폭이 아니라 패널 폭: 사이드바 · 확대 · 글자 크기에 따라 그림이 줄면
+   그림 좌표에 붙인 결과 · 장치 카드가 겹치던 문제, 예: 853px 에서 불량 · 재검토 7px 겹침) */
+.noc-proc { container: noc-proc / inline-size; }
+@container noc-proc (max-width: 880px) {
+  /* 좁은 패널: 카드는 그림 아래로 흐르고 흐름 순서(수신 → 1차 → 2차 → 결과)를 지킨다 */
+  .noc-stage { display: grid; gap: 8px; }
+  .noc-results, .noc-stations { position: static; width: auto; height: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; order: 2; }
+  .noc-stations { order: 1; }
+  /* 라인 선택 · 실시간 값에 따라 소제목 줄 수가 바뀌어도 카드 높이가 흔들리지 않게 두 줄을 미리 잡는다 */
+  .noc-station small, .noc-result small { min-height: calc(2 * 1.3em); line-height: 1.3; }
+  .noc-result, .noc-station { position: static; transform: none; width: auto; }
+}
+@container noc-proc (max-width: 480px) { .noc-results, .noc-stations { grid-template-columns: minmax(0, 1fr); } }
 .noc-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--muted); font-size: calc(11.5px * var(--text-scale, 1)); line-height: 1.45; }
 .noc-note svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 
@@ -253,7 +277,7 @@
 .noc-row-cell:first-child { flex-shrink: 0; max-width: 62%; }
 .noc-row-cell:only-child { max-width: none; flex-shrink: 1; }
 .noc-row-cell { flex: 0 1 auto; min-width: 2.5em; color: var(--ink-2, var(--muted)); font-size: calc(11.5px * var(--text-scale, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.noc-row .noc-pill { justify-self: start; }
+.noc-row .noc-pill { justify-self: start; max-width: 100%; white-space: normal; word-break: keep-all; line-height: 1.25; }
 /* 활성 장애 */
 .noc-inc-body { display: grid; align-content: start; gap: 6px; min-height: 0; }
 .noc-empty-state { display: grid; justify-items: center; gap: 4px; margin: 0; padding: 12px 8px; text-align: center; color: var(--tone); }
@@ -295,30 +319,26 @@
 }
 @media (max-width: 1024px) { .noc-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } .noc-kpi:nth-child(odd) { border-left: 0; } .noc-kpi:nth-child(even) { border-left: 1px solid var(--card-border, var(--line)); } .noc-kpi:nth-child(n+3) { border-top: 1px solid var(--card-border, var(--line)); } }
 @container (max-width: 560px) { .noc-station, .noc-result { font-size: 11px; } }
-@media (max-width: 760px) {
+/* 머리 도구 줄바꿈은 화면 폭이 아니라 작업 영역 폭 기준 (사이드바 · 브라우저 확대에 따라 달라짐) */
+@container workspace (max-width: 860px) {
   .console-page-heading { grid-template-columns: auto minmax(0, 1fr); }
   .console-page-tools { grid-column: 1 / -1; grid-row: auto; margin-top: 8px; }
   .noc-head-tools { justify-content: flex-start; }
+}
+@media (max-width: 760px) {
   .noc-row1, .noc-row2, .noc-tbody { grid-template-columns: minmax(0, 1fr); }
   .noc-incidents, .noc-quick { grid-column: auto; }
-  /* 좁은 화면: 카드는 그림 아래로 흐르고 흐름 순서(수신 → 1차 → 2차 → 결과)를 지킨다 */
-  .noc-stage { display: grid; gap: 8px; }
-  .noc-results, .noc-stations { position: static; width: auto; height: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; order: 2; }
-  .noc-stations { order: 1; }
-  .noc-result, .noc-station { position: static; transform: none; width: auto; }
   .noc-flow { flex-wrap: wrap; row-gap: 8px; }
   .noc-flow > li { flex: 1 1 calc(25% - 12px); }
   /* 라인이 많으면 탭은 한 줄 가로 스크롤 (표시자는 탭과 함께 움직임), 카드는 글자가 줄바꿈되지 않는 최소 폭 */
   .noc-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: 0 !important; }
   .noc-tabs::-webkit-scrollbar { display: none; }
-  .noc-lines { grid-auto-columns: minmax(158px, 1fr); }
   .noc-line-head b, .noc-line dd { white-space: nowrap; }
   .noc-row { grid-template-columns: minmax(0, 1fr) auto; }
   .noc-row-cells { grid-column: 1 / -1; padding-left: 24px; flex-wrap: wrap; row-gap: 0; }
 }
 @media (max-width: 480px) {
   .noc-bar { grid-template-columns: minmax(0, 1fr); } .noc-kpi { border-left: 0 !important; } .noc-kpi + .noc-kpi { border-top: 1px solid var(--card-border, var(--line)); }
-  .noc-results, .noc-stations { grid-template-columns: minmax(0, 1fr); }
   .noc-qgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .noc-flow > li { flex-basis: calc(50% - 12px); }
 }
@@ -400,3 +420,52 @@ a.noc-tool:hover { border-color: var(--blue); text-decoration: underline; }
 .noc-pop-actions-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .noc-demo-status { margin: 0; font-size: calc(12px * var(--text-scale, 1)); font-variant-numeric: tabular-nums; }
 .noc-pop-steps li { line-height: 1.4; }
+
+/* ---------- 공통 모니터링 패널 (monitor-panels.js): 화면 폭이 아니라 패널 폭 기준 배치 ---------- */
+.mp-panel { container: mp / inline-size; display: grid; gap: 10px; min-width: 0; padding: 14px 16px; border: 1px solid var(--card-border, var(--line)); border-radius: var(--radius-md); background: var(--card-surface, var(--surface)); box-shadow: var(--card-highlight, none), var(--shadow-card, none); }
+.mp-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.mp-head h4 { margin: 0; font-size: var(--fs-section, 15px); }
+.mp-status { color: var(--muted); font-size: var(--fs-caption, 12px); }
+.mp-status[data-state="failed"], .mp-status[data-state="stale"] { color: var(--untyped-ink); }
+.mp-status[data-state="failed"]::before, .mp-status[data-state="stale"]::before { content: "▲ "; }
+.mp-tools:empty { display: none; }
+.mp-tools { display: flex; gap: 4px; }
+.mp-seg { padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius-badge, 999px); background: transparent; box-shadow: none; color: var(--muted); font-size: var(--fs-caption, 12px); }
+.mp-seg[aria-pressed="true"] { border-color: var(--primary); background: var(--blue-soft); color: var(--blue-ink); font-weight: 600; }
+.mp-body { min-width: 0; }
+.mp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@container mp (max-width: 620px) { .mp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container mp (max-width: 300px) { .mp-kpis { grid-template-columns: minmax(0, 1fr); } }
+.mp-kpi { display: grid; gap: 2px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); }
+.mp-kpi-label, .mp-kpi small { color: var(--muted); font-size: var(--fs-caption, 12px); overflow-wrap: anywhere; }
+.mp-kpi strong { font-size: calc(22px * var(--text-scale, 1)); font-variant-numeric: tabular-nums; }
+.mp-kpi[data-tone="fault"] strong { color: var(--defect-ink); }
+.mp-kpi[data-tone="warn"] strong { color: var(--untyped-ink); }
+.mp-kpi[data-tone="ok"] strong { color: var(--normal-ink); }
+.mp-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.mp-chart text { fill: var(--muted); font-size: 10px; font-family: var(--font-ui); }
+.mp-chart .mp-grid { stroke: var(--line); stroke-dasharray: 3 4; }
+.mp-chart .mp-axis { stroke: var(--input-line); }
+.mp-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; color: var(--muted); font-size: var(--fs-caption, 12px); }
+.mp-legend i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; }
+.mp-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 8px; }
+.mp-total strong { font-size: calc(28px * var(--text-scale, 1)); color: var(--untyped-ink); font-variant-numeric: tabular-nums; }
+.mp-total small, .mp-note, .mp-empty { color: var(--muted); font-size: var(--fs-caption, 12px); }
+.mp-note { margin: 8px 0 0; line-height: 1.6; }
+.mp-bar { display: flex; height: 8px; margin-bottom: 6px; overflow: hidden; border-radius: 4px; background: var(--surface-subtle); }
+.mp-bar-untyped { background: var(--untyped-ink); }
+.mp-bar-review { background: var(--error-ink); }
+.mp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-label, 12.5px); }
+.mp-row:last-of-type { border-bottom: 0; }
+.mp-row span { color: var(--muted); }
+.mp-row small { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-caption, 12px); }
+[data-highlight="true"] { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* 생산라인 보기 배치: 공정도 아래 추세 · 판정 대기 (넓으면 2열) */
+.noc-view-line .noc-prod-row { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 12px; }
+@container workspace (max-width: 860px) { .noc-view-line .noc-prod-row { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .mp-panel * { transition: none !important; } }
+/* 공정도 아래 단계별 실제 지표 */
+.noc-stage-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); gap: 6px; margin: 8px 0 0; }
+.noc-stage-metrics > div { display: grid; gap: 1px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); }
+.noc-stage-metrics dt, .noc-stage-metrics small { color: var(--muted); font-size: var(--fs-caption, 12px); overflow-wrap: anywhere; }
+.noc-stage-metrics dd { margin: 0; font-size: calc(16px * var(--text-scale, 1)); font-weight: 700; font-variant-numeric: tabular-nums; }
