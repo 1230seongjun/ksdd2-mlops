@@ -2,6 +2,7 @@
 # 라벨 app: model-server 를 같이 달아 Service model-server 뒤에 들어간다 → 라인 검사가 서버 수에 비례해 나뉜다 (운영 2대 + 카나리 1대면 약 1/3).
 # 방화벽 규칙(features/security)도 app: model-server 로 잡혀 있어 그대로 적용된다.
 # 승격 버튼은 MLflow 별칭만 바꾸고 쿠버네티스는 건드리지 않는다 (Argo CD 와 부딪히지 않음).
+# 안전장치: 판단 시각 + CANARY_GRACE_SECONDS(3분)가 지나도 카나리가 안 끝나면(api 장애 등) 이 서버가 스스로 운영 모델로 돌아간다 (DB 는 읽기만).
 # 주의: 모델 서버 HPA 는 이 파드의 CPU 도 평균에 넣는다 (Deployment model-server 의 selector 가 app: model-server 뿐이라서).
 # 컨테이너 설정은 features/model-server/model-server.yaml 과 같게 유지한다 (바꿀 때 같이 바꿀 것).
 apiVersion: apps/v1
@@ -36,6 +37,7 @@ spec:
             - containerPort: 8000
           env:
             - {name: CANARY_ALIAS, value: canary}
+            - {name: CANARY_GRACE_SECONDS, value: "180"}
             - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
             - {name: OMP_NUM_THREADS, value: "6"}
             - {name: MKL_NUM_THREADS, value: "6"}
