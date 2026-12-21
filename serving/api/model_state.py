@@ -53,6 +53,11 @@ if CHALLENGER_MODEL_URI:
 
 DETECTOR_NAME = "Zero-Defects"
 CLASSIFIER_NAME = "Zero-Defects-Classifier"
+
+# 카나리 모델 서버(features/retrain)만 canary 로 설정한다. 이 별칭이 있으면 운영 모델 자리에 그 모델을 올리고, 없으면 @champion 을 쓴다.
+CANARY_ALIAS = os.getenv("CANARY_ALIAS", "").strip()
+# 판단 시각이 이만큼 지나도 카나리가 끝나지 않으면(실행기 · api 가 멈춤) 카나리 서버가 스스로 운영 모델로 돌아간다
+CANARY_GRACE_SECONDS = int(os.getenv("CANARY_GRACE_SECONDS", "180"))
 MODEL_POLL_INTERVAL = int(os.getenv("MODEL_POLL_INTERVAL", "30"))
 
 
@@ -135,12 +140,38 @@ def resolve_alias_pair(client: MlflowClient, alias: str) -> tuple[str, str] | No
     return detector_uri, classifier_uri
 
 
+def canary_active() -> bool:
+    """카나리 서버 전용. 진행 중인 카나리(029 model_rollouts)가 있고 판단 시각 + CANARY_GRACE_SECONDS 가 안 지났을 때만 True.
+    읽기 전용 연결로 조회만 한다. 표가 없거나 DB 에 못 붙으면 False (= 운영 모델로)."""
+    import db   # 카나리 서버에서만 쓰므로 여기서 불러온다
+
+    try:
+        with db.connect_db() as conn:
+            conn.read_only = True
+            row = conn.execute(
+                "SELECT decide_at + make_interval(secs => %s) > now() FROM model_rollouts WHERE status = 'canary'",
+                (CANARY_GRACE_SECONDS,),
+            ).fetchone()
+        return bool(row and row[0])
+    except Exception:
+        logger.warning("카나리 상태를 확인하지 못해 운영 모델을 씁니다")
+        return False
+
+
+def resolve_served_pair(client: MlflowClient, alias: str) -> tuple[str, str] | None:
+    if alias == "champion" and CANARY_ALIAS:
+        if canary_active():
+            return resolve_alias_pair(client, CANARY_ALIAS) or resolve_alias_pair(client, "champion")
+        return resolve_alias_pair(client, "champion")
+    return resolve_alias_pair(client, alias)
+
+
 async def sync_alias_slot(app: FastAPI, alias: str) -> None:
     client = MlflowClient(
         tracking_uri=MLFLOW_TRACKING_URI,
         registry_uri=MLFLOW_TRACKING_URI,
     )
-    pair = await run_in_threadpool(resolve_alias_pair, client, alias)
+    pair = await run_in_threadpool(resolve_served_pair, client, alias)
 
     if pair is None:
         if alias == "challenger":

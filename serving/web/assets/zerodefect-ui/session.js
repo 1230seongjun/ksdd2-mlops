@@ -23,7 +23,7 @@
       // 예전 장애 기록의 '토폴로지' 보기는 인프라 패널이다 (DB 에 저장된 target 호환)
       const monitorViewOf = name => monitorViews.find(view => view.name === (name === "topology" ? "infra" : name));
       // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
-      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "noc.js"], training: ["training-insight.js"] };
+      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"] };
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
         .then(() => Promise.all(LAZY[name].map(file => ZeroDefectQuery.script(`./assets/zerodefect-ui/${file}`))));
 

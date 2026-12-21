@@ -28,6 +28,8 @@ JOB_ID = re.compile(r"[0-9]{20}_(anomaly|classifier)_[0-9a-f]{12}")
 SAVE_MODEL_LINE = re.compile(
     r"(?m)^(SAVE_MODEL[ \t]*:[ \t]*)(?:true|false)([ \t]*(?:#.*)?)$"
 )
+# 일별(가벼운) 학습: 이상 탐지 미세조정을 끈다 (0 = 안 함, 기억 창고만 새로 만든다)
+FINE_TUNE_LINE = re.compile(r"(?m)^(FINE_TUNE_STAGE[ \t]*:[ \t]*)\d+([ \t]*(?:#.*)?)$")
 LOCK = threading.Lock()
 PROCESSES: dict[str, subprocess.Popen] = {}
 QUEUED: set[str] = set()
@@ -51,6 +53,7 @@ class TrainingRequest(BaseModel):
     model: Literal["anomaly", "classifier", "both"]
     fold: int | None = Field(default=None, ge=0, le=9)
     register_model: bool = False
+    profile: Literal["full", "daily"] = "full"   # daily: 이상 탐지만, 미세조정 없음 (재학습 일정의 일별 학습)
 
 
 def utc_now() -> datetime:
@@ -162,10 +165,11 @@ def describe_job(path: Path) -> dict:
         "run_id": result.get("run_id"),
         "experiment_id": result.get("experiment_id"),
         "batch_id": stored.get("batch_id"),
+        "profile": stored.get("profile", "full"),
     }
 
 
-def prepare_job(model: str, fold: int | None, register_model: bool, batch_id: str | None):
+def prepare_job(model: str, fold: int | None, register_model: bool, batch_id: str | None, profile: str = "full"):
     model_dir = ROOT / MODEL_DIRS[model]
     required_files = (SCRIPT, model_dir / "config.yaml", model_dir / "train.py")
     if not all(path.is_file() for path in required_files):
@@ -181,6 +185,10 @@ def prepare_job(model: str, fold: int | None, register_model: bool, batch_id: st
     keys = re.findall(r"(?m)^SAVE_MODEL[ \t]*:", original)
     if matches != 1 or len(keys) != 1:
         raise HTTPException(503, "Expected one top-level SAVE_MODEL boolean")
+    if profile == "daily":
+        config, matches = FINE_TUNE_LINE.subn(lambda match: match[1] + "0" + match[2], config)
+        if matches != 1:
+            raise HTTPException(503, "Expected one top-level FINE_TUNE_STAGE number")
 
     job_id = f"{utc_now():%Y%m%d%H%M%S%f}_{model}_{secrets.token_hex(6)}"
     path = JOB_ROOT / job_id
@@ -192,6 +200,7 @@ def prepare_job(model: str, fold: int | None, register_model: bool, batch_id: st
             "fold": fold,
             "register_model": register_model,
             "batch_id": batch_id,
+            "profile": profile,
             "started_at": None,
         })
         fd = os.open(job_config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -277,6 +286,8 @@ def health() -> dict:
 def start_job(payload: TrainingRequest) -> dict:
     if payload.model == "anomaly" and payload.fold is not None:
         raise HTTPException(422, "fold is only supported for classifier")
+    if payload.profile == "daily" and payload.model != "anomaly":
+        raise HTTPException(422, "daily profile is only supported for anomaly")
 
     if not os.access(TRAIN_PYTHON, os.X_OK):
         raise HTTPException(503, "Training Python is not executable")
@@ -290,7 +301,7 @@ def start_job(payload: TrainingRequest) -> dict:
         try:
             for model in models:
                 fold = (payload.fold if payload.fold is not None else 0) if model == "classifier" else None
-                jobs.append(prepare_job(model, fold, payload.register_model, batch_id))
+                jobs.append(prepare_job(model, fold, payload.register_model, batch_id, payload.profile))
             process = launch_job(jobs[0])
         except HTTPException:
             for job in jobs:

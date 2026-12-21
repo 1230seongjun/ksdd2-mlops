@@ -36,5 +36,6 @@ configMapGenerator:
       - ../../infra/mlops/db/026_incidents.sql
       - ../../infra/mlops/db/027_chaos_incidents.sql
       - ../../infra/mlops/db/028_llm_logs.sql
+      - ../../infra/mlops/db/029_retrain.sql
       - db/900_owner.sql
     options: {disableNameSuffixHash: true}
