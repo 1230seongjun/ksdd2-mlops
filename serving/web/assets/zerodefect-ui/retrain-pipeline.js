@@ -10,7 +10,7 @@
   const span = s => s == null ? '—' : s < 60 ? `${Math.round(s)}초` : s < 3600 ? `${Math.floor(s / 60)}분` : `${Math.floor(s / 3600)}시간 ${Math.round(s / 60 % 60)}분`;
   const WEEK = ['월', '화', '수', '목', '금', '토', '일'];
   const RUN = {queued: ['대기', 'review'], running: ['진행 중', 'review'], succeeded: ['완료', 'normal'], failed: ['실패', 'defect'], skipped: ['건너뜀', '']};
-  const STEP = {pending: '대기', waiting: '기다리는 중', running: '진행 중', succeeded: '완료', failed: '실패', skipped: '건너뜀', none: '해당 없음'};
+  const STEP = {pending: '대기', waiting: '기다리는 중', running: '진행 중', succeeded: '완료', failed: '실패', skipped: '건너뜀', aborted: '취소', none: '해당 없음'};
   const ROLL = {canary: ['카나리 진행 중', 'review'], promoted: ['운영 반영', 'normal'], aborted: ['취소', 'defect'], rolled_back: ['되돌림', 'untyped']};
   const ver = v => v ? `v${v}` : '없음';
 
@@ -46,8 +46,8 @@
       ['결함 분류 학습', '결함 색 · 위치', daily ? 'none' : steps.classifier?.status],
       ['품질 기준 비교', '같은 검증 세트로 운영 모델과 1:1', daily ? 'none' : steps.register?.status],
       ['후보 등록', '@challenger', daily ? 'none' : steps.register?.status],
-      ['카나리', '모델 서버 1대만 새 모델', live ? 'running' : rollout ? (rollout.status === 'aborted' ? 'failed' : 'succeeded') : 'pending'],
-      ['운영 반영', '@champion · 30초 안에 교체', live ? 'pending' : rollout?.status === 'promoted' ? 'succeeded' : rollout?.status === 'rolled_back' ? 'skipped' : 'pending'],
+      ['카나리', '모델 서버 1대만 새 모델', live ? 'running' : rollout ? (rollout.status === 'aborted' ? 'aborted' : 'succeeded') : 'pending'],
+      ['운영 반영', '@champion · 30초 안에 교체', live || !rollout ? 'pending' : rollout.status === 'promoted' ? 'succeeded' : 'skipped'],
     ];
     const list = el('ol', {className: 'rt-flow'});
     nodes.forEach(([label, note, status], i) => {
