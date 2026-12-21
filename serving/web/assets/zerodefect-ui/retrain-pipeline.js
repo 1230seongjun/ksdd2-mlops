@@ -54,10 +54,11 @@
     `<circle r="4" class="rt-pulse"><animateMotion dur="${dur}s" begin="${(i * dur / n).toFixed(2)}s" repeatCount="indefinite" path="${d}"/></circle>`).join('');
   const word = s => STEP[s] || '대기';
 
-  function flow(run, rollout) {
+  function flow(run, rollout, traffic) {
     const steps = Object.fromEntries((run?.steps || []).map(s => [s.key, s]));
     const daily = run?.kind === 'daily';
-    const live = rollout?.status === 'canary';
+    const waiting = rollout?.status === 'canary' && rollout.result?.verdict === 'passed';   // 기준 통과 · 사람이 운영 반영 대기
+    const live = rollout?.status === 'canary' && !waiting;
     const reg = steps.register?.detail || '';
     // 데이터 준비: 학습 로그의 [학습 데이터] 줄 (retrain_engine.follow_data). 예전 기록은 학습 시작 여부로 짐작
     const prep = steps.data;
@@ -72,24 +73,27 @@
     };
     st.pass = daily ? 'none' : /후보 등록/.test(reg) ? 'succeeded' : 'pending';
     st.fail = daily ? 'none' : /기준 미달|등록 안 됨/.test(reg) ? 'failed' : 'pending';
-    st.canary = live ? 'running' : rollout ? ({promoted: 'succeeded', aborted: 'aborted', rolled_back: 'skipped'}[rollout.status] || 'pending') : 'pending';
+    st.canary = live ? 'running' : waiting ? 'waiting' : rollout ? ({promoted: 'succeeded', aborted: 'aborted', rolled_back: 'skipped'}[rollout.status] || 'pending') : 'pending';
     const champ = data.aliases?.detector?.champion;
     const vStable = live ? rollout.detector_from : champ, vCanary = live ? rollout.detector_to : champ;
     const left = live ? Math.max(0, (new Date(rollout.decide_at) - Date.now()) / 1000) : null;
-    const verdict = live ? `판단까지 ${span(left)}` : !rollout ? '승격 대기' : rollout.status === 'promoted' ? `운영 반영 ${ver(rollout.detector_to)}`
+    const verdict = live ? `판단까지 ${span(left)}` : waiting ? '통과 · 사람 반영 대기' : !rollout ? '승격 대기' : rollout.status === 'promoted' ? `운영 반영 ${ver(rollout.detector_to)}`
       : rollout.status === 'aborted' ? '취소 · 운영 그대로' : `되돌림 ${ver(rollout.detector_to)}`;
     const edge = {e1: edgeOf(st.data), e2a: edgeOf(st.anomaly), e2b: edgeOf(st.classifier), e3a: edgeOf(st.gate),
       e3b: edgeOf(st.gate), e4p: edgeOf(st.pass), e4f: st.fail === 'failed' ? 'bad' : edgeOf(st.fail),
       feed: daily ? 'none' : live ? 'on' : rollout?.status === 'promoted' ? 'done' : 'idle'};   // 일별은 후보를 만들지 않는다
-    for (const k of ['e5c', 'e5a', 'e5b', 'e6c', 'e6a', 'e6b']) edge[k] = live ? 'on' : 'idle';
+    // 라인 → 서버: 최근 1분에 검사가 있으면 카나리가 없어도 흐름 (카나리 서버도 운영 모델로 검사). 서버 → 비교 판단: 카나리 중에만
+    const flowing = live || traffic > 0;
+    for (const k of ['e5c', 'e5a', 'e5b']) edge[k] = flowing ? 'on' : 'idle';
+    for (const k of ['e6c', 'e6a', 'e6b']) edge[k] = live ? 'on' : 'idle';
     const moving = [];
     if (edge.e1 === 'on') moving.push(pulses(PATH.e1, 2, 1.2));
     if (edge.e2a === 'on') moving.push(pulses(PATH.e2a, 2, 1.4));
     if (edge.e2b === 'on') moving.push(pulses(PATH.e2b, 2, 1.4));
     if (edge.e3b === 'on' || edge.e3a === 'on') moving.push(pulses(PATH.e3a, 1, 1.4), pulses(PATH.e3b, 1, 1.4));
     if (live && !daily) moving.push(pulses(PATH.feed, 1, 3));
-    if (live) moving.push(pulses(PATH.e5c, 1, 2.4), pulses(PATH.e5a, 2, 2.4), pulses(PATH.e5b, 2, 2.4),
-      pulses(PATH.e6c, 1, 2.4), pulses(PATH.e6a, 2, 2.4), pulses(PATH.e6b, 2, 2.4));
+    if (flowing) moving.push(pulses(PATH.e5c, 1, 2.4), pulses(PATH.e5a, 2, 2.4), pulses(PATH.e5b, 2, 2.4));
+    if (live) moving.push(pulses(PATH.e6c, 1, 2.4), pulses(PATH.e6a, 2, 2.4), pulses(PATH.e6b, 2, 2.4));
     const box = (key, x, y, w, h, title, sub, state) => `<g class="rt-n" data-state="${state}" data-key="${key}">
       <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" class="rt-shape"/>
       <text x="${x + w / 2}" y="${y + h / 2 - 3}" class="rt-t">${esc(title)}</text>
@@ -116,10 +120,10 @@
       ${box('pass', 498, 72, 64, 46, daily ? '등록 안 함' : '후보 등록', daily ? 'MLflow 기록만' : '@challenger', st.pass)}
       ${box('fail', 498, 182, 64, 46, '기준 미달', daily ? '—' : '등록 안 함', st.fail)}
       <text x="806" y="27" class="rt-s">${live ? `새 모델 ${esc(ver(vCanary))} → 카나리` : '@canary'}</text>
-      <g class="rt-n" data-state="${live ? 'running' : 'pending'}" data-key="src"><circle cx="642" cy="150" r="22" class="rt-shape"/>
+      <g class="rt-n" data-state="${flowing ? 'running' : 'pending'}" data-key="src"><circle cx="642" cy="150" r="22" class="rt-shape"/>
         <path d="M631 143 h22 M631 150 h22 M631 157 h14" class="rt-line"/></g>
-      ${under(642, 196, '라인 검사 요청', '요청마다 서버로 나뉨', live ? 'running' : 'pending')}
-      ${box('canary', 748, 58, 104, 44, `카나리 서버 ${esc(ver(vCanary))}`, live ? '새 모델 · 약 1/3' : '운영 모델과 같음', st.canary === 'aborted' ? 'aborted' : live ? 'running' : 'pending')}
+      ${under(642, 196, '라인 검사 요청', traffic == null ? '요청마다 서버로 나뉨' : traffic ? `최근 1분 ${traffic}건` : '최근 1분 검사 없음', flowing ? 'running' : 'pending')}
+      ${box('canary', 748, 58, 104, 44, `카나리 서버 ${esc(ver(vCanary))}`, live ? '새 모델 · 약 1/3' : st.canary === 'aborted' ? '운영 모델로 복귀' : '운영 모델과 같음', live ? 'running' : 'succeeded')}
       ${box('s1', 748, 128, 104, 44, `운영 서버 ${esc(ver(vStable))}`, '@champion', 'succeeded')}
       ${box('s2', 748, 198, 104, 44, `운영 서버 ${esc(ver(vStable))}`, '@champion (HPA)', 'succeeded')}
       <g class="rt-n" data-state="${st.canary}" data-key="judge"><circle cx="928" cy="150" r="26" class="rt-shape"/>
@@ -160,27 +164,33 @@
     const a = data.aliases;
     if (!a) return el('p', {className: 'sm-na'}, badge('MLflow 조회 실패', 'defect'));
     const live = data.rollouts[0]?.status === 'canary' ? data.rollouts[0] : null;
+    const waiting = live?.result?.verdict === 'passed';
     const rows = [['이상 탐지', a.detector || {}], ['결함 분류', a.classifier || {}]]
       .map(([label, m]) => [label, ver(m.champion), m.challenger && m.challenger !== m.champion ? badge(ver(m.challenger), 'review') : '없음',
         m.canary ? badge(ver(m.canary), 'untyped') : '—', ver(m.previous)]);
     const parts = [table(['모델', '운영 @champion', '후보 @challenger', '카나리 @canary', '이전 @previous'], rows)];
     if (live) {
-      const c = data.canary_live, left = Math.max(0, (new Date(live.decide_at) - Date.now()) / 1000);
-      const stable = c?.stable || {}, canary = c?.canary || {};
+      const c = data.canary_live || {}, s = data.settings, left = Math.max(0, (new Date(live.decide_at) - Date.now()) / 1000);
+      const MODEL = {detector: '이상 탐지', classifier: '결함 분류'};
+      const models = c.models || (c.stable ? {[c.compared_by || 'detector']: {stable: c.stable, canary: c.canary}} : {});
+      const rows = Object.entries(models).flatMap(([key, m]) => [['운영', m.stable], ['카나리', m.canary]].map(([who, g]) => [
+        `${MODEL[key]} · ${who}`, ver(g.version), String(g.samples ?? 0), key === 'detector' ? pct(g.defect_rate) : '—',
+        key === 'detector' ? pct(g.review_rate) : '—', key === 'detector' && g.reviewed ? `${g.missed ?? 0}/${g.reviewed}` : '—',
+        ms(g.latency_ms), ms(g.p95_ms)]));
       parts.push(el('div', {className: 'rt-canary'},
-        el('div', {className: 'rt-canary-head'}, badge('카나리 진행 중', 'review'), el('span', {textContent: ` 자동 판단까지 ${span(left)} · 비교 기준 ${c?.compared_by === 'classifier' ? '결함 분류' : '이상 탐지'} 버전`})),
-        table(['', '버전', '검사 수', '불량 판정 비율', '평균 검사 시간'], [
-          ['운영 (나머지 서버)', ver(stable.version), String(stable.samples ?? 0), pct(stable.defect_rate), ms(stable.latency_ms)],
-          ['카나리 (1대)', ver(canary.version), String(canary.samples ?? 0), pct(canary.defect_rate), ms(canary.latency_ms)],
-        ]),
-        el('small', {className: 'hint', textContent: `확정 조건: 카나리 검사 ${data.settings.min_samples}건 이상 · 불량 판정 비율 상승 ${Math.round(data.settings.max_defect_rise * 100)}%p 이하 · 검사 시간 ${data.settings.max_latency_ratio}배 이하. 새 모델을 올리는 ${data.settings.warmup_seconds}초는 빼고 센다.`})));
+        el('div', {className: 'rt-canary-head'}, waiting ? badge('기준 통과 · 반영 대기', 'normal') : badge('카나리 진행 중', 'review'),
+          el('span', {textContent: waiting ? ' 운영 모델은 아직 그대로입니다. 지표를 확인하고 "운영 반영" 또는 "반영 안 함"을 누르세요.' : ` 자동 판단까지 ${span(left)}`})),
+        table(['', '버전', '라인 검사 수', '불량 판정', '재검토 요청', '확정 미검출', '평균 시간', 'P95 시간'], rows),
+        ...(c.notes || []).map(n => el('small', {className: 'hint', textContent: n})),
+        el('small', {className: 'hint', textContent: `판단 기준: 라인 검사만(수동 · 후보 모델 검사 제외) 운영 · 카나리 각 ${s.min_samples}건 이상 · 불량 판정 비율 +${Math.round(s.max_defect_rise * 100)}%p / -${Math.round(s.max_defect_drop * 100)}%p 이내 · 재검토 요청 +${Math.round(s.max_review_rise * 100)}%p 이내 · 평균 · P95 검사 시간 ${s.max_latency_ratio}배 이하 · 작업자 확정 ${s.min_reviewed}건 이상이면 미검출 비교. 통과해도 운영 반영은 사람이 버튼으로 합니다.`})));
     }
-    const promote = el('button', {type: 'button', className: 'primary', textContent: '승격 (카나리 시작)', disabled: !!live});
-    promote.onclick = ask(`후보 모델을 카나리로 올릴까요?\n모델 서버 1대만 새 모델로 검사하고, ${data.settings.canary_minutes}분 뒤 기준을 통과하면 운영에 반영합니다.`,
+    const promote = el('button', {type: 'button', className: 'primary', textContent: '카나리 시험 시작', disabled: !!live});
+    promote.onclick = ask(`후보 모델로 카나리 시험을 시작할까요?\n모델 서버 1대만 새 모델로 검사하고, ${data.settings.canary_minutes}분 뒤 비교합니다. 기준을 통과해도 운영 반영은 따로 눌러야 합니다.`,
       () => send('/api/retrain/rollouts', 'POST', null, '카나리를 시작했습니다. 카나리 서버가 30초 안에 새 모델로 바뀝니다.'));
-    const confirm = el('button', {type: 'button', className: 'secondary', textContent: '지금 확정', hidden: !live});
-    confirm.onclick = ask('비교를 기다리지 않고 지금 운영에 반영할까요?', () => send('/api/retrain/rollouts/current', 'POST', {action: 'promote'}, '운영 모델을 바꿨습니다.'));
-    const abort = el('button', {type: 'button', className: 'secondary', textContent: '카나리 취소', hidden: !live});
+    // 운영 반영: 카나리 판단에서 기준을 통과한 뒤에만 (비교를 건너뛰는 즉시 확정은 없음)
+    const confirm = el('button', {type: 'button', className: 'primary', textContent: '운영 반영', hidden: !waiting});
+    confirm.onclick = ask('카나리 기준을 통과한 모델을 운영(@champion)에 반영할까요? 모든 모델 서버가 30초 안에 바뀝니다.', () => send('/api/retrain/rollouts/current', 'POST', {action: 'promote'}, '운영 모델을 바꿨습니다.'));
+    const abort = el('button', {type: 'button', className: 'secondary', textContent: waiting ? '반영 안 함' : '카나리 취소', hidden: !live});
     abort.onclick = ask('카나리를 취소하고 운영 모델만 쓰게 할까요?', () => send('/api/retrain/rollouts/current', 'POST', {action: 'abort'}, '카나리를 취소했습니다.'));
     const back = el('button', {type: 'button', className: 'secondary', textContent: '이전 모델로 되돌리기', disabled: !!live});
     back.onclick = ask('운영 모델을 @previous 로 되돌릴까요? 모든 모델 서버가 30초 안에 바뀝니다.', () => send('/api/retrain/rollback', 'POST', null, '이전 모델로 되돌렸습니다.'));
@@ -203,7 +213,7 @@
   function rollouts() {
     if (!data.rollouts.length) return el('p', {className: 'hint', textContent: '승격 기록이 없습니다.'});
     return table(['시작', '상태', '이상 탐지', '결함 분류', '사유'], data.rollouts.map(r => {
-      const [text, tone] = ROLL[r.status] || [r.status, ''];
+      const [text, tone] = r.status === 'canary' && r.result?.verdict === 'passed' ? ['반영 대기', 'normal'] : ROLL[r.status] || [r.status, ''];
       const change = (a, b) => a === b ? ver(a) : `${ver(a)} → ${ver(b)}`;
       return [when(r.started_at), badge(text, tone), change(r.detector_from, r.detector_to), change(r.classifier_from, r.classifier_to), r.reason || '—'];
     }));
@@ -217,7 +227,7 @@
     const scheduler = data.scheduler ? (data.last_error ? badge(`실행기 오류: ${data.last_error}`, 'defect') : badge('일정 실행기 켜짐', 'normal')) : badge('일정 실행기 꺼짐', '');
     root.replaceChildren(
       el('div', {className: 'ii-bar'}, el('h3', {id: 'rt-pipe-title', textContent: '재학습 파이프라인'}), scheduler),
-      flow(run, data.rollouts[0]),
+      flow(run, data.rollouts[0], data.traffic_1m),
       message,
       el('div', {className: 'rt-grid'},
         el('section', {}, el('h4', {textContent: '재학습 일정'}), ...data.schedules.map(scheduleRow)),

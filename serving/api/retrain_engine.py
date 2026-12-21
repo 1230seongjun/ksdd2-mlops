@@ -47,7 +47,10 @@ CANARY_MINUTES = float(os.getenv("CANARY_MINUTES", "30"))
 CANARY_WARMUP_SECONDS = int(os.getenv("CANARY_WARMUP_SECONDS", "60"))
 CANARY_MIN_SAMPLES = int(os.getenv("CANARY_MIN_SAMPLES", "20"))
 CANARY_MAX_DEFECT_RISE = float(os.getenv("CANARY_MAX_DEFECT_RISE", "0.15"))
-CANARY_MAX_LATENCY_RATIO = float(os.getenv("CANARY_MAX_LATENCY_RATIO", "1.5"))
+CANARY_MAX_LATENCY_RATIO = float(os.getenv("CANARY_MAX_LATENCY_RATIO", "1.5"))   # 평균 · P95 검사 시간 둘 다
+CANARY_MAX_DEFECT_DROP = float(os.getenv("CANARY_MAX_DEFECT_DROP", "0.05"))       # 불량 판정이 크게 줄어도 막는다 (미검출 의심)
+CANARY_MAX_REVIEW_RISE = float(os.getenv("CANARY_MAX_REVIEW_RISE", "0.15"))       # 재검토 요청 비율 상승 한도
+CANARY_MIN_REVIEWED = int(os.getenv("CANARY_MIN_REVIEWED", "5"))                  # 작업자 확정 미검출 비교에 필요한 건수 (모자라면 표시만)
 
 KST = ZoneInfo("Asia/Seoul")
 LOCK_KEY = "retrain-tick"   # 백그라운드와 버튼 처리가 같이 쓰는 DB 잠금 이름
@@ -172,6 +175,9 @@ def finish_run(run, status, message=None):
 def start_run(conn, run, trainer_error):
     spec = KINDS[run["kind"]]
     waited = now() - run["created_at"]
+    if run["kind"] == "weekly" and active_rollout(conn):
+        finish_run(run, "skipped", "카나리 · 반영 대기 중이라 이번 주별 학습은 건너뜀 (평가 중인 후보 보호)")
+        return
     if trainer_error:
         set_step(run["steps"], "trainer", "waiting", trainer_error)
         if waited > timedelta(minutes=QUEUE_MINUTES):
@@ -301,12 +307,21 @@ def advance_runs(conn):
             break   # trainer 는 한 번에 한 작업만 하므로 나머지는 다음 확인 때
 
 
+def require_enabled():
+    """실행기가 꺼진 곳(카나리 서버 · 일정 판단이 없는 환경)에서는 바꾸는 요청을 받지 않는다."""
+    if not ENABLED:
+        raise HTTPException(503, "재학습 기능이 꺼져 있습니다 (RETRAIN_SCHEDULER).")
+
+
 def queue_manual_run(kind, user_id):
+    require_enabled()
     with db.connect_db() as conn, conn.transaction():
         locked(conn, wait=True)
         busy = conn.execute("SELECT count(*) FROM retrain_runs WHERE status IN ('queued', 'running')").fetchone()[0]
         if busy:
             raise HTTPException(409, "이미 대기 중이거나 진행 중인 재학습이 있습니다.")
+        if kind == "weekly" and active_rollout(conn):
+            raise HTTPException(409, "카나리 · 반영 대기 중에는 주별 학습을 시작할 수 없습니다 (평가 중인 후보가 바뀌지 않게).")
         row = conn.execute(
             "INSERT INTO retrain_runs (kind, trigger, status, steps, requested_by) VALUES (%s, 'manual', 'queued', %s, %s) RETURNING id",
             (kind, Jsonb(initial_steps(kind)), user_id),
@@ -315,6 +330,7 @@ def queue_manual_run(kind, user_id):
 
 
 def update_schedule(kind, enabled, run_time, weekday, user_id):
+    require_enabled()
     with db.connect_db() as conn:
         conn.execute(
             "UPDATE retrain_schedules SET enabled = %s, run_time = %s, weekday = %s, updated_at = now(), updated_by = %s WHERE kind = %s",
@@ -323,41 +339,107 @@ def update_schedule(kind, enabled, run_time, weekday, user_id):
 
 
 # ---------------------------------------------------------------- 카나리 승격
-def compare(conn, rollout):
-    """카나리(새 모델)와 기존 모델의 검사 결과를 같은 시간대로 비교한다."""
-    since = rollout["started_at"] + timedelta(seconds=CANARY_WARMUP_SECONDS)
-    by_detector = rollout["detector_to"] != rollout["detector_from"]
-    old, new = ((rollout["detector_from"], rollout["detector_to"]) if by_detector
-                else (rollout["classifier_from"], rollout["classifier_to"]))
-    table = "detector_results" if by_detector else "classifier_results"
-    rate = "avg(t.is_defect::int)::float" if by_detector else "NULL::float"
-    with conn.cursor(row_factory=dict_row) as cur:
-        rows = cur.execute(
-            f"SELECT t.model_version AS version, count(*) AS samples, {rate} AS defect_rate, "
-            f"avg(r.total_latency_ms)::float AS latency_ms FROM inference_requests r "
-            f"JOIN {table} t ON t.request_id = r.id "
-            f"WHERE r.created_at >= %s AND t.model_version = ANY(%s) GROUP BY t.model_version",
-            (since, [old, new]),
-        ).fetchall()
-    groups = {row["version"]: row for row in rows}
-    empty = {"samples": 0, "defect_rate": None, "latency_ms": None}
-    stable, canary = groups.get(old, empty), groups.get(new, empty)
-    reasons = []
-    if canary["samples"] < CANARY_MIN_SAMPLES:
-        reasons.append(f"카나리 검사 수 부족 ({canary['samples']}건, 필요 {CANARY_MIN_SAMPLES}건)")
-    else:
-        if by_detector and stable["samples"] and canary["defect_rate"] - stable["defect_rate"] > CANARY_MAX_DEFECT_RISE:
+def group_stats(cur, table, since, versions, detector):
+    """라인 검사(line_id 있음) · 운영 슬롯(model_choice = champion) 기록만 버전별로 센다. 수동 검사 · 후보 모델 검사는 뺀다."""
+    defect = "avg(t.is_defect::int)::float" if detector else "NULL::float"
+    missed = ("count(*) FILTER (WHERE r.review_status = 'finalized' AND NOT t.is_defect AND r.reviewed_label = 'defect')"
+              if detector else "NULL::bigint")
+    rows = cur.execute(
+        f"SELECT t.model_version AS version, count(*) AS samples, {defect} AS defect_rate, "
+        f"avg(r.total_latency_ms)::float AS latency_ms, "
+        f"percentile_cont(0.95) WITHIN GROUP (ORDER BY r.total_latency_ms)::float AS p95_ms, "
+        f"avg((r.review_status <> 'not_required')::int)::float AS review_rate, "
+        f"count(*) FILTER (WHERE r.review_status = 'finalized') AS reviewed, {missed} AS missed "
+        f"FROM inference_requests r JOIN {table} t ON t.request_id = r.id "
+        f"WHERE r.created_at >= %s AND t.model_version = ANY(%s) AND r.line_id IS NOT NULL AND r.model_choice = 'champion' "
+        f"GROUP BY t.model_version",
+        (since, list(versions)),
+    ).fetchall()
+    return {row["version"]: row for row in rows}
+
+
+EMPTY = {"samples": 0, "defect_rate": None, "latency_ms": None, "p95_ms": None, "review_rate": None, "reviewed": 0, "missed": None}
+
+
+def check_pair(name, stable, canary, detector):
+    """카나리가 운영 모델보다 나빠졌는지. 막을 이유 목록과 참고 메모를 돌려준다."""
+    reasons, notes = [], []
+    for side, label in ((stable, "운영"), (canary, "카나리")):
+        if side["samples"] < CANARY_MIN_SAMPLES:
+            reasons.append(f"{name} {label} 검사 수 부족 ({side['samples']}건, 필요 {CANARY_MIN_SAMPLES}건)")
+    if reasons:
+        return reasons, notes
+    if detector:
+        change = canary["defect_rate"] - stable["defect_rate"]
+        if change > CANARY_MAX_DEFECT_RISE:
             reasons.append(f"불량 판정 비율이 {stable['defect_rate']:.0%} → {canary['defect_rate']:.0%} 로 올라감")
-        if stable["latency_ms"] and canary["latency_ms"] > stable["latency_ms"] * CANARY_MAX_LATENCY_RATIO:
-            reasons.append(f"검사 시간이 {stable['latency_ms']:.0f}ms → {canary['latency_ms']:.0f}ms 로 느려짐")
-    result = {
-        "compared_by": "detector" if by_detector else "classifier", "since": since.isoformat(),
-        "stable": {"version": old, **{k: stable[k] for k in empty}},
-        "canary": {"version": new, **{k: canary[k] for k in empty}},
-        "rules": {"min_samples": CANARY_MIN_SAMPLES, "max_defect_rise": CANARY_MAX_DEFECT_RISE,
-                  "max_latency_ratio": CANARY_MAX_LATENCY_RATIO},
-    }
+        if -change > CANARY_MAX_DEFECT_DROP:
+            reasons.append(f"불량 판정 비율이 {stable['defect_rate']:.0%} → {canary['defect_rate']:.0%} 로 줄어듦 (미검출 의심)")
+        if canary["review_rate"] - stable["review_rate"] > CANARY_MAX_REVIEW_RISE:
+            reasons.append(f"재검토 요청 비율이 {stable['review_rate']:.0%} → {canary['review_rate']:.0%} 로 올라감")
+        if min(stable["reviewed"], canary["reviewed"]) >= CANARY_MIN_REVIEWED:
+            if canary["missed"] / canary["reviewed"] > stable["missed"] / stable["reviewed"]:
+                reasons.append(f"작업자 확정 기준 미검출이 늘어남 (운영 {stable['missed']}/{stable['reviewed']} → 카나리 {canary['missed']}/{canary['reviewed']})")
+        else:
+            notes.append(f"작업자 확정 기록 부족으로 미검출 비교 못 함 (운영 {stable['reviewed']}건 · 카나리 {canary['reviewed']}건, 필요 {CANARY_MIN_REVIEWED}건)")
+    for key, label in (("latency_ms", "평균"), ("p95_ms", "P95")):
+        if stable[key] and canary[key] and canary[key] > stable[key] * CANARY_MAX_LATENCY_RATIO:
+            reasons.append(f"{name} {label} 검사 시간이 {stable[key]:.0f}ms → {canary[key]:.0f}ms 로 느려짐")
+    return reasons, notes
+
+
+def compare(conn, rollout):
+    """카나리(새 모델)와 운영 모델의 라인 검사 결과를 같은 시간대로 비교한다. 바뀐 모델마다 따로 본다."""
+    since = rollout["started_at"] + timedelta(seconds=CANARY_WARMUP_SECONDS)
+    result = {"since": since.isoformat(), "models": {},
+              "rules": {"min_samples": CANARY_MIN_SAMPLES, "max_defect_rise": CANARY_MAX_DEFECT_RISE,
+                        "max_defect_drop": CANARY_MAX_DEFECT_DROP, "max_review_rise": CANARY_MAX_REVIEW_RISE,
+                        "max_latency_ratio": CANARY_MAX_LATENCY_RATIO, "min_reviewed": CANARY_MIN_REVIEWED}}
+    reasons, notes = [], []
+    with conn.cursor(row_factory=dict_row) as cur:
+        for key, table, name in (("detector", "detector_results", "이상 탐지"), ("classifier", "classifier_results", "결함 분류")):
+            old, new = rollout[f"{key}_from"], rollout[f"{key}_to"]
+            if not new or new == old:
+                continue
+            groups = group_stats(cur, table, since, (old, new), key == "detector")
+            stable, canary = groups.get(old, EMPTY), groups.get(new, EMPTY)
+            more, extra = check_pair(name, stable, canary, key == "detector")
+            reasons += more; notes += extra
+            result["models"][key] = {"stable": {"version": old, **{k: stable[k] for k in EMPTY}},
+                                     "canary": {"version": new, **{k: canary[k] for k in EMPTY}}}
+    # 화면 호환: 예전 키(compared_by · stable · canary)는 이상 탐지(없으면 분류) 기준으로 남긴다
+    first = result["models"].get("detector") or result["models"].get("classifier") or {"stable": {}, "canary": {}}
+    result.update(compared_by="detector" if "detector" in result["models"] else "classifier",
+                  stable=first["stable"], canary=first["canary"], notes=notes)
     return result, reasons
+
+
+def apply_aliases(client, changes):
+    """changes: [(모델 이름, 별칭, 버전 또는 None=삭제)]. 중간에 실패하면 이미 바꾼 것을 원래대로 돌리고 오류를 낸다
+    (DB 기록은 같은 트랜잭션이 롤백되므로 MLflow 와 DB 가 어긋나지 않게)."""
+    done = []
+    try:
+        for name, alias, version in changes:
+            try:
+                before = str(client.get_model_version_by_alias(name, alias).version)
+            except Exception:
+                before = None
+            if version is None:
+                if before is not None:
+                    client.delete_registered_model_alias(name, alias)
+            else:
+                client.set_registered_model_alias(name, alias, str(version))
+            done.append((name, alias, before))
+    except Exception:
+        for name, alias, before in reversed(done):
+            try:
+                if before is None:
+                    client.delete_registered_model_alias(name, alias)
+                else:
+                    client.set_registered_model_alias(name, alias, before)
+            except Exception:
+                log.exception("별칭 원복 실패: %s @%s", name, alias)
+        raise
 
 
 def clear_canary(client):
@@ -368,19 +450,22 @@ def clear_canary(client):
             pass
 
 
-def finish_rollout(conn, rollout, promote, reason, result):
+def finish_rollout(conn, rollout, promote, reason, result, user_id=None):
     client = mlflow_client()
     if promote:
         current = aliases(client)
+        changes = []
         for key, name in MODELS.items():
             old, new = rollout[f"{key}_from"], rollout[f"{key}_to"]
             if new and new != old:
                 if old:
-                    client.set_registered_model_alias(name, "previous", str(old))
-                client.set_registered_model_alias(name, "champion", str(new))
+                    changes.append((name, "previous", old))
+                changes.append((name, "champion", new))
                 if current[key].get("challenger") == new:
-                    client.delete_registered_model_alias(name, "challenger")
+                    changes.append((name, "challenger", None))
+        apply_aliases(client, changes)
     clear_canary(client)
+    result = {**(result or {}), "decided_by": user_id}
     conn.execute(
         "UPDATE model_rollouts SET status = %s, finished_at = now(), reason = %s, result = %s WHERE id = %s",
         ("promoted" if promote else "aborted", reason, Jsonb(result or {}), rollout["id"]),
@@ -393,15 +478,29 @@ def active_rollout(conn):
         return cur.execute("SELECT * FROM model_rollouts WHERE status = 'canary'").fetchone()
 
 
+def passed(rollout):
+    return bool(rollout and (rollout.get("result") or {}).get("verdict") == "passed")
+
+
 def decide_rollout(conn):
+    """판단 시각이 되면 카나리를 끝낸다. 기준 미달은 취소, 통과는 '반영 대기'(상태는 canary 그대로)로 두고
+    운영 모델(@champion) 변경은 사람이 '운영 반영' 버튼으로만 한다."""
     rollout = active_rollout(conn)
-    if rollout is None or now() < rollout["decide_at"]:
+    if rollout is None or passed(rollout) or now() < rollout["decide_at"]:
         return
     result, reasons = compare(conn, rollout)
-    finish_rollout(conn, rollout, not reasons, " · ".join(reasons) or "기준 통과: 자동 확정", result)
+    if reasons:
+        finish_rollout(conn, rollout, False, " · ".join(reasons), result)
+        return
+    clear_canary(mlflow_client())
+    result.update(verdict="passed", decided_at=now().isoformat())
+    conn.execute("UPDATE model_rollouts SET result = %s, reason = %s WHERE id = %s",
+                 (Jsonb(result), "기준 통과 · 운영 반영 대기 (사람이 확인 후 반영)", rollout["id"]))
+    log.info("카나리 기준 통과: 운영 반영 대기")
 
 
 def start_rollout(user_id):
+    require_enabled()
     client = mlflow_client()
     current = aliases(client)
     plan = {}
@@ -415,47 +514,53 @@ def start_rollout(user_id):
     with db.connect_db() as conn, conn.transaction():
         locked(conn, wait=True)
         if active_rollout(conn):
-            raise HTTPException(409, "이미 카나리가 진행 중입니다.")
+            raise HTTPException(409, "이미 카나리가 진행 중이거나 반영 대기 중입니다.")
+        if conn.execute("SELECT 1 FROM retrain_runs WHERE kind = 'weekly' AND status IN ('queued', 'running')").fetchone():
+            raise HTTPException(409, "주별 학습이 진행 중입니다. 끝난 뒤 후보를 올리세요.")
         row = conn.execute(
             "INSERT INTO model_rollouts (status, detector_from, detector_to, classifier_from, classifier_to, decide_at, requested_by) "
             "VALUES ('canary', %s, %s, %s, %s, now() + make_interval(secs => %s), %s) RETURNING id",
             (*plan["detector"], *plan["classifier"], CANARY_MINUTES * 60, user_id),
         ).fetchone()
         # 카나리 서버가 볼 별칭. 바뀌지 않는 모델은 운영 버전을 그대로 단다 (분류만 바뀌어도 한 쌍으로 올라가게)
-        for key, name in MODELS.items():
-            if plan[key][1]:
-                client.set_registered_model_alias(name, "canary", str(plan[key][1]))
+        apply_aliases(client, [(name, "canary", plan[key][1]) for key, name in MODELS.items() if plan[key][1]])
     return {"id": row[0], "status": "canary"}
 
 
 def settle_rollout(promote, user_id):
-    """지금 확정 / 취소 버튼."""
+    """운영 반영 / 취소 버튼. 운영 반영은 카나리 판단에서 기준을 통과한 뒤에만 된다 (비교를 건너뛰는 즉시 확정은 없음)."""
+    require_enabled()
     with db.connect_db() as conn, conn.transaction():
         locked(conn, wait=True)
         rollout = active_rollout(conn)
         if rollout is None:
             raise HTTPException(409, "진행 중인 카나리가 없습니다.")
-        result, _ = compare(conn, rollout)
-        finish_rollout(conn, rollout, promote, "관리자가 바로 확정" if promote else "관리자가 취소", result)
+        if promote and not passed(rollout):
+            raise HTTPException(409, "카나리 판단에서 기준을 통과한 뒤에만 운영에 반영할 수 있습니다.")
+        result = rollout["result"] if passed(rollout) else compare(conn, rollout)[0]
+        finish_rollout(conn, rollout, promote, "관리자가 확인 후 운영 반영" if promote else "관리자가 취소", result, user_id)
 
 
 def rollback(user_id):
     """운영 모델을 @previous 로 되돌린다 (되돌린 모델은 @previous 로 남겨 다시 바꿀 수 있게)."""
+    require_enabled()
     client = mlflow_client()
     with db.connect_db() as conn, conn.transaction():
         locked(conn, wait=True)
         if active_rollout(conn):
-            raise HTTPException(409, "카나리가 진행 중입니다. 먼저 취소하세요.")
+            raise HTTPException(409, "카나리가 진행 중이거나 반영 대기 중입니다. 먼저 끝내세요.")
         current = aliases(client)
         plan = {key: (current[key].get("champion"), current[key].get("previous")) for key in MODELS}
         if not any(prev and prev != champ for champ, prev in plan.values()):
             raise HTTPException(409, "되돌릴 이전 모델(@previous)이 없습니다.")
+        changes = []
         for key, name in MODELS.items():
             champ, prev = plan[key]
             if prev and prev != champ:
-                client.set_registered_model_alias(name, "champion", str(prev))
+                changes.append((name, "champion", prev))
                 if champ:
-                    client.set_registered_model_alias(name, "previous", str(champ))
+                    changes.append((name, "previous", champ))
+        apply_aliases(client, changes)   # 중간에 실패하면 원래대로 돌리고 기록도 남기지 않음 → 다시 눌러도 같은 결과
         conn.execute(
             "INSERT INTO model_rollouts (status, detector_from, detector_to, classifier_from, classifier_to, finished_at, reason, requested_by) "
             "VALUES ('rolled_back', %s, %s, %s, %s, now(), '관리자가 이전 모델로 되돌림', %s)",
@@ -473,7 +578,9 @@ def overview():
         rollouts = cur.execute("SELECT * FROM model_rollouts ORDER BY started_at DESC LIMIT 8").fetchall()
         live = None
         if rollouts and rollouts[0]["status"] == "canary":
-            live, _ = compare(conn, rollouts[0])
+            live = rollouts[0]["result"] if passed(rollouts[0]) else compare(conn, rollouts[0])[0]
+        # 그림의 '라인 검사 요청' 흐름: 최근 1분 검사 수 (기존 검사 기록을 읽기만, created_at 인덱스)
+        traffic = cur.execute("SELECT count(*) AS n FROM inference_requests WHERE created_at > now() - interval '1 minute'").fetchone()["n"]
     for schedule in schedules:
         schedule["next_at"] = next_due(schedule, moment).isoformat() if schedule["enabled"] else None
         schedule["run_time"] = schedule["run_time"].strftime("%H:%M")
@@ -484,10 +591,11 @@ def overview():
         current = None
     return {
         "enabled": True, "scheduler": ENABLED, "now": moment.isoformat(), "schedules": schedules, "runs": runs,
-        "rollouts": rollouts, "canary_live": live, "aliases": current,
+        "rollouts": rollouts, "canary_live": live, "aliases": current, "traffic_1m": traffic,
         "settings": {"canary_minutes": CANARY_MINUTES, "warmup_seconds": CANARY_WARMUP_SECONDS,
                      "min_samples": CANARY_MIN_SAMPLES, "max_defect_rise": CANARY_MAX_DEFECT_RISE,
-                     "max_latency_ratio": CANARY_MAX_LATENCY_RATIO},
+                     "max_defect_drop": CANARY_MAX_DEFECT_DROP, "max_review_rise": CANARY_MAX_REVIEW_RISE,
+                     "max_latency_ratio": CANARY_MAX_LATENCY_RATIO, "min_reviewed": CANARY_MIN_REVIEWED},
         "last_tick": _state["last_tick"], "last_error": _state["last_error"],
     }
 
