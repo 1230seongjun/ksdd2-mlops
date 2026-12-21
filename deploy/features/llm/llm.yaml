@@ -40,14 +40,17 @@ spec:
           ports:
             - name: http
               containerPort: 8090
+          # 모델(약 9GB) 로딩은 재부팅 직후 몇 분 걸린다. 성공 전까지 liveness 가 Pod 를 죽이지 않게 최대 10분 기다린다.
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60
           readinessProbe:
             httpGet: {path: /health, port: http}
-            initialDelaySeconds: 15
             periodSeconds: 10
             failureThreshold: 12
           livenessProbe:
             httpGet: {path: /health, port: http}
-            initialDelaySeconds: 60
             periodSeconds: 30
           resources:
             requests:
