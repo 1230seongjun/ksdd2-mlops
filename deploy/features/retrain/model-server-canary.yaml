@@ -3,7 +3,7 @@
 # 방화벽 규칙(features/security)도 app: model-server 로 잡혀 있어 그대로 적용된다.
 # 승격 버튼은 MLflow 별칭만 바꾸고 쿠버네티스는 건드리지 않는다 (Argo CD 와 부딪히지 않음).
 # 안전장치: 판단 시각 + CANARY_GRACE_SECONDS(3분)가 지나도 카나리가 안 끝나면(api 장애 등) 이 서버가 스스로 운영 모델로 돌아간다 (DB 는 읽기만).
-# 주의: 모델 서버 HPA 는 이 파드의 CPU 도 평균에 넣는다 (Deployment model-server 의 selector 가 app: model-server 뿐이라서).
+# 운영 서버는 track: stable 로 골라지므로 이 파드는 운영 서버의 HPA · PDB · 노드 퍼뜨리기 규칙에 섞이지 않는다.
 # 컨테이너 설정은 features/model-server/model-server.yaml 과 같게 유지한다 (바꿀 때 같이 바꿀 것).
 apiVersion: apps/v1
 kind: Deployment
@@ -54,7 +54,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
           resources:   # 운영 서버(2 CPU · 2Gi 예약)보다 예약을 작게: 할당량을 덜 쓴다
-            requests: {cpu: "1", memory: 1536Mi}
+            requests: {cpu: "2", memory: 1536Mi}   # CPU 예약은 운영 서버와 같게: 카나리 비교(검사 시간)가 같은 조건에서 되도록
             limits: {cpu: "4", memory: 4Gi}
           readinessProbe:
             httpGet: {path: /ready, port: 8000}
