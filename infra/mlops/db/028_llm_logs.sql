@@ -1,6 +1,8 @@
 -- LLM 도우미 기록: 누가 언제 무엇을 물었고 LLM 이 무엇이라 답했는지 남긴다 (질문 한 번 = 한 행).
--- Publisher 가 시작할 때마다 실행되므로, 이미 있으면 그대로 둔다. 계정을 지워도 기록은 남는다 (user_id → NULL).
+-- llm 피처가 api 파드를 띄울 때마다 실행하므로, 이미 있으면 그대로 둔다. 계정을 지워도 기록은 남는다 (user_id → NULL).
 BEGIN;
+-- api 파드 여러 개가 동시에 떠도 한 번에 하나만 만든다 (CREATE ... IF NOT EXISTS 도 동시에 돌면 충돌할 수 있다)
+SELECT pg_advisory_xact_lock(hashtext('028_llm_logs'));
 
 CREATE TABLE IF NOT EXISTS llm_logs (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
