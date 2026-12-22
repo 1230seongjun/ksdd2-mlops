@@ -9,6 +9,7 @@ routes/ 파일 하나 = 화면 탭 하나:
 새 탭을 만들면: routes/<탭>.py 에 router = APIRouter() → 아래 ROUTERS 에 이름 추가
 """
 import logging
+import os
 
 from fastapi import FastAPI
 
@@ -36,6 +37,10 @@ app.include_router(metrics.router)
 ROUTERS = (system, auth, inspection, history, monitoring, chaos, lines, training, invite, llm, retrain)
 for module in ROUTERS:
     app.include_router(module.router)
+
+if os.getenv("ZD_LOCAL_DEMO") == "1" and "KUBERNETES_SERVICE_HOST" not in os.environ:
+    from routes import runner_demo
+    app.include_router(runner_demo.router)
 
 alerts.register(app, get_current_user, call_training_gpu)
 # TX27: 경보 · 이벤트 → 장애 기록 동기화 (INCIDENT_SYNC_SECONDS, 0 이면 끔). 모니터링 API 의 인벤토리 캐시를 같이 쓴다.

@@ -220,6 +220,7 @@ if [ "$BUILD" -eq 1 ]; then
         [ "$tier" = zd-torch-base-cpu ] && [ -z "$old" ] && hint=" — 처음에는 PyTorch 를 받느라 오래 걸립니다"
         extra=()
         [ "$tier" = zd-torch-base-cpu ] && extra=("${BASE_ARGS[@]}")
+        [ "$tier" = app ] && extra+=(--build-arg "LOCAL_RUNNER=${ZD_RUNNER_DEMO:-0}")
         run_long "$tier 이미지$hint" "build-$tier.log" \
             podman build --network host "${extra[@]}" \
                 -f "$ROOT/containers/$tier/Containerfile" -t "localhost/ksdd2/$tier:v1" "$ROOT"

@@ -133,6 +133,7 @@ spec:
       imagePullPolicy: IfNotPresent
       command: [/app/local/start-api.sh]
       env:
+        - {name: ZD_LOCAL_DEMO, value: "1"}
         - {name: MLFLOW_TRACKING_URI, value: "http://127.0.0.1:5000"}
         - {name: PYTHONFAULTHANDLER, value: "1"}
         - {name: INFERENCE_DB_HOST, value: 127.0.0.1}
