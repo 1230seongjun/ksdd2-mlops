@@ -1,0 +1,81 @@
+#panel-automation {
+  --op-line: color-mix(in srgb, currentColor 14%, transparent);
+  --op-blue: #285cd5;
+  --op-tint: color-mix(in srgb, #568afa 12%, transparent);
+}
+#panel-automation .op-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px }
+#panel-automation .op-tabs { display:flex; flex-wrap:wrap; gap:5px; margin:18px 0 }
+#panel-automation button { font:inherit; font-weight:600; padding:9px 14px; background:transparent; color:inherit; border:1px solid var(--op-line); border-radius:9px; cursor:pointer }
+#panel-automation button:is(:hover,[aria-pressed=true],.op-action) { background:var(--op-blue); color:white }
+#panel-automation button:disabled { cursor:default; opacity:.6 }
+#panel-automation .op-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:12px }
+#panel-automation .op-summary div { padding-inline:12px; border-inline-start:2px solid var(--op-line) }
+#panel-automation strong { display:block; font-size:1.32em }
+#panel-automation .op-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr); gap:16px }
+#panel-automation .card { display:block; padding:18px; overflow:auto; margin:14px 0 }
+#panel-automation table { width:100%; border-collapse:collapse; white-space:nowrap; text-align:left }
+#panel-automation :is(th,td) { padding:12px 8px; border-bottom:1px solid var(--op-line) }
+#panel-automation .op-selected { background:var(--op-tint) }
+#panel-automation .op-note { background:var(--op-tint); border-radius:10px; padding:12px; margin-block:12px }
+#panel-automation .op-error { background:#ffede8; color:#9f311e }
+#panel-automation .op-ok { background:#e1f7ec; color:#096447 }
+#panel-automation .op-pill { font-size:.9em; font-weight:bold; border-radius:20px; padding:4px 10px }
+#panel-automation .op-item { padding:12px 0; border-bottom:1px solid var(--op-line) }
+#panel-automation summary { cursor:pointer }
+#panel-automation progress { width:100%; accent-color:var(--op-blue) }
+@media(max-width:1150px){#panel-automation .op-grid{grid-template-columns:100%;gap:0}}
+
+/* 운영 자동화 상단 요약 카드 */
+#panel-automation .card.op-summary {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0;
+  padding: 18px 12px;
+  align-items: center;
+  overflow: visible;
+}
+
+#panel-automation .op-summary > div {
+  min-width: 0;
+  padding: 4px 20px;
+  border-inline-start: 1px solid var(--op-line);
+  font-size: 14px;
+}
+
+#panel-automation .op-summary > div:first-child {
+  border-inline-start: none;
+}
+
+#panel-automation .op-summary strong {
+  display: block;
+  font-size: 22px;
+  font-weight: 700;
+  margin-top: 6px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+#panel-automation .op-summary > div:nth-child(2) strong {
+  color: #16815f;
+}
+
+#panel-automation .op-summary > div:nth-child(6) strong {
+  font-size: 17px;
+}
+
+#panel-automation {
+  padding-bottom: 90px;
+}
+
+@media (max-width: 1250px) {
+  #panel-automation .card.op-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 18px;
+  }
+}
+
+@media (max-width: 700px) {
+  #panel-automation .card.op-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

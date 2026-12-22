@@ -30,6 +30,7 @@
       const monitorViewOf = name => monitorViews.find(view => view.name === (name === "topology" ? "infra" : name));
       // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
       const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "monitor-panels.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"], alerts: ["alert-admin.js"] };
+      LAZY.automation = ["automation.js"];
       LAZY.llm = [...LAZY.monitor, ...LAZY.training, "model-deploy.js", "llm-tab.js"];   // AI 분석: 모니터링 · 재학습의 그림을 그대로 띄운다
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
         .then(() => LAZY[name].reduce((ready, file) => ready.then(() => ZeroDefectQuery.script(`./assets/zerodefect-ui/${file}`)), Promise.resolve()));
