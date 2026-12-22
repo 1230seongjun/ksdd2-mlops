@@ -1,5 +1,5 @@
-// 장애 주입 콘솔 (관리자 · STAGE 전용). 실제 장애를 일으킨다. 화면만 바꾸는 가상 시연은 noc-demo.js.
-// 실행은 별도 서비스 chaos-console 이 한다. /api/monitoring/chaos 가 enabled 를 주지 않으면(로컬 · prod) 버튼도 만들지 않는다.
+// 장애 주입 콘솔 (관리자). 실제 장애를 일으킨다. 화면만 바꾸는 가상 시연은 noc-demo.js.
+// 실행은 별도 서비스 chaos-console 이 한다. /api/monitoring/chaos 가 enabled 를 주지 않으면(chaos 피처를 안 켠 환경) 버튼도 만들지 않는다.
 // 팝업은 모니터링 화면 위에 뜨고(비모달) 기존 배치를 밀지 않는다. 장애 id 만 보내며 실행 명령은 화면에 없다.
 (() => {
   const noc = window.ZeroDefectNoc, tools = document.querySelector('.noc-head-tools');
@@ -32,17 +32,18 @@
   const holdBox = el('div', {}, el('label', {htmlFor: 'noc-chaos-hold', textContent: '라인 급증 유지 시간'}), hold);
   const gapBox = el('div', {}, el('label', {htmlFor: 'noc-chaos-gap', textContent: '실행 간격'}), gap);
   const confirm = el('input', {id: 'noc-chaos-confirm', type: 'text', autocomplete: 'off', spellcheck: false, maxLength: 20});
+  const flag = el('span', {className: 'noc-chaos-flag'}), ask = el('label', {htmlFor: 'noc-chaos-confirm'});   // 문구는 build() 에서 지금 환경 이름으로 채운다
   const inject = button('선택한 장애 주입', 'noc-chaos-go', () => send('runs', {faults: [...picked], hold_seconds: Number(hold.value), interval_seconds: Number(gap.value), confirm: confirm.value.trim()}));
   const restore = button('전체 원복', 'secondary', () => send('restore', {}));
   const message = el('p', {className: 'noc-chaos-message', role: 'status'});
   const history = el('div', {className: 'noc-chaos-history'});
   list.setAttribute('role', 'group'); list.setAttribute('aria-labelledby', 'noc-chaos-count');
   const panel = el('section', {id: 'noc-chaos', className: 'noc-chaos', hidden: true, 'aria-label': '장애 주입'},
-    el('div', {className: 'noc-chaos-head'}, el('b', {textContent: '장애 주입'}), el('span', {className: 'noc-chaos-flag', textContent: 'STAGE 전용 · 실제 장애'}), fold, button('닫기', 'secondary', () => close())),
+    el('div', {className: 'noc-chaos-head'}, el('b', {textContent: '장애 주입'}), flag, fold, button('닫기', 'secondary', () => close())),
     el('div', {className: 'noc-chaos-body'},
       el('div', {}, el('h5', {textContent: '묶음 실행'}), bundles), el('div', {}, count, list),
       el('div', {className: 'noc-chaos-two'}, holdBox, gapBox),
-      el('div', {}, el('label', {htmlFor: 'noc-chaos-confirm', textContent: '확인: stage 를 입력하세요'}), confirm),
+      el('div', {}, ask, confirm),
       el('div', {className: 'noc-chaos-two'}, inject, restore), message,
       el('p', {className: 'hint', textContent: '전체 원복은 라인 수를 되돌리고 남은 주입을 취소합니다. 삭제된 파드는 자동으로 복구됩니다.'}),
       el('div', {}, el('h5', {textContent: '실행 기록'}), history)));
@@ -68,6 +69,8 @@
 
   // ---------------------------------------------------------------- 그리기
   function build() {
+    flag.textContent = state.namespace === 'stage' ? 'STAGE 전용 · 실제 장애' : `${state.namespace.toUpperCase()} · 실제 장애`;
+    ask.textContent = `확인: ${state.namespace} 를 입력하세요`;
     bundles.replaceChildren(...state.bundles.map(b => {
       const names = b.faults.map(id => state.faults.find(f => f.id === id)?.label.replace(/ (파드|1대|primary) 삭제$/, '')).join(', ');
       const item = button('', 'secondary', () => { picked.clear(); b.faults.forEach(id => picked.add(id)); draw(); });

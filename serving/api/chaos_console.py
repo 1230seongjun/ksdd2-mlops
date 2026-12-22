@@ -1,4 +1,4 @@
-"""장애 주입 서비스 (deploy/features/chaos, STAGE 전용). 쿠버네티스 쓰기 권한은 이 파드만 갖고 api 는 요청을 전달만 한다.
+"""장애 주입 서비스 (deploy/features/chaos). 쿠버네티스 쓰기 권한은 이 파드만 갖고 api 는 요청을 전달만 한다.
 
 실행: uvicorn chaos_console:app --port 8200
 로그인은 api 가 넘긴 세션 쿠키로 여기서 다시 확인한다 (관리자만).
@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 import db
-from chaos_engine import BUNDLES, FAULTS, HOLD_SECONDS, INTERVAL_SECONDS, NAMESPACE, Engine, Kube, Refused, iso, reason_of
+from chaos_engine import BUNDLES, FAULTS, HOLD_SECONDS, INTERVAL_SECONDS, Engine, Kube, Refused, iso, reason_of
 from deps import require_admin
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -108,7 +108,7 @@ def _status():
                 "restore_at": iso(r["restore_at"]) if not r["restored_at"] else None, "watching": r["id"] in live}
                for r in (live.get(x["id"], x) for x in store.recent()) if r["fault"] in FAULTS]
     state = engine.snapshot()
-    return {"enabled": True, "namespace": NAMESPACE, "bundles": BUNDLES, "hold_seconds": HOLD_SECONDS, "interval_seconds": INTERVAL_SECONDS,
+    return {"enabled": True, "namespace": engine.kube.namespace, "bundles": BUNDLES, "hold_seconds": HOLD_SECONDS, "interval_seconds": INTERVAL_SECONDS,
             "faults": [{"id": k, **{f: v[f] for f in ("label", "impact", "recovery")}} for k, v in FAULTS.items()],
             **state, "next_at": iso(state["next_at"]), "errors": [{**e, "at": iso(e["at"])} for e in state["errors"]], "history": history}
 

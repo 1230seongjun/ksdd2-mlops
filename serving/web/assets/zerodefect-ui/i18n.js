@@ -242,7 +242,7 @@
     "영향: 큐 여유 감소": "Impact: less queue redundancy", "영향: 로그인 · 저장 잠시 중단": "Impact: login and saving pause briefly", "영향: 지표 일부 공백": "Impact: short metric gaps",
     "복구: 새 파드 자동 생성": "Recovery: a new pod is created", "복구: 유지 시간이 지나면 1대로 원복": "Recovery: back to 1 after the hold time",
     "복구: 같은 자리에 다시 합류": "Recovery: rejoins the cluster", "복구: 대기 DB 승격": "Recovery: standby is promoted", "복구: 파드 자동 재생성": "Recovery: the pod is recreated",
-    "라인 급증 유지 시간": "Surge hold time", "실행 간격": "Interval", "확인: stage 를 입력하세요": "Type stage to confirm",
+    "라인 급증 유지 시간": "Surge hold time", "실행 간격": "Interval", "확인: stage 를 입력하세요": "Type stage to confirm", "확인: prod 를 입력하세요": "Type prod to confirm",
     "선택한 장애 주입": "Inject selected", "전체 원복": "Restore all", "실행 기록": "Run history", "실행 기록이 없습니다.": "No runs yet.",
     "전체 원복은 라인 수를 되돌리고 남은 주입을 취소합니다. 삭제된 파드는 자동으로 복구됩니다.": "Restore all resets the line count and cancels pending faults. Deleted pods recover on their own.",
     "연결이 끊겼습니다. DB 전환 중일 수 있으며 자동으로 다시 연결합니다.": "Connection lost. The DB may be failing over; reconnecting automatically.",
