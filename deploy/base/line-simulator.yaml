@@ -11,6 +11,9 @@ kind: StatefulSet
 metadata:
   name: line
   labels: {app: line}
+  annotations:
+    zerodefect.io/description: "생산라인을 흉내 내어 검사 사진을 api로 보내는 시뮬레이터. 멈추면 라인 사진이 들어오지 않는다."
+    zerodefect.io/aliases: "라인 시뮬레이터"
 spec:
   revisionHistoryLimit: 3
   serviceName: line

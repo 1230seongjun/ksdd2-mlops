@@ -15,6 +15,9 @@ kind: Deployment
 metadata:
   name: api
   labels: {app: api}
+  annotations:
+    zerodefect.io/description: "로그인 · 검사 접수 · 이력 조회를 맡는 중심 API. web과 line의 요청을 받아 검사 작업을 DB에 저장한다. 멈추면 화면 기능 대부분과 새 검사 접수가 안 된다."
+    zerodefect.io/aliases: "검사 API"
 spec:
   revisionHistoryLimit: 3
   selector:

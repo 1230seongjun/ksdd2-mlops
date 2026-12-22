@@ -13,6 +13,8 @@ kind: Deployment
 metadata:
   name: airflow
   labels: {app: airflow}
+  annotations:
+    zerodefect.io/description: "정해진 일정에 trainer에 재학습을 시키고 지켜본다. 멈추면 예약 재학습이 안 된다."
 spec:
   replicas: 1
   revisionHistoryLimit: 3

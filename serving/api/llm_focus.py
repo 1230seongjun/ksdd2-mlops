@@ -5,16 +5,21 @@
 - 작업자는 생산라인 주제만 (파이프라인 · 장애 · 서버 자원은 관리자만, routes/llm.py 와 같은 기준).
 - 표준 라이브러리만 쓴다 (serving/tests 에서 바로 시험).
 """
+import logging
 import re
+from functools import lru_cache
 
+log = logging.getLogger("llm.focus")
+
+PODS = r"파드|pod|재시작|crash"
 # (패널 키, 근거 주제, 질문 키워드). 위에서부터 맞는 것을 모두 고른다
 RULES = (
     ("quality-trend", "lines", r"불량"),
     ("review-queue", "lines", r"판정|재검토|미분류|검토\s*대기"),
     ("pipeline", "risk", r"큐|queue|대기열|처리\s*대기|지연|느려|느림|처리량|병목|적체"),
-    ("node-resources", "resources", r"메모리|cpu|노드|node|자원|리소스|worker|워커|gpu|컨트롤"),
+    ("node-resources", "resources", r"메모리|cpu|노드|node|자원|리소스|worker|워커|gpu"),
     ("storage", "resources", r"저장|디스크|disk|용량|스토리지|pvc?\b|볼륨"),
-    ("pods", "resources", r"파드|pod|재시작|crash"),
+    ("pods", "resources", PODS),
     ("incidents", "risk", r"장애|고장|복구|incident"),
 )
 # 화면 버튼(주제 질문)이 볼 곳
@@ -32,45 +37,141 @@ def line_of(q: str) -> str | None:
     return f"line-{int(next(g for g in m.groups() if g))}"
 
 
-NODE_KINDS = {"worker": r"worker|워커", "control": r"control|컨트롤|마스터|master", "gpu": r"gpu|지피유"}
-NODE_NAME = re.compile(r"(?:zd-)?([a-z]+)(?:-0*(\d+))?")
+# ---------------------------------------------------------------- 질문 속 대상 찾기 (노드 · 워크로드 · 파드 · PVC)
+# 이름 규칙을 코드에 두지 않는다. 쿠버네티스에서 읽은 실제 이름과 사람이 적은 별칭(annotation)으로만 찾는다.
+
+TARGET_PANELS = {"node": "node-resources", "workload": "pods", "pod": "pods", "pvc": "storage"}
+GENERIC_WORDS = {"line", "node", "pod", "worker"}   # 현장에서 다른 뜻으로 쓰는 말. 같은 이름의 워크로드는 '파드'를 함께 물을 때만 고른다
 
 
-def _node_parts(name: str) -> tuple[str, str | None, int]:
-    """'zd-worker-03.novalocal' → ('zd-worker-03', 'worker', 3). 번호가 없으면 1번 ('zd-control' = 첫 control)."""
-    base = name.lower().split(".")[0]
-    m = NODE_NAME.fullmatch(base)
-    return base, (m.group(1) if m else None), (int(m.group(2)) if m and m.group(2) else 1)
+def _pattern(word: str) -> re.Pattern:
+    """이름 하나가 통째로 나올 때만 맞는다: 'llm' 은 'llm-api' 에 맞지 않고, 'llm이' 처럼 조사가 붙은 것은 맞는다."""
+    body = r"\s*".join(map(re.escape, word.lower().split()))
+    return re.compile(rf"(?<![a-z0-9가-힣])(?<![a-z0-9][-.]){body}(?![a-z0-9]|[-.][a-z0-9])")
 
 
-def node_of(q: str, nodes: list[str]) -> str | None:
-    """질문이 가리키는 노드 하나. 여럿이 맞으면 고르지 않는다 (엉뚱한 노드를 짚기보다 안 짚는다).
-    1) 이름 그대로 · 끝 두 마디: 'zd-worker-03' · 'worker-03'
-    2) 종류 + 번호: '워커 1' · '1번 worker' · '컨트롤 2' / 종류만: 'gpu 노드' (그 종류가 하나일 때)
-    3) 번호만: '노드 1번' (그 번호인 노드가 하나일 때)"""
-    q = q.lower()
-    parts = [(name, *_node_parts(name)) for name in nodes]
-    for name, base, _, _ in parts:
-        if base in q or "-".join(base.split("-")[-2:]) in q:
-            return name
-    kind = next((k for k, pattern in NODE_KINDS.items() if re.search(pattern, q)), None)
-    words = "|".join([*NODE_KINDS.values(), "노드", "node"])
-    m = re.search(rf"(?:{words})\s*-?\s*0*(\d{{1,2}})(?!\d)|(?<!\d)0*(\d{{1,2}})\s*(?:번|호)?\s*(?:{words})", q)
-    number = int(next(g for g in m.groups() if g)) if m else None
-    if kind is None and number is None:
+@lru_cache(maxsize=4)
+def _table(nodes: tuple, workloads: tuple, pvcs: tuple) -> tuple:
+    """비교표 ((정규식, 종류, 실제 이름), ...). 인자(이름 목록)가 같으면 만들어 둔 표를 쓰고, 목록이 바뀔 때만 다시 만든다."""
+    words: dict[tuple[str, str], set[str]] = {}
+    add = lambda kind, word, name: words.setdefault((kind, word.lower()), set()).add(name)   # noqa: E731
+    bases = {name: name.split(".")[0] for name in nodes}   # 도메인을 뗀 이름
+    heads = {base.split("-")[0] for base in bases.values()}
+    for name, base in bases.items():
+        add("node", name, name)
+        add("node", base, name)
+        short = base.split("-", 1)[-1]
+        if len(bases) > 1 and len(heads) == 1 and "-" in short:   # 모든 노드가 같은 머리말로 시작하면 뗀 이름도 받는다
+            add("node", short, name)
+    for name, aliases in workloads:
+        for word in (name, *aliases):
+            add("workload", word, name)
+    for name in pvcs:
+        add("pvc", name, name)
+    for (kind, word), names in words.items():
+        if len(names) > 1:
+            log.warning("같은 이름 · 별칭이 여러 대상에 있어 고르지 않음: %s '%s' → %s", kind, word, ", ".join(sorted(names)))
+    return tuple((_pattern(word), kind, name) for (kind, word), names in words.items() for name in sorted(names))
+
+
+def targets_of(question: str, inventory: dict) -> tuple[dict[str, str], list[str]]:
+    """질문이 가리키는 대상 ({종류: 실제 이름}, [질문에서 맞은 말]).
+    겹치면 가장 긴 말을 고르고, 같은 종류가 둘 이상 남으면 고르지 않는다 (엉뚱한 대상을 짚기보다 안 짚는다)."""
+    q = LINE.sub(lambda m: " " * len(m.group(0)), question.lower())   # 'line 1' 은 생산라인이지 워크로드 line 이 아니다
+    pods = inventory.get("pods") or []
+    workloads = inventory.get("workloads") or []
+    table = _table(tuple(sorted(n["name"] for n in inventory.get("nodes") or [])),
+                   tuple(sorted((w["name"], tuple(w.get("aliases") or ())) for w in workloads)),
+                   tuple(sorted(p["name"] for p in inventory.get("pvcs") or [])))
+    hits = [(m.span(), kind, name) for pattern, kind, name in table for m in pattern.finditer(q)]
+    if not re.search(PODS, q):
+        hits = [h for h in hits if h[1] != "workload" or q[slice(*h[0])] not in GENERIC_WORDS]
+    # 파드 이름은 자주 바뀌므로 표에 넣지 않고, 질문에 붙여 넣은 이름이 목록에 있는지만 본다
+    by_name = {p["name"]: p for p in pods}
+    hits += [(m.span(), "pod", m.group(0)) for m in re.finditer(r"[a-z0-9]+(?:[-.][a-z0-9]+)+", q) if m.group(0) in by_name]
+    inside = lambda a, b: b[0] <= a[0] and a[1] <= b[1] and a != b   # noqa: E731
+    hits = [h for h in hits if not any(inside(h[0], other[0]) for other in hits)]
+
+    found, matched = {}, []
+    for kind in TARGET_PANELS:
+        names = {name for _, k, name in hits if k == kind}
+        if len(names) == 1:
+            found[kind] = names.pop()
+            matched += [q[slice(*span)] for span, k, _ in hits if k == kind][:1]
+    if "pod" in found and "workload" not in found:   # 파드가 속한 워크로드 (역할 설명을 찾는 데 쓴다)
+        app = by_name[found["pod"]].get("app")
+        if any(w["name"] == app for w in workloads):
+            found["workload"] = app
+    return found, matched
+
+
+HEALTH_LABEL = {"running": "정상 실행 중", "pending": "시작 대기", "failed": "실패", "crashloop": "반복 재시작 · 시작 실패",
+                "not_ready": "준비 안 됨", "succeeded": "작업 완료"}
+USAGE_WARN = 0.8   # routes/llm.py USAGE_LIMIT 과 같은 기준
+
+
+def _usage_text(usages: list[dict]) -> str | None:
+    if not usages:
         return None
-    found = [name for name, _, k, n in parts if (kind is None or k == kind) and (number is None or n == number)]
-    return found[0] if len(found) == 1 else None
+    return f"CPU {sum(u['cpu_cores'] for u in usages):.2f}코어 · 메모리 {sum(u['memory_bytes'] for u in usages) / 2**30:.1f}GiB"
 
 
-def wants_nodes(question: str) -> bool:
-    return re.search(dict((k, p) for k, _, p in RULES)["node-resources"], question.lower()) is not None
+def _belongs(pod: dict, workload: str) -> bool:
+    """파드의 주인이 그 워크로드인지. Deployment 의 파드는 ReplicaSet('이름-해시')이 주인이다."""
+    owner = pod.get("owner") or {}
+    name = owner.get("name") or ""
+    return (name.rsplit("-", 1)[0] if owner.get("kind") == "ReplicaSet" else name) == workload
 
 
-def focus(question: str, *, admin: bool, topic: str | None = None, nodes: list[str] = ()) -> dict:
-    """{"panels": [{"key", "selection"}], "topics": [...], "line": 코드 | None, "matched": [질문에서 맞은 말]}"""
+def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple[list[tuple], list[str]]:
+    """질문이 가리킨 대상의 지금 상태 ([(이름, 값 | None, 수준)], [참고]). 값이 None 이면 수집 불가."""
+    facts, notes = [], []
+    pick = lambda key, name: next((x for x in inventory.get(key) or [] if x["name"] == name), None)   # noqa: E731
+    node_usage, pod_usage = usage.get("nodes") or {}, usage.get("pods") or {}
+    pods_known = "pods" not in (inventory.get("errors") or {})
+
+    if node := pick("nodes", targets.get("node")):
+        name, used = node["name"].split(".")[0], node_usage.get(node["name"]) or {}
+        state = "준비됨" if node["ready"] else "준비 안 됨"
+        facts.append((f"{name} 상태", " · ".join([state, *node["pressure"]]), "bad" if not node["ready"] else "warn" if node["pressure"] else "ok"))
+        for label, use_key, total_key in (("CPU", "cpu_cores", "allocatable_cpu_cores"), ("메모리", "memory_bytes", "allocatable_memory_bytes")):
+            ratio = used[use_key] / node[total_key] if use_key in used and node.get(total_key) else None
+            facts.append((f"{name} {label}", None if ratio is None else f"{ratio * 100:.0f}% 사용", "warn" if ratio is not None and ratio >= USAGE_WARN else "ok"))
+        if node.get("unschedulable"):
+            notes.append(f"{name}: 새 파드 배치가 막혀 있음")
+
+    if pod := pick("pods", targets.get("pod")):
+        health = pod["health"]
+        facts.append((f"{pod['name']} 상태", HEALTH_LABEL.get(health, health) + (f" ({pod['reason']})" if pod.get("reason") else ""),
+                      "ok" if health in ("running", "succeeded") else "bad" if health in ("crashloop", "failed") else "warn"))
+        facts.append((f"{pod['name']} 재시작", f"누적 {pod['restarts']}회", "ok"))
+        if health == "running":
+            facts.append((f"{pod['name']} 사용량", _usage_text([pod_usage[pod["name"]]] if pod["name"] in pod_usage else []), "ok"))
+    elif workload := pick("workloads", targets.get("workload")):
+        name, ready, desired = workload["name"], workload["ready"], workload["desired"]
+        facts.append((f"{name} 파드", f"{ready} / {desired} 준비됨" if desired else "0개로 설정됨 (꺼 둠)",
+                      "ok" if ready >= desired else "warn" if ready else "bad"))
+        if desired:
+            # 끝난 파드(노드 재시작 뒤 남은 기록 등)는 지금 상태가 아니므로 뺀다
+            pods = [p for p in inventory.get("pods") or [] if _belongs(p, name) and p["health"] not in ("succeeded", "failed")]
+            facts.append((f"{name} 재시작", f"누적 {sum(p['restarts'] for p in pods)}회" if pods_known else None, "ok"))
+            facts.append((f"{name} 사용량", _usage_text([pod_usage[p["name"]] for p in pods if p["name"] in pod_usage]), "ok"))
+            notes += [f"{p['name']}: {HEALTH_LABEL.get(p['health'], p['health'])}" + (f" ({p['reason']})" if p.get("reason") else "")
+                      for p in pods if p["health"] != "running"][:3]
+            if nodes := sorted({p["node"].split(".")[0] for p in pods if p.get("node")}):
+                notes.append(f"{name} 실행 노드: {', '.join(nodes)}")
+
+    if pvc := pick("pvcs", targets.get("pvc")):
+        bound = pvc["phase"] == "Bound"
+        facts.append((f"{pvc['name']} 볼륨", f"{'연결됨' if bound else pvc['phase']} · 크기 {pvc['capacity'] or pvc['requested']}", "ok" if bound else "warn"))
+    return facts, notes
+
+
+def focus(question: str, *, admin: bool, topic: str | None = None, inventory: dict | None = None) -> dict:
+    """{"panels": [{"key", "selection"}], "topics": [...], "line": 코드 | None, "matched": [질문에서 맞은 말], "targets": {종류: 이름}}
+    inventory: monitoring.inventory() 결과 (관리자 질문만). 실제 이름과 맞춰 대상을 고른다."""
     if topic:   # 화면 버튼: 주제가 이미 정해졌다
-        return {"panels": [{"key": k, "selection": {}} for k in TOPIC_PANELS[topic]], "topics": [topic], "line": None, "matched": []}
+        return {"panels": [{"key": k, "selection": {}} for k in TOPIC_PANELS[topic]], "topics": [topic], "line": None, "matched": [], "targets": {}}
     q = question.lower()
     line = line_of(q)
     panels, topics, matched = [], [], []
@@ -82,12 +183,20 @@ def focus(question: str, *, admin: bool, topic: str | None = None, nodes: list[s
         if not m or (subject != "lines" and not admin):
             continue
         selection = {"line": line} if line and subject == "lines" else {}
-        if key == "node-resources" and (node := node_of(q, list(nodes))):
-            selection = {"node": node}
         panels.append({"key": key, "selection": selection})
         matched.append(m.group(0))
         if subject not in topics:
             topics.append(subject)
+    targets, words = targets_of(question, inventory) if admin and inventory else ({}, [])
+    for kind, name in targets.items():
+        key = TARGET_PANELS[kind]
+        panel = next((p for p in panels if p["key"] == key), None)
+        if panel is None:   # 키워드 없이 이름만 물어도 그 대상이 있는 패널을 고른다
+            panels.append(panel := {"key": key, "selection": {}})
+        panel["selection"][kind] = name
+        if "resources" not in topics:
+            topics.append("resources")
+    matched += [w for w in words if w not in matched]
     if not topics:
         topics = list(ALL_TOPICS) if admin else ["lines"]
-    return {"panels": panels, "topics": topics, "line": line, "matched": matched}
+    return {"panels": panels, "topics": topics, "line": line, "matched": matched, "targets": targets}

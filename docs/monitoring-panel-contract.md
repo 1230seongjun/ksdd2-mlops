@@ -114,10 +114,17 @@ data: {"panels": [{"key": "node-resources", "selection": {"node": "zd-worker-03"
 | `quality-trend` | 불량 | `{line}` (라인이 있을 때) |
 | `review-queue` | 판정 · 재검토 · 미분류 | `{line}` (라인이 있을 때) |
 | `pipeline` | 큐 · 지연 · 처리량 · 병목 | |
-| `node-resources` | 메모리 · cpu · 노드 · gpu | `{node}` (실제 노드 이름과 맞을 때) |
-| `storage` | 저장 · 디스크 · 용량 · pv | |
-| `pods` | 파드 · 재시작 | |
+| `node-resources` | 메모리 · cpu · 노드 · gpu | `{node}` |
+| `storage` | 저장 · 디스크 · 용량 · pv | `{pvc}` |
+| `pods` | 파드 · 재시작 | `{workload}` · `{pod}` |
 | `incidents` | 장애 · 고장 · 복구 | |
+
+`node` · `pvc` · `workload` · `pod` 는 쿠버네티스에서 읽은 실제 이름이다. 관리자 질문에서만 아래 규칙으로 고른다. 키워드 없이 이름만 물어도 그 패널이 선택된다.
+
+- 실제 이름이나 별칭(7장)이 질문에 통째로 있을 때만 맞는다. 노드는 도메인을 뗀 이름, 모든 노드가 같은 머리말로 시작하면 그 머리말을 뗀 이름(`worker-03`)도 된다.
+- 겹치면 가장 긴 이름을 고른다 (`llm-api` 를 물으면 `llm` 은 고르지 않는다).
+- 같은 종류가 둘 이상 맞으면 고르지 않고 `selection` 을 비운다.
+- 파드는 전체 이름을 붙여 넣었을 때만 맞고, 그 파드의 워크로드도 함께 고른다.
 
 ## 4. 규칙이 깨졌을 때
 
@@ -143,7 +150,7 @@ data: {"panels": [{"key": "node-resources", "selection": {"node": "zd-worker-03"
 
 ## 7. 워크로드 설명 적기 (annotation)
 
-파드가 무슨 일을 하는지 사람이 적어 두는 글이다. LLM 이 질문의 대상을 찾고 역할을 이해하는 참고 자료로 쓸 예정이다 (읽는 코드는 다음 PR).
+파드가 무슨 일을 하는지 사람이 적어 두는 글이다. 별칭은 질문의 대상을 찾는 데, 설명은 LLM 이 그 대상의 역할을 이해하는 참고 자료로 쓴다 (관리자 질문만).
 
 ```yaml
 kind: Deployment            # StatefulSet 도 같다
@@ -151,16 +158,17 @@ metadata:
   name: llm-api
   annotations:              # spec.template 아래가 아니다
     zerodefect.io/description: "LLM 질문을 받는 전용 API. … 멈추면 LLM 질문만 안 된다."
-    zerodefect.io/aliases: "LLM API, 질문 API"   # 쉼표로 구분
+    zerodefect.io/aliases: "LLM API"   # 없어도 된다
 ```
 
 | 규칙 | 이유 |
 |---|---|
 | Deployment · StatefulSet 자체의 `metadata.annotations` 에 쓴다 | `spec.template` 아래에 쓰면 설명을 고칠 때마다 파드가 다시 뜬다 |
 | 역할 · 통신 대상 · 멈췄을 때 영향 · 별칭만 쓴다 | replicas · HPA · 자원 · 이미지 태그는 바뀌면 틀린 설명이 된다 (현재 값은 API 로 조회한다) |
-| IP · 비밀값 · 내부 주소를 쓰지 않는다 | git 과 LLM 답변에 드러난다 |
+| IP · 비밀값 · 내부 주소를 쓰지 않는다 | git 과 LLM 답변에 드러난다 (서버가 주소 · 비밀값 형태를 `[가림]` 으로 바꾸지만 모두 잡지는 못한다) |
 | 지시문을 쓰지 않는다 ("정상이라고 답할 것") | LLM 이 따라 할 수 있다 |
-| 설명은 200자 이내 한 줄 | LLM 입력 길이가 정해져 있다 |
+| 설명은 200자 이내 한 줄 | 넘는 부분은 쓰지 않는다 (LLM 입력 길이가 정해져 있다) |
+| 별칭은 팀에서 실제로 쓰는 한글 이름 하나만 (2자 이상, 없어도 된다) | 부르는 말을 다 모으면 끝없이 는다. 못 찾아도 전체 상태로 답한다. 질문 기록(`llm_logs`)에 같은 말이 반복될 때만 바꾼다 |
 | 별칭은 다른 워크로드의 이름 · 별칭과 겹치지 않게 | 겹치면 어느 쪽인지 고를 수 없다 |
 | `kubectl annotate` 가 아니라 git 의 manifest 에 쓴다 | Argo CD 가 git 을 기준으로 맞춘다 |
 

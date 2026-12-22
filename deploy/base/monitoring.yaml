@@ -14,6 +14,8 @@ kind: StatefulSet
 metadata:
   name: prometheus
   labels: {app: prometheus}
+  annotations:
+    zerodefect.io/description: "지표를 수집하고 저장한다. 멈추면 처리량 · 지연 같은 모니터링 값을 볼 수 없고 검사는 계속된다."
 spec:
   revisionHistoryLimit: 3
   serviceName: prometheus
@@ -73,6 +75,8 @@ kind: Deployment
 metadata:
   name: grafana
   labels: {app: grafana}
+  annotations:
+    zerodefect.io/description: "지표를 그래프로 보여 주는 대시보드. 멈추면 대시보드만 안 보인다."
 spec:
   revisionHistoryLimit: 3
   replicas: 2

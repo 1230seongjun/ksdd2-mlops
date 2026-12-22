@@ -40,6 +40,8 @@ kind: StatefulSet
 metadata:
   name: rabbitmq
   labels: {app: rabbitmq}
+  annotations:
+    zerodefect.io/description: "검사 작업을 전달하는 큐. 멈추면 검사가 밀리지만 작업 원본은 DB에 있어 다시 보낼 수 있다."
 spec:
   revisionHistoryLimit: 3
   replicas: 3

@@ -5,6 +5,8 @@ metadata:
   name: model-server
   labels: {app: model-server, track: stable}
   annotations:
+    zerodefect.io/description: "inspection-consumer가 보낸 사진의 결함을 판정하는 운영 모델 서버. 멈추면 판정이 안 되고 처리 대기가 쌓인다."
+    zerodefect.io/aliases: "모델 서버"
     argocd.argoproj.io/sync-wave: "-1"   # 모델 서버가 준비된 뒤에 API · Consumer 를 바꾼다 (검사가 끊기지 않게)
 spec:
   revisionHistoryLimit: 3

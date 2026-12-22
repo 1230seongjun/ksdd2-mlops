@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 
+import k8s_inventory  # noqa: E402
 import llm_focus  # noqa: E402
 
 
@@ -32,31 +33,116 @@ def test_admin_infra_question_narrows_topics():
     assert result["topics"] == ["risk"]
 
 
-def test_node_name_matches_real_inventory():
-    nodes = ["zd-worker-01", "zd-worker-03"]
-    result = llm_focus.focus("worker-03 메모리 괜찮아?", admin=True, nodes=nodes)
-    assert result["panels"][0] == {"key": "node-resources", "selection": {"node": "zd-worker-03"}}
-    assert llm_focus.wants_nodes("worker-03 메모리 괜찮아?")
+def cluster(nodes=(), workloads=(), pods=(), pvcs=()):
+    return {"nodes": [{"name": n} for n in nodes], "pvcs": [{"name": n} for n in pvcs],
+            "workloads": [{"name": n, "aliases": a} for n, a in dict(workloads).items()],
+            "pods": [{"name": n, "app": app} for n, app in dict(pods).items()]}
 
 
-NODES = ["zd-control-02.novalocal", "zd-control-03.novalocal", "zd-control.novalocal", "zd-gpu-01",
-         "zd-worker-01.novalocal", "zd-worker-02.novalocal", "zd-worker-03.novalocal", "zd-worker-04.novalocal"]
+# 이름 규칙에 기대지 않는지 보려고 일부러 제각각인 이름을 쓴다
+CLUSTER = cluster(
+    nodes=["node-a.example", "node-b.example", "gpu-box"],
+    workloads={"chat": ["대화 서버"], "chat-api": ["대화 API"], "store": [], "line": []},
+    pods={"chat-7d9f-x2x": "chat", "store-0": "store"}, pvcs=["store", "photo-data"])
 
 
-def test_node_names_with_domain_and_numbers():
-    assert llm_focus.node_of("worker-02 메모리", NODES) == "zd-worker-02.novalocal"
-    assert llm_focus.node_of("워커 1 상태", NODES) == "zd-worker-01.novalocal"
-    assert llm_focus.node_of("3번 워커 cpu", NODES) == "zd-worker-03.novalocal"
-    assert llm_focus.node_of("gpu 노드 어때?", NODES) == "zd-gpu-01"
-    assert llm_focus.node_of("컨트롤 1 괜찮아?", NODES) == "zd-control.novalocal"   # 번호 없는 이름 = 1번
-    assert llm_focus.node_of("컨트롤 2", NODES) == "zd-control-02.novalocal"
+def targets(question, inventory=CLUSTER):
+    return llm_focus.targets_of(question, inventory)[0]
 
 
-def test_ambiguous_node_is_not_selected():
-    assert llm_focus.node_of("노드 1번 어때?", NODES) is None        # control · gpu · worker 모두 1번
-    assert llm_focus.node_of("노드 4번 어때?", NODES) == "zd-worker-04.novalocal"   # 4번은 worker 뿐
-    assert llm_focus.node_of("워커 상태", NODES) is None              # worker 가 여러 대
-    assert llm_focus.node_of("메모리 괜찮아?", NODES) is None
+def test_targets_use_real_names():
+    assert targets("node-a 메모리 괜찮아?") == {"node": "node-a.example"}
+    assert targets("NODE-B.example 어때?") == {"node": "node-b.example"}
+    assert targets("gpu-box는 정상이야?") == {"node": "gpu-box"}
+    assert targets("photo-data 용량") == {"pvc": "photo-data"}
+    assert targets("메모리 괜찮아?") == {}
+
+
+def test_shared_prefix_can_be_omitted():
+    nodes = cluster(nodes=["zd-worker-03.novalocal", "zd-worker-04.novalocal", "zd-control.novalocal"])
+    assert targets("worker-03 메모리", nodes) == {"node": "zd-worker-03.novalocal"}
+    assert targets("control 어때?", nodes) == {}
+
+
+def test_longest_name_and_alias_win():
+    assert targets("chat이 느려") == {"workload": "chat"}
+    assert targets("chat-api가 느려") == {"workload": "chat-api"}
+    assert targets("대화 api 상태") == {"workload": "chat-api"}
+    assert targets("대화서버 상태") == {"workload": "chat"}
+
+
+def test_ambiguous_target_is_not_selected():
+    assert targets("chat이랑 store 비교", cluster(workloads={"chat": [], "store": []})) == {}
+    assert targets("공용 상태", cluster(workloads={"a1": ["공용"], "b1": ["공용"]})) == {}
+
+
+def test_pasted_pod_name_finds_its_workload():
+    assert targets("chat-7d9f-x2x 왜 재시작해?") == {"pod": "chat-7d9f-x2x", "workload": "chat"}
+    assert targets("chat-0000-zzz 어때?") == {}
+
+
+def test_production_line_is_not_a_workload():
+    assert targets("line 1 상태") == {}
+    assert targets("line 상태 어때?") == {}
+    assert targets("line 파드 상태") == {"workload": "line"}
+
+
+def test_table_is_rebuilt_only_when_names_change():
+    llm_focus._table.cache_clear()
+    targets("chat 상태")
+    targets("store 상태")
+    assert llm_focus._table.cache_info().misses == 1
+    targets("chat 상태", cluster(workloads={"chat": []}))
+    assert llm_focus._table.cache_info().misses == 2
+
+
+def test_target_selects_panel_and_topic():
+    result = llm_focus.focus("node-a 메모리 괜찮아?", admin=True, inventory=CLUSTER)
+    assert result["panels"] == [{"key": "node-resources", "selection": {"node": "node-a.example"}}]
+    result = llm_focus.focus("대화 서버 어때?", admin=True, inventory=CLUSTER)
+    assert result["panels"] == [{"key": "pods", "selection": {"workload": "chat"}}]
+    assert result["topics"] == ["resources"]
+    assert llm_focus.focus("대화 서버 어때?", admin=False, inventory=CLUSTER)["targets"] == {}
+
+
+def pod(name, owner, health="running", restarts=0, kind="ReplicaSet", reason=None):
+    return {"name": name, "app": None, "owner": {"kind": kind, "name": owner}, "health": health, "restarts": restarts, "reason": reason, "node": "node-a.example"}
+
+
+def test_workload_facts_count_only_its_live_pods():
+    inventory = {"workloads": [{"name": "chat", "ready": 1, "desired": 2}], "pods": [
+        pod("chat-7d9f-aaa", "chat-7d9f", restarts=3), pod("chat-7d9f-bbb", "chat-7d9f", "crashloop", 4, reason="OOMKilled"),
+        pod("chat-7d9f-old", "chat-7d9f", "failed", 9), pod("chat-api-5c5c-ccc", "chat-api-5c5c", restarts=50)]}
+    usage = {"pods": {"chat-7d9f-aaa": {"cpu_cores": 0.5, "memory_bytes": 2**30}}}
+    facts, notes = llm_focus.target_facts({"workload": "chat"}, inventory, usage)
+    assert facts == [("chat 파드", "1 / 2 준비됨", "warn"), ("chat 재시작", "누적 7회", "ok"), ("chat 사용량", "CPU 0.50코어 · 메모리 1.0GiB", "ok")]
+    assert notes == ["chat-7d9f-bbb: 반복 재시작 · 시작 실패 (OOMKilled)", "chat 실행 노드: node-a"]
+    facts, _ = llm_focus.target_facts({"workload": "chat"}, {**inventory, "errors": {"pods": "HTTP 403"}, "pods": []}, {})
+    assert [f[1] for f in facts] == ["1 / 2 준비됨", None, None]   # 못 읽은 값은 0 이 아니라 수집 불가
+
+
+def test_node_pod_and_volume_facts():
+    inventory = {
+        "nodes": [{"name": "node-a.example", "ready": True, "pressure": [], "allocatable_cpu_cores": 4, "allocatable_memory_bytes": 100}],
+        "pods": [pod("store-0", "store", "pending", kind="StatefulSet")],
+        "pvcs": [{"name": "photo-data", "phase": "Bound", "capacity": "10Gi", "requested": "10Gi"}]}
+    usage = {"nodes": {"node-a.example": {"cpu_cores": 1, "memory_bytes": 90}}}
+    facts = lambda **t: llm_focus.target_facts(t, inventory, usage)[0]   # noqa: E731
+    assert facts(node="node-a.example") == [("node-a 상태", "준비됨", "ok"), ("node-a CPU", "25% 사용", "ok"), ("node-a 메모리", "90% 사용", "warn")]
+    assert facts(pod="store-0")[0] == ("store-0 상태", "시작 대기", "warn")
+    assert facts(pvc="photo-data") == [("photo-data 볼륨", "연결됨 · 크기 10Gi", "ok")]
+    assert facts() == []
+
+
+def test_workload_note_reads_only_our_keys_and_hides_addresses():
+    note = k8s_inventory.workload_note("chat", {
+        "zerodefect.io/description": "대화 서버.\n10.1.2.3에서 받고 http://inner/x 로 보냄. token=abc " + "가" * 300,
+        "zerodefect.io/aliases": "대화 서버, 10.1.2.3, 챗",
+        "kubectl.kubernetes.io/last-applied-configuration": "password"})
+    assert note["description"].startswith("대화 서버. [가림]에서 받고 [가림] 로 보냄. [가림] 가")
+    assert len(note["description"]) == 200
+    assert note["aliases"] == ["대화 서버"]
+    assert k8s_inventory.workload_note("chat", {}) == {"description": None, "aliases": []}
 
 
 def test_worker_never_gets_admin_topics():

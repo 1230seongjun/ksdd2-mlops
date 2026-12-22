@@ -15,6 +15,9 @@ kind: Deployment
 metadata:
   name: trainer
   labels: {app: trainer}
+  annotations:
+    zerodefect.io/description: "모델을 학습하는 서버. 멈추면 재학습이 안 되고 검사는 계속된다."
+    zerodefect.io/aliases: "학습 서버"
 spec:
   revisionHistoryLimit: 3
   replicas: 1
