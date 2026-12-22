@@ -21,11 +21,11 @@ components:
   - ../../features/chaos
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "6b31314b3cdc"
+    newTag: "0834c1be9779"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "6b31314b3cdc"
+    newTag: "0834c1be9779"
   - name: registry.zerodefect.internal:5000/ksdd2/trainer
-    newTag: "6b31314b3cdc"
+    newTag: "0834c1be9779"
 
 patches:
   - patch: |-
