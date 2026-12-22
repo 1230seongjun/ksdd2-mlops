@@ -20,6 +20,7 @@ KINDS = {
     "weekly": {"label": "주별", "model": "both", "profile": "full", "register": True,
                "summary": "정식 후보: 두 모델 전체 학습, 품질 기준을 통과하면 @challenger 로 등록"},
 }
+MANUAL_LABEL = "직접 실행"   # 버튼으로 시작한 학습(trigger = manual). 하는 일은 주별과 같고 이름만 나눈다
 FINAL = {"succeeded", "failed", "cancelled", "busy"}
 # 학습 데이터 준비 (containers/app/runtime/build_dataset.py): model/run_training.sh 가 학습 전에 실행하고 상태를 결과 파일에 남긴다
 # → 학습 서버 /jobs 의 data_prep · data_summary. 예전 학습 서버 이미지는 로그에만 남기므로 아래 두 값으로 로그에서 찾는다
@@ -27,6 +28,11 @@ DATA_LINE = re.compile(r"\[학습 데이터\] (.+)")
 DATA_FAILED = "학습 데이터 준비 실패"
 DATA_STATUS = {"running": "running", "succeeded": "succeeded", "failed": "failed", "not_configured": "skipped"}   # 학습 서버 data_prep → 단계 상태
 METRIC_PREFIXES = ("val_", "champion_val_", "best_")
+
+
+def run_label(run):
+    """화면 · 안내에 쓰는 실행 이름: 일별 · 주별(일정이 시작) · 직접 실행(사람이 시작)."""
+    return MANUAL_LABEL if run["trigger"] == "manual" else KINDS[run["kind"]]["label"]
 
 
 def step(key, label):
@@ -106,7 +112,7 @@ def start_run(conn, run, trainer_error):
     spec = KINDS[run["kind"]]
     waited = now() - run["created_at"]
     if run["kind"] == "weekly" and active_rollout(conn):
-        finish_run(run, "skipped", "카나리 · 반영 대기 중이라 이번 주별 학습은 건너뜀 (평가 중인 후보 보호)")
+        finish_run(run, "skipped", f"카나리 · 반영 대기 중이라 이번 {run_label(run)} 학습은 건너뜀 (평가 중인 후보 보호)")
         return
     if trainer_error:
         set_step(run["steps"], "trainer", "waiting", trainer_error)
@@ -253,7 +259,7 @@ def queue_manual_run(kind, user_id):
         if busy:
             raise HTTPException(409, "이미 대기 중이거나 진행 중인 재학습이 있습니다.")
         if kind == "weekly" and active_rollout(conn):
-            raise HTTPException(409, "카나리 · 반영 대기 중에는 주별 학습을 시작할 수 없습니다 (평가 중인 후보가 바뀌지 않게).")
+            raise HTTPException(409, "카나리 · 반영 대기 중에는 새 후보를 만드는 학습을 시작할 수 없습니다 (평가 중인 후보가 바뀌지 않게).")
         row = conn.execute(
             "INSERT INTO retrain_runs (kind, trigger, status, steps, requested_by) VALUES (%s, 'manual', 'queued', %s, %s) RETURNING id",
             (kind, Jsonb(initial_steps(kind)), user_id),

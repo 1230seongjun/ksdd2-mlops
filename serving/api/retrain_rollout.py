@@ -110,7 +110,7 @@ def start_rollout(user_id):
         if active_rollout(conn):
             raise HTTPException(409, "이미 카나리가 진행 중이거나 반영 대기 중입니다.")
         if conn.execute("SELECT 1 FROM retrain_runs WHERE kind = 'weekly' AND status IN ('queued', 'running')").fetchone():
-            raise HTTPException(409, "주별 학습이 진행 중입니다. 끝난 뒤 후보를 올리세요.")
+            raise HTTPException(409, "새 후보를 만드는 학습이 진행 중입니다. 끝난 뒤 후보를 올리세요.")
         row = conn.execute(
             "INSERT INTO model_rollouts (status, detector_from, detector_to, classifier_from, classifier_to, decide_at, requested_by) "
             "VALUES ('canary', %s, %s, %s, %s, now() + make_interval(secs => %s), %s) RETURNING id",
