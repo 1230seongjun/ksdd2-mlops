@@ -95,7 +95,7 @@
 
   // 비동기 검사 파이프라인 (40%): 7개 노드 한 줄 + 선택 노드 상세 · 시계열
   const flow = el('ol', {className: 'noc-flow', 'aria-label': '비동기 검사 단계 (데이터 흐름 순서)'});
-  const tDetail = el('div', {className: 'noc-tdetail', 'aria-live': 'polite'});
+  const tDetail = el('div', {className: 'noc-tdetail', 'aria-live': 'polite', 'data-anchor': 'pipe.detail'});
   const tChart = el('div', {className: 'noc-tchart'});
   const topoPanel = el('section', {className: 'noc-panel noc-topo', 'aria-labelledby': 'noc-topo-t'},
     el('div', {className: 'noc-panel-head'}, el('h4', {id: 'noc-topo-t'}, icon(ICON.queue), '비동기 검사 파이프라인'), topoTag),
@@ -144,6 +144,9 @@
   const infraPanels = P ? [P.render('infra.overview', ovHost, {onDetail: a => openDetail(AREA_DETAIL[a] || 'observe')}), P.render('infra.incidents', incHost)] : [];
   if (P) { P.render('infra.alert-health', healthHost); P.render('infra.system-resources', resourceHost, {onDetail: a => openDetail(a)}); }
   void infraPanels;
+  // 다른 화면(AI 분석 탭)에 빌려준 그림: 보기 이름 → 돌려놓기. 빌려준 동안은 이 화면이 숨겨져 있어도 그 보기의 조회 · 그리기를 계속한다
+  const lent = new Map();
+  const onScreen = v => (v ? lent.has(v) : lent.size > 0) || !root.hidden && !root.closest('[hidden]') && (!v || view === v);
   function setView(k) {
     view = VIEWS.includes(k) ? k : 'line';
     for (const v of VIEWS) viewBox[v].hidden = v !== view;
@@ -152,7 +155,7 @@
   document.addEventListener('zerodefect:monitor-menu', e => setView(e.detail));
   // 단계 지표: 생산라인 보기가 보일 때만 구독 (공통 패널과 같은 조회 · 같은 스냅샷)
   let stageWatch = null, stageData = null, stageState = 'loading';
-  const watchStage = () => P && view === 'line' && !root.hidden && !root.closest('[hidden]')
+  const watchStage = () => P && onScreen('line')
     ? P.watch('metrics', {line: selLine.startsWith('sim-') ? 'all' : selLine, trendMinutes: 60}, (d, st) => { stageData = d; stageState = st; render(); }) : null;
   function renderStageStrip() {
     const m = stageData?.stages, ms = v => v == null ? '미수집' : `${Math.round(v)} ms`, sec = v => v == null ? '미수집' : `${v < 10 ? v.toFixed(1) : Math.round(v)}초`;
@@ -382,6 +385,7 @@
       if (!c) { c = el('article', {className: 'noc-line'}); CARDS.set(l.line, c); }
       if (unchanged(c, l, selLine, !!sim)) return c;   // 같은 응답 · 같은 선택이면 다시 만들지 않는다
       const [st, txt] = lineState(l), rateTxt = l.processed ? pct((l.defects || 0) / l.processed, 1) : '—';
+      c.dataset.anchor = `line.${l.line}`;
       c.dataset.state = st; c.dataset.selected = String(selLine === l.line); c.classList.toggle('sim', !!l.virtual);
       const proc = PROC[l.processing_state];
       const wasOpen = c.querySelector('details')?.open || false;
@@ -726,7 +730,7 @@
   // 이동 표시: 실제 = 새로 받은 완료 기록 1건당 1개(한 번에 최대 6개, 나머지는 집계만), 시연 = 가상 흐름. 모션 감소면 경로 강조만, 화면을 떠나면 모두 정리한다
   const tokens = [];
   let raf = 0, simTimer = 0;
-  const visible = () => !root.hidden && !root.closest('[hidden]') && !document.hidden;
+  const visible = () => onScreen() && !document.hidden;
   function flash(kind) {
     const g = belts[kind]; if (!g) return;
     g.classList.remove('hit'); void g.getBoundingClientRect(); g.classList.add('hit');
@@ -820,7 +824,7 @@
       const s = stageOf(id), b = holder(id, 'noc-tnode', key => selectStage(key, true)), state = stateOf(id, s ? STAGE_STATE[s.status] : 'neutral');
       const stTxt = s?.suspect && !sim ? '병목 의심' : STATE[state];
       if (!unchanged(b, state, id === selStage, stTxt)) {
-      b.dataset.state = state; b.setAttribute('aria-pressed', String(id === selStage));
+      b.dataset.state = state; b.dataset.anchor = `pipe.${id}`; b.setAttribute('aria-pressed', String(id === selStage));
       b.replaceChildren(el('span', {className: 'noc-tnode-top'}, el('i'), logos(STAGE_TECH[id]?.slice(0, 1)) || ''), el('b', {textContent: SHORT[id]}), state === 'ok' ? '' : el('span', {className: 'noc-tnode-st'}, stTxt));
       b.title = `${SHORT[id]} · ${stTxt}`;
       b.setAttribute('aria-label', `${SHORT[id]}: ${s?.suspect && !sim ? '병목 의심 (추정)' : STATE[state]}${id === selStage ? ' · 선택됨' : ''}`);
@@ -991,7 +995,7 @@
   // 폭이 8px 이상 바뀌고 크기 변화가 멈춘 뒤(300ms, 사이드바 FLIP 등 전환 중에는 다시 그리지 않음) 차트만 다시 그린다 (전체 다시 그리기 아님)
   const chartW = new Map();
   let chartTimer = 0, chartFirst = true;
-  const redrawCharts = () => { chartTimer = 0; if (root.hidden || !data.overview && !sim) return; renderTrends(); if (sim || data.overview?.pipeline?.status === 'ok') renderStageDetail(); };
+  const redrawCharts = () => { chartTimer = 0; if (!onScreen() || !data.overview && !sim) return; renderTrends(); if (sim || data.overview?.pipeline?.status === 'ok') renderStageDetail(); };
   const chartRO = new ResizeObserver(entries => {
     let changed = false;
     for (const e of entries) { const w = Math.round(e.contentRect.width); if (w > 0 && Math.abs((chartW.get(e.target) || 0) - w) >= 8) { chartW.set(e.target, w); changed = true; } }
@@ -1004,7 +1008,8 @@
   // ------------------------------------------------------------------ 렌더 · 조회
   function renderNow() {
     renderQueued = false;
-    if (view === 'line') { renderProcess(); renderStageStrip(); } else { renderBar(); renderTopo(); renderInfra(); renderMlops(); renderBottom(); }
+    if (view === 'line' || lent.has('line')) { renderProcess(); renderStageStrip(); }
+    if (view === 'infra' || lent.has('infra')) { renderBar(); renderTopo(); renderInfra(); renderMlops(); renderBottom(); }
     placeTabSlider(false);
     if (dialog.open && current) fillSummary(current);
   }
@@ -1046,6 +1051,7 @@
     source('알림', '/api/alerts', 30000, 'alerts'),   // 불량률 경보 (서버 alerts.defect_rate_alert 기준)
   ];
   whenVisible(root, polls);
+  const commonPolls = [...polls];
   // 보기별 조회: 해당 보기가 보일 때만 (생산라인 = 선택 라인 기록, 실행 인프라 = 자원 · K8s · 학습)
   const viewPolls = {line: [feedPoll], infra: [
     source('자원', '/api/monitoring/resources', 15000, 'resources'),
@@ -1053,7 +1059,8 @@
     source('최근 장애', '/api/monitoring/incidents?limit=5', 30000, 'recent'),   // 차트 장애 표시선 (해소된 장애 포함)
     source('학습', '/api/training/overview', 60000, 'training'),
     source('학습 이력', '/api/training/jobs', 30000, 'jobs')], perf: []};
-  syncViews = () => { stageWatch?.off(); stageWatch = watchStage(); const on = !root.hidden && !root.closest('[hidden]'); for (const [k, ps] of Object.entries(viewPolls)) for (const p of ps) on && k === view ? p.start() : p.stop(); };
+  syncViews = () => { stageWatch?.off(); stageWatch = watchStage(); for (const [k, ps] of Object.entries(viewPolls)) for (const p of ps) onScreen(k) ? p.start() : p.stop();
+    if (lent.size) for (const p of commonPolls) p.start(); };   // whenVisible 은 이 화면이 보일 때만 켠다
   polls.push(...Object.values(viewPolls).flat());
   setView(view);
   refreshBtn.addEventListener('click', () => { for (const p of polls) p.refresh(); M?.bump?.(refreshBtn); });
@@ -1310,6 +1317,34 @@
   document.addEventListener('zerodefect:monitor-view', e => openView(e.detail?.view));
   const pendingView = window.ZeroDefectNav?.takeView?.();
   if (pendingView) setTimeout(() => openView(pendingView), 0);
+
+  // ------------------------------------------------------------------ 다른 화면에 그림 빌려주기 (패널 등록부, docs/monitoring-panel-contract.md)
+  // 복사하지 않고 실제 요소를 옮겨 보여 주고 unmount() 때 제자리로 돌려놓는다 → 값 · 모양 · 동작이 이 화면과 늘 같다
+  function lend(v, panel, host, {stage: wanted} = {}) {
+    lent.get(v)?.();
+    const mark = document.createComment(`${v} 그림 빌려줌`), before = v === 'line' ? selLine : selStage;
+    panel.before(mark); host.classList.add('noc'); host.append(panel);
+    const giveBack = () => {
+      if (lent.get(v) !== giveBack) return;
+      lent.delete(v); mark.replaceWith(panel); host.classList.remove('noc');
+      if (v === 'line') selectLine(before); else selectStage(before);
+      leave(); if (!onScreen()) for (const p of commonPolls) p.stop();
+      render();
+    };
+    lent.set(v, giveBack);
+    if (v === 'line') selectLine('all'); else if (STAGE_IDS.includes(wanted)) selectStage(wanted);
+    leave(); render();
+    const got = () => v === 'line' ? data.lines : data.overview;
+    return {unmount: giveBack, async ready() {
+      for (let i = 0; i < 80 && !got() && lent.get(v) === giveBack; i++) await new Promise(done => setTimeout(done, 100));
+      await new Promise(done => setTimeout(done, 60));   // render() 는 다음 프레임에 그린다
+      return {rendered: !!got()};
+    }};
+  }
+  window.ZeroDefectPanels?.register({key: 'production-process', title: '생산라인 · 검사 흐름', topics: ['공정', '공정도', '검사 흐름', '이상치 탐지', '결함 분류', 'p95', '설비'],
+    anchors: ['stage.receive', 'stage.anomaly', 'stage.classify'], target: {tab: 'monitor', view: 'overview', type: 'lines'}, render: (host, {selection} = {}) => lend('line', procPanel, host, selection)});
+  window.ZeroDefectPanels?.register({key: 'infra-pipeline', title: '비동기 검사 파이프라인', topics: ['큐', 'queue', '대기열', '지연', '병목', '처리량', '파이프라인'],
+    anchors: ['pipe.queue', 'pipe.consumer', 'pipe.detail'], target: {tab: 'monitor', view: 'pipeline', type: 'stage'}, render: (host, {selection} = {}) => lend('infra', topoPanel, host, selection)});
 
   // 시연 도구 연동 (noc-demo.js 가 없으면 버튼도 없다 = 운영 배포에서 파일을 빼면 제외)
   window.ZeroDefectNoc = {

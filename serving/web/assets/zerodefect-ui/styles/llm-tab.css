@@ -1,0 +1,60 @@
+/* AI 분석 탭 (llm-tab.js): 새 스타일은 이 파일(lv-*)뿐. 색 · 간격 · 글자는 모두 tokens.css 변수 */
+.lv{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,380px);gap:var(--space-3);height:calc(100dvh - var(--console-header-height) - 132px);min-height:520px}
+.lv[hidden]{display:none}
+.lv-pane,.lv-chat{display:grid;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--card-border);border-radius:var(--radius-lg);background:var(--card-surface);box-shadow:var(--card-highlight),var(--shadow-card)}
+.lv-pane{grid-template-rows:auto minmax(0,1fr)}
+.lv-chat{grid-template-rows:auto minmax(0,1fr) auto}
+.lv-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:10px 14px;border-bottom:1px solid var(--line)}
+.lv-head h2,.lv-head h3{margin:0;font-size:var(--fs-section)}
+.lv-head small{display:block;margin-top:1px;color:var(--muted);font-size:var(--fs-caption);font-weight:400}
+.lv-tools{display:flex;flex:none;gap:6px}
+.lv-tools button{padding:5px 10px;font-size:var(--fs-caption)}
+.lv-view{position:relative;min-width:0;min-height:0;overflow:auto;padding:16px}
+.lv-panels{position:relative;display:grid;gap:var(--space-3);transform-origin:0 0;transition:transform .4s var(--ease-change)}
+.lv-marks{position:absolute;inset:0;pointer-events:none;z-index:2}
+.lv-mark{position:absolute;border:2px solid var(--blue);border-radius:var(--radius-sm);transition:box-shadow .16s}
+.lv-mark.hot{box-shadow:0 0 0 5px color-mix(in srgb,var(--blue) 30%,transparent)}
+.lv-mark b,.lv-num{display:inline-grid;place-items:center;border-radius:50%;background:var(--blue);color:#fff;font-weight:700;font-variant-numeric:tabular-nums}
+:root[data-theme=night] :is(.lv-mark b,.lv-num){color:#0b1220}
+.lv-mark span{position:absolute;left:-11px;top:-11px;display:flex;gap:2px}
+.lv-mark b{width:22px;height:22px;font-size:12px}
+.lv-chat .lv-num,.lv-detail .lv-num{width:19px;height:19px;min-height:0;margin:0 3px 0 1px;padding:0;border:0;font-size:11px;vertical-align:1px}
+/* 추가 설명: 화면 위에 따로 떠 있는 창. 옮기기(제목 줄) · 크기 조절(오른쪽 아래 모서리) */
+.lv{position:relative}
+.lv-detail{position:absolute;transition:none!important;z-index:var(--z-popover);display:none;grid-template-rows:auto minmax(0,1fr);width:440px;min-width:280px;min-height:110px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow:hidden;resize:both;border:1px solid var(--blue-border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-overlay)}
+.lv-detail.open{display:grid;animation:lv-in .26s var(--ease-out)}
+.lv-detail .lv-head{cursor:move;touch-action:none;user-select:none;background:var(--surface-subtle)}
+@keyframes lv-in{from{opacity:0;translate:0 10px}}
+.lv-dbody{overflow:auto;padding:12px 14px}
+.lv-dbody>*{margin:0 0 10px}
+.lv-dt{width:100%;border-collapse:collapse;font-size:var(--fs-label)}
+.lv-dt :is(th,td){white-space:normal;word-break:keep-all;padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.lv-dt th{color:var(--muted);font-weight:600;font-size:var(--fs-caption);background:none}
+.lv-dt td:nth-child(2){font-weight:700;font-variant-numeric:tabular-nums}
+.lv-dt td:last-child{color:var(--muted)}
+.lv-note{color:var(--muted);font-size:var(--fs-caption);line-height:1.6}
+.lv-log{display:flex;flex-direction:column;gap:14px;overflow:auto;padding:14px}
+.lv .lv-me{align-self:flex-end;max-width:86%;padding:8px 12px;border-radius:14px 14px 4px 14px;background:var(--blue-soft);color:var(--blue-ink)}
+.lv-ans{display:grid;gap:8px;line-height:1.7}
+.lv-ans p{margin:0}
+.lv-ans .lv-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.lv-ans .lv-err{color:var(--defect-ink)}
+.lv-ans .lv-step{color:var(--muted);font-size:var(--fs-caption)}
+.lv-again{justify-self:start;padding:4px 10px;font-size:var(--fs-caption)}
+.lv-form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
+.lv-form input{flex:1;min-width:0;margin:0}
+.lv-form button{flex:none}
+@media(max-width:1100px){.lv{grid-template-columns:minmax(0,1fr);height:auto}.lv-pane{height:72vh}.lv-chat{height:460px}}
+@media(prefers-reduced-motion:reduce){.lv-panels{transition:none}.lv-detail{animation:none}}
+/* AI 탭 안의 공정도: 라인 카드를 한 줄로 줄여 그림이 먼저 보이게 */
+.lv .noc-ctx,.lv .noc-lines details,.lv .noc-proc-foot{display:none}
+.lv .noc-lines{grid-template-columns:repeat(4,minmax(0,1fr))}
+.lv .noc-lines>*{min-width:0}
+.lv-view.roomy .lv-panels{padding-bottom:60vh}
+/* 야간: 창을 뒤 패널보다 한 단계 밝은 남색 + 파란 테두리 · 제목 줄로 구분한다 */
+:root[data-theme=night] .lv-detail{--line:#44598a;--muted:#b9c6e0;background:#24324f;border:1.5px solid #7fa2f5;box-shadow:0 0 0 4px rgb(127 162 245/.14),0 22px 54px rgb(0 0 0/.7)}
+:root[data-theme=night] .lv-detail .lv-head{background:#34497a;border-bottom-color:#5a76b8}
+:root[data-theme=night] .lv-detail .lv-dt :is(thead,tr,th,td){background:transparent!important}
+/* 떠 있는 LLM 버튼은 이 탭에서 숨긴다 (보내기 버튼을 가리고 하는 일이 같다) */
+body:has(#panel-llm:not([hidden])) :is(.la-open,.la-panel){display:none}
+#panel-llm .noc{padding:0}   /* 그 버튼 자리로 비워 둔 오른쪽 여백도 뺀다 (noc.css) */
