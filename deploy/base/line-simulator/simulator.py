@@ -6,6 +6,12 @@
   hybrid  직접 투입 이미지를 먼저 보내고, 없을 때만 auto 주기대로 데이터셋 이미지를 보낸다
 direct · hybrid 는 비동기 접수(async)와 LINE_INPUT_DIR 이 있을 때만 켜진다. 아니면 auto 로 동작한다.
 
+자동 공급 데이터셋 (lines.json 의 dataset_dir, {line} 은 라인 이름으로 바뀐다. 예: /opt/ksdd2/line-datasets/{line}):
+  지정하지 않으면(없음 · null) 기존 공용 데이터셋 DATASET_DIR 을 쓴다.
+  지정했는데 폴더가 없거나 비었거나, 불량 비율에 필요한 정상 · 결함 이미지가 없으면 자동 공급만 멈추고 이유를 남긴다.
+  공용 데이터셋으로 바꿔 보내지 않으며, 직접 투입은 계속된다. 고치면 다음 공급 때 다시 시작한다.
+  폴더 내용 변경은 DATASET_RESCAN_SECONDS 안에, dataset_dir 변경은 다음 공급 때 반영된다.
+
 직접 투입 파일 상태 (같은 파일시스템 안에서 rename 으로만 옮긴다. 원본을 지우거나 고치지 않는다):
   incoming/<라인>/<이름>              투입 대기. 크기 · 수정 시각이 두 번 연속 같고 settle 초가 지나야 가져간다
   processing/<라인>/<job_id>/<이름>   확보됨. 폴더 이름이 작업 ID 라 재시도 · 재시작해도 같은 ID 로 보낸다
@@ -17,6 +23,7 @@ direct · hybrid 는 비동기 접수(async)와 LINE_INPUT_DIR 이 있을 때만
 """
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -47,6 +54,7 @@ NORMAL = "정상"
 IMAGE_EXT = (".png", ".jpg", ".jpeg")
 MAX_FILE_SIZE = 5 * 1024 * 1024   # 접수 API 와 같은 제한 (serving/api/routes/jobs.py, run_inference.py)
 IMAGE_SIZE = (184, 597)
+DATASET_RESCAN_SECONDS = 30   # 자동 공급 데이터셋 폴더를 다시 읽는 주기
 COPY_GRACE = 30   # 읽히지 않는 이미지는 이 시간(초) 동안은 복사 중일 수 있어 기다린다
 DEFAULTS = {
     "mode": "auto", "interval": 2,           # interval = 자동 공급 주기 (기존 키)
@@ -63,15 +71,39 @@ def log(message):
     print(f"[{LINE}] {message}", flush=True)
 
 
-def load_images():
-    folders = {}
-    if not DATASET.is_dir():
-        return folders
-    for folder in sorted(DATASET.iterdir()):
-        if folder.is_dir():
-            files = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_EXT)
-            if files:
-                folders[folder.name] = files
+class DatasetError(Exception):
+    """자동 공급을 할 수 없는 데이터셋 · 비율 설정. 직접 투입에는 영향이 없다"""
+
+
+def dataset_path(settings):
+    """이 라인의 자동 공급 폴더. 지정하지 않았을 때만 공용 데이터셋(DATASET_DIR)"""
+    value = settings.get("dataset_dir")
+    if value is None:
+        return DATASET
+    if not isinstance(value, str) or not value.strip():
+        raise DatasetError(f"dataset_dir 값이 잘못됨: {value!r}")
+    if "{line}" in value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", LINE):
+        raise DatasetError(f"라인 이름을 경로에 쓸 수 없음: {LINE!r}")   # 경로 이탈 방지
+    path = Path(value.replace("{line}", LINE))
+    if re.search(r"[{}]", str(path)) or not path.is_absolute() or ".." in path.parts:
+        raise DatasetError(f"dataset_dir 은 절대 경로여야 하고 {{line}} 만 바꿀 수 있음: {value!r}")
+    return path
+
+
+def load_images(root):
+    try:
+        if not root.is_dir():
+            raise DatasetError(f"데이터셋 폴더 없음: {root}")
+        folders = {}
+        for folder in sorted(root.iterdir()):
+            if folder.is_dir() and not folder.name.startswith("."):
+                files = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_EXT and not ignored(p.name))
+                if files:
+                    folders[folder.name] = files
+    except OSError as error:
+        raise DatasetError(f"데이터셋 읽기 실패: {error}") from None
+    if not folders:
+        raise DatasetError(f"데이터셋에 이미지 없음: {root}")
     return folders
 
 
@@ -96,14 +128,68 @@ def login():
         return response.headers["Set-Cookie"].split(";", 1)[0]
 
 
+def number(value, name):
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        result = math.nan
+    if isinstance(value, bool) or not math.isfinite(result) or result < 0:
+        raise DatasetError(f"{name} 값이 잘못됨: {value!r}")
+    return result
+
+
 def choose_image(folders, settings):
-    defect_folders = [name for name in folders if name != NORMAL]
-    if random.random() >= float(settings.get("defect_ratio", 0.1)):
-        folder = NORMAL
-    else:
-        weights = settings.get("weights", {})
-        folder = random.choices(defect_folders, [float(weights.get(name, 1)) for name in defect_folders])[0]
+    """비율대로 한 장. 필요한 쪽(정상 · 결함)의 이미지가 없으면 다른 쪽으로 채우지 않는다 (불량 비율이 달라지므로)"""
+    ratio = number(settings.get("defect_ratio", 0.1), "defect_ratio")
+    if ratio > 1:
+        raise DatasetError(f"defect_ratio 값이 잘못됨: {ratio} (0~1)")
+    weights = settings.get("weights") or {}
+    if not isinstance(weights, dict):
+        raise DatasetError("weights 는 {결함 유형: 비율} 이어야 함")
+    weights = {name: number(value, f"weights[{name}]") for name, value in weights.items()}
+    defects = {name: weights.get(name, 1.0) for name in folders if name != NORMAL}
+    if ratio < 1 and NORMAL not in folders:
+        raise DatasetError(f"정상 이미지 없음 (defect_ratio {ratio})")
+    if ratio > 0 and not sum(defects.values()):
+        raise DatasetError(f"보낼 결함 이미지 없음 (defect_ratio {ratio}, 유형 {list(defects) or '없음'}, weights 확인)")
+    folder = NORMAL if random.random() >= ratio else random.choices(list(defects), list(defects.values()))[0]
     return random.choice(folders[folder])
+
+
+class AutoFeed:
+    """자동 공급 이미지. 폴더 목록을 잠시 기억하고, 문제가 있으면 error 에 이유를 남긴다."""
+
+    def __init__(self):
+        self.root = self.folders = self.error = None
+        self.loaded_at = 0.0
+        self.summary = None
+
+    def pick(self, settings):
+        """(경로, 내용). 내용까지 읽어 두어 재시도 중에 파일이 바뀌거나 없어져도 같은 작업 ID 로 같은 이미지를 보낸다"""
+        try:
+            root = dataset_path(settings)
+            if self.folders is None or root != self.root or time.monotonic() - self.loaded_at >= DATASET_RESCAN_SECONDS:
+                self.folders = None
+                self.folders, self.root, self.loaded_at = load_images(root), root, time.monotonic()
+                summary = f"자동 공급 데이터셋 {root}: " + ", ".join(f"{name}={len(files)}" for name, files in self.folders.items())
+                if summary != self.summary:
+                    self.summary = summary
+                    log(summary)
+            path = choose_image(self.folders, settings)
+            try:
+                data = path.read_bytes()
+            except OSError as error:
+                self.folders = None   # 목록이 오래됨: 다음 공급 때 다시 읽는다
+                raise DatasetError(f"이미지 읽기 실패: {error}") from None
+        except DatasetError as error:
+            if str(error) != self.error:
+                self.error = str(error)
+                log(f"자동 공급 멈춤: {error}")
+            return None
+        if self.error:
+            self.error = None
+            log("자동 공급 재개")
+        return path, data
 
 
 def get_json(cookie, path, timeout=10):
@@ -142,7 +228,7 @@ class Api:
         self.cookie = None
         self.stopped = False
         self.checked = -1e9
-        self.beat_at, self.beat_off = -1e9, False
+        self.beat_at, self.beat_off, self.beat_missing = -1e9, False, False
 
     def session(self):
         if self.cookie is None:
@@ -159,7 +245,8 @@ class Api:
         return self.stopped
 
     def heartbeat(self, configured, effective):
-        """상태 보고 (POST /api/lines/<라인>/heartbeat, 30초마다). 서버가 지원하지 않으면(404 · 405 · 503) 끈다. 실패해도 검사는 계속"""
+        """상태 보고 (POST /api/lines/<라인>/heartbeat, 30초마다). 서버가 지원하지 않으면(405 · 503) 끈다. 실패해도 검사는 계속.
+        404 는 아직 등록 · 배정되지 않은 라인일 수 있어 끄지 않는다 (배정되면 재시작 없이 보고가 시작된다)"""
         if self.beat_off or time.monotonic() - self.beat_at < HEARTBEAT_SECONDS:
             return
         self.beat_at = time.monotonic()
@@ -169,10 +256,15 @@ class Api:
             request = urllib.request.Request(f"{API_URL}/lines/{LINE}/heartbeat", data=body, method="POST",
                                              headers={"Content-Type": "application/json", "Cookie": self.session()})
             urllib.request.urlopen(request, timeout=10).close()
+            self.beat_missing = False
         except urllib.error.HTTPError as error:
             if error.code == 401:
                 self.cookie = None
-            elif error.code in (404, 405, 503):
+            elif error.code == 404:
+                if not self.beat_missing:
+                    self.beat_missing = True
+                    log("상태 보고 대기 (HTTP 404: 라인 등록 · 배정 확인 필요)")
+            elif error.code in (405, 503):
                 self.beat_off = True
                 log(f"상태 보고 끔 (HTTP {error.code}: 서버 미지원)")
         except OSError as error:
@@ -440,9 +532,9 @@ class Inbox:
         self.save(job)
         log(f"{job['name']} 작업 {job['job_id']} 재시도 {job['attempts']}회 · {delay:.0f}초 뒤 ({reason}{', 접수 여부 확인 필요' if job.get('uncertain') else ''})")
 
-    def write_status(self, mode, next_auto_in):
+    def write_status(self, mode, next_auto_in, auto_error=None):
         status = dict(self.status, mode=mode, incoming=len(self.seen), processing=len(self.jobs),
-                      waiting_reason=self.notice,
+                      waiting_reason=self.notice, auto_error=auto_error,
                       next_auto_in_seconds=None if next_auto_in is None else max(0, round(next_auto_in)))
         key = json.dumps({k: v for k, v in status.items() if k != "next_auto_in_seconds"}, sort_keys=True, default=str)
         if key == self.status_written[0] and time.monotonic() - self.status_written[1] < 30:
@@ -466,12 +558,11 @@ def effective_mode(settings, inbox):
 
 def main():
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
-    folders = load_images()
-    print(f"[{LINE}] " + ", ".join(f"{name}={len(files)}" for name, files in folders.items()), flush=True)
     settings = load_settings()
     inbox = Inbox(INPUT_DIR) if INPUT_DIR else None
     api = Api()
-    job = None   # 자동 공급에서 접수 중인 (작업 ID, 이미지). 실패하면 같은 ID 로 다시 보내서 빠지거나 두 번 검사되지 않게 한다
+    feed = AutoFeed()
+    job = None   # 자동 공급에서 접수 중인 (작업 ID, 경로, 내용). 실패하면 같은 ID 로 다시 보내서 빠지거나 두 번 검사되지 않게 한다
     next_auto = time.monotonic()
     mode = None
     while True:
@@ -500,13 +591,16 @@ def main():
                 if api.line_stopped():
                     pass
                 elif settings.get("async", ASYNC):
-                    job = job or (uuid.uuid4(), choose_image(folders, settings))
-                    send(api.session(), job[1], job[0], timeout=float(settings["submit_timeout_seconds"]))
-                    log(f"{job[1].parent.name}/{job[1].name} -> 접수 {job[0]}")
-                    job = None
-                else:
-                    path = choose_image(folders, settings)
-                    result = send(api.session(), path, timeout=float(settings["submit_timeout_seconds"]))
+                    if job is None:
+                        image = feed.pick(settings)
+                        job = image and (uuid.uuid4(), *image)
+                    if job:
+                        send(api.session(), job[1], job[0], job[2], timeout=float(settings["submit_timeout_seconds"]))
+                        log(f"{job[1].parent.name}/{job[1].name} -> 접수 {job[0]}")
+                        job = None
+                elif image := feed.pick(settings):
+                    path, data = image
+                    result = send(api.session(), path, data=data, timeout=float(settings["submit_timeout_seconds"]))
                     log(f"{path.parent.name}/{path.name} -> {result['prediction']} {result.get('defect_type') or ''}")
             except urllib.error.HTTPError as error:
                 if error.code == 401:
@@ -520,7 +614,8 @@ def main():
                 log(str(error))
                 time.sleep(5)
         if inbox is not None and mode != "auto":
-            inbox.write_status(mode, None if mode == "direct" else next_auto - time.monotonic())
+            inbox.write_status(mode, None if mode == "direct" else next_auto - time.monotonic(),
+                               None if mode == "direct" else feed.error)
         wait = next_auto - time.monotonic() if mode == "auto" else float(settings["scan_interval_seconds"])
         if mode == "hybrid" and direct == "idle":
             wait = min(wait, next_auto - time.monotonic())
