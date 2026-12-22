@@ -366,7 +366,7 @@ window.ZeroDefectMonitorPanels = (() => {
         facts: [fact('수집 대상 정상', targets.length ? `${up} / ${targets.length}` : null, 'collected', 'Prometheus targets'),
           fact('경보 규칙 · 발생', ov?.prometheus?.alert_rules != null ? `${ov.prometheus.alert_rules}개 · ${firing.length}건` : null, 'collected'),
           fact('요약 최신성', age != null ? `${Math.round(age)}초 전` : null, 'collected', '90초 넘으면 데이터 지연'),
-          fact('Alertmanager', '미연동', 'missing', '구성 없음 (경보는 Prometheus · 앱 알림에서 계산)')]},
+          fact('Alertmanager', d.alertRules?.alertmanagers?.active ? `${d.alertRules.alertmanagers.active}대 연결` : d.alertRules?.alertmanagers ? '미연동' : null, d.alertRules?.alertmanagers?.active ? 'collected' : 'missing', d.alertRules?.alertmanagers && !d.alertRules.alertmanagers.active ? '경보는 Prometheus · 앱 알림에서 계산' : '')]},
       deploy: {st: champ ? 'ok' : d.models ? 'neutral' : 'neutral',
         facts: [fact('운영 검사 모델', champ ? `${champ.model_name.replace('models:/', '')} · ${champ.classifier_name.replace('models:/', '')}` : null, 'collected', 'MLflow Registry 별칭 기준'),
           fact('API 수동 검사 모델 적재', champ ? ({ready: '준비됨', loading: '적재 전 · 적재 중', failed: '실패'}[champ.status] || champ.status) : null, 'collected', '수동 검사용 · 비동기 모델 서버와 별개'),
@@ -378,41 +378,54 @@ window.ZeroDefectMonitorPanels = (() => {
 
   // NOC-only presentation panels: existing panel item/snapshot/anchor contracts below are unchanged.
   PANELS['infra.alert-health'] = {
-    title: '활성 경보 · Prometheus', needs: ['overview', 'alertRules'], admin: true,
+    title: '활성 경보', needs: ['overview', 'alertRules'], admin: true,
     draw(root, d, o) {
       const prom = d.overview?.prometheus, active = prom?.alerts;
       const firing = (active || []).filter(a => a.state === 'firing');
       const priority = {critical: 0, warning: 1, info: 2};
       firing.sort((a,b) => (priority[a.severity || a.labels?.severity] ?? 3) - (priority[b.severity || b.labels?.severity] ?? 3));
       const am = d.alertRules?.alertmanagers;
+      const LEVEL = {critical: '심각', warning: '경고', info: '정보'};
       const severity = a => a.severity || a.labels?.severity || 'unknown';
       const tone = s => s === 'critical' ? 'fault' : s === 'warning' ? 'warn' : 'neutral';
       const rows = firing.map(a => {
         const start = Date.parse(a.active_at), known = Number.isFinite(start);
         return h('li', {className: 'noc-alert-row', 'data-state': tone(severity(a))},
-          h('span', {className: 'noc-alert-level', textContent: severity(a) === 'unknown' ? '등급 미확인' : severity(a).toUpperCase()}),
+          h('span', {className: 'noc-alert-level', textContent: LEVEL[severity(a)] || '등급 미확인'}),
           h('div', {className: 'noc-alert-description'}, h('b', {textContent: a.name || a.labels?.alertname || '경보 이름 미확인'}),
             h('small', {textContent: a.summary || a.description || 'Prometheus 조건 평가'})),
           h('span', {textContent: a.labels?.component || a.labels?.service || a.labels?.job || '영향 구성 요소 미확인'}),
           h('span', {}, h('time', {dateTime: known ? new Date(start).toISOString() : '', textContent: known ? `${new Date(start).toLocaleDateString('ko-KR')} ${fmtTime(a.active_at)}` : '발생 시각 미확인'}),
             h('small', {textContent: known ? `${fmtAgo(Math.max(0,(Date.now()-start)/1000))} 경과 · 조건 활성 시작` : '지속 시간 미확인'})),
-          h('span', {className: 'noc-alert-level', textContent: 'Firing'}));
+          h('span', {className: 'noc-alert-level', textContent: '발생 중'}));
       });
       const unavailable = !prom || prom.source?.status !== 'ok' || active == null;
       const serverAge = d.overview?.generated_at ? (Date.now()-Date.parse(d.overview.generated_at))/1000 : null;
       const stale = o._state === 'stale' || (serverAge != null && serverAge > 90);
       const pending = (active || []).filter(a => a.state === 'pending').length;
       const openAlerts = () => document.querySelector('[data-tab="alerts"]:not([hidden])')?.click();
-      return h('div', {className: 'noc-alert-health'},
-        h('div', {className: 'noc-panel-head'}, h('small', {className:'noc-note',textContent:'조건 평가와 전달 상태를 구분합니다'}),
-          document.querySelector('[data-tab="alerts"]:not([hidden])') ? h('button', {type:'button',className:'noc-link',textContent:'알림 관리 →',onclick:openAlerts}) : ''),
-        h('div', {className: 'noc-alert-summary'}, ...['critical','warning','info'].map(s => h('span', {'data-state': tone(s)}, h('b', {textContent: unavailable ? '—' : String(firing.filter(a => severity(a) === s).length)}), ` ${s.toUpperCase()}`)),
-          h('small', {textContent: unavailable ? `경보 상태 미확인 · ${STATE_TEXT[o._state]}` : `Pending ${pending} · Incident 기록과 별도`})),
-        rows.length ? h('ul', {className: 'noc-alert-list'}, ...rows) : h('p', {className: 'noc-note',textContent:unavailable ? '경보 조회 실패 또는 미수집 — 활성 0건으로 판단하지 않습니다.' : '현재 Firing 경보 없음 · 처리 중인 Incident 기록은 별도로 확인하세요.'}),
-        o._state === 'failed' || stale ? h('p', {className:'noc-note', 'data-state':'warn',textContent:o._state === 'failed' ? '조회 실패 · 마지막 성공 값을 표시합니다. 현재 상태로 확정하지 않습니다.' : '데이터 지연 · 마지막 보고 값이며 현재 상태로 확정하지 않습니다.'}) : '',
-        h('p', {className:'noc-delivery-note'}, h('b', {textContent: am == null ? 'Alertmanager 연결 미확인' : am.active ? `Alertmanager ${am.active}대 등록` : 'Alertmanager 미연동'}),
-          ' · Firing ≠ 전달 성공 · Webhook/운영자 수신 이력은 현재 API에서 제공하지 않음'),
-        h('small', {className:'noc-note',textContent:'TX15-d는 격리 검증 결과입니다. 후보 Alertmanager·Exporter 값을 이 환경의 운영 지표로 연결하지 않습니다.'}));
+      const doubt = o._state === 'failed' ? (prom ? '조회 실패 · 마지막 성공 값' : '조회 실패') : unavailable ? (o._state === 'loading' ? '불러오는 중' : '경보 미수집') : stale ? '데이터 지연 · 마지막 보고 값' : '';
+      const top = firing[0], open = !!root.dataset.open;
+      const title = a => a.name || a.labels?.alertname || '경보 이름 미확인';
+      const target = a => a.labels?.component || a.labels?.service || a.labels?.job || '영향 구성 요소 미확인';
+      // 요약 한 줄: 확인할 수 없으면 '0건'이 아니라 '확인 불가'. 목록 · 전달 상태는 펼쳤을 때만
+      return h('div', {className: 'noc-alert-health', 'data-state': unavailable || doubt ? 'warn' : top ? tone(severity(top)) : 'ok'},
+        h('div', {className: 'noc-alert-summary'},
+          h('b', {className: 'noc-alert-total', textContent: unavailable ? (o._state === 'loading' ? '확인 중' : '확인 불가') : firing.length ? `발생 중 ${firing.length}건` : '발생 중인 경보 없음'}),
+          ...(unavailable || !firing.length ? [] : ['critical', 'warning', 'info', 'unknown'].map(s => [s, firing.filter(a => (LEVEL[severity(a)] ? severity(a) : 'unknown') === s).length]).filter(([, n]) => n)
+            .map(([s, n]) => h('span', {'data-state': tone(s), textContent: `${LEVEL[s] || '등급 미확인'} ${n}`}))),
+          top ? h('span', {className: 'noc-alert-top', textContent: `${title(top)} · ${target(top)}${firing.length > 1 ? ` 외 ${firing.length - 1}건` : ''}`}) : '',
+          pending ? h('small', {textContent: `조건 충족 대기 ${pending}`, title: '규칙 조건은 맞지만 지속 시간(for)을 아직 채우지 못한 경보'}) : '',
+          doubt ? h('small', {className: 'noc-alert-doubt', textContent: doubt}) : '',
+          h('span', {className: 'noc-alert-actions'},
+            h('button', {type: 'button', className: 'noc-link', 'aria-expanded': String(open), textContent: open ? '상세 접기' : '상세 보기', onclick: () => { if (open) delete root.dataset.open; else root.dataset.open = '1'; o._set({}); }}),
+            document.querySelector('[data-tab="alerts"]:not([hidden])') ? h('button', {type: 'button', className: 'noc-link', textContent: '알림 관리 →', onclick: openAlerts}) : '')),
+        open ? h('div', {className: 'noc-alert-detail'},
+          rows.length ? h('ul', {className: 'noc-alert-list'}, ...rows) : h('p', {className: 'noc-note', textContent: unavailable ? '경보 상태를 읽지 못했습니다. 경보가 없다는 뜻이 아닙니다.' : '발생 중인 경보 없음'}),
+          // 5분 구간 값으로 판단하는 규칙은 정상으로 돌아온 뒤에도 그 구간이 지나야 풀린다 (alert-rules.yml · pipeline_metrics.py)
+          firing.some(a => /^(PipelineLatencyHigh|PipelineFailureRateHigh|PredictErrorRateHigh|PredictLatencyHigh)$/.test(title(a))) ? h('p', {className: 'noc-note', textContent: '지연 · 실패율 경보는 최근 5분 값으로 판단합니다. 정상으로 돌아온 뒤에도 최대 약 6분 남을 수 있습니다.'}) : '',
+          // 규칙이 발생해도 운영자에게 전달됐다는 뜻은 아니다: 전달 이력 API 가 없어 연결 여부만 보인다. 여기 목록은 규칙 평가 결과라 무음 · 확인 처리와 무관하게 남는다
+          h('p', {className: 'noc-delivery-note'}, h('b', {textContent: am == null ? 'Alertmanager 연결 미확인' : am.active ? `Alertmanager ${am.active}대 연결` : 'Alertmanager 미연동'}), ' · 전달 이력 미수집 · 무음 · 확인 처리는 알림 관리에서 봅니다')) : '');
     },
   };
   PANELS['infra.system-resources'] = {
@@ -440,7 +453,7 @@ window.ZeroDefectMonitorPanels = (() => {
     },
   };
   PANELS['infra.overview'] = {
-    title: '클러스터 · 실행 환경 상태', needs: ['overview', 'k8s', 'resources', 'incidents', 'lines', 'metrics', 'models'], admin: true,
+    title: '클러스터 · 실행 환경 상태', needs: ['overview', 'k8s', 'resources', 'incidents', 'lines', 'metrics', 'models', 'alertRules'], admin: true,
     draw(root, d, o) {
       if (!d.overview && o._state !== 'failed') return h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state]});
       const M = areaModel(d), area = o.area || 'all', env = d.overview?.environment;
@@ -605,7 +618,7 @@ window.ZeroDefectMonitorPanels = (() => {
       if (!alive) return;
       const d = data(), st = state();
       const at = Math.max(0, ...subs.map(s => s.sub.f.at || 0));
-      status.textContent = `${STATE_TEXT[st]}${at ? ` · ${fmtTime(at)} 기준` : ''}`; status.dataset.state = st;
+      status.textContent = `${st === 'failed' && !at ? '조회 실패' : STATE_TEXT[st]}${at ? ` · ${fmtTime(at)} 기준` : ''}`; status.dataset.state = st;
       root.dataset.state = st;
       for (const b of tools.querySelectorAll('[data-minutes]')) b.setAttribute('aria-pressed', String(Number(b.dataset.minutes) === opts.trendMinutes));
       // 같은 데이터 · 옵션이면 다시 만들지 않는다

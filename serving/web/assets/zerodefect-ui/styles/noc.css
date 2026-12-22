@@ -846,11 +846,11 @@ body:has(.la-open:not([hidden])) .noc { padding-inline-end: 72px; }
 .noc-alert-summary b { font-size: calc(24px * var(--text-scale, 1)); font-variant-numeric: tabular-nums; }
 .noc-alert-summary small { color: var(--muted); }
 .noc-alert-list { list-style: none; margin: 0; padding: 0; }
-.noc-alert-row { display: grid; grid-template-columns: 80px minmax(0, 2fr) minmax(90px, 1fr) minmax(140px, 1fr) 50px; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); font-size: var(--fs-caption, 12px); }
+.noc-alert-row { display: grid; grid-template-columns: 80px minmax(0, 2fr) minmax(90px, 1fr) minmax(140px, 1fr) 50px; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); font-size: var(--fs-caption); }
 .noc-alert-row > * { min-width: 0; overflow-wrap: anywhere; }
 .noc-alert-row small { display: block; color: var(--muted); }
 .noc-alert-level { color: var(--tone, var(--muted)); font-weight: 700; }
-.noc-delivery-note { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 6px; color: var(--muted); font-size: var(--fs-caption, 12px); }
+.noc-delivery-note { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 6px; color: var(--muted); font-size: var(--fs-caption); }
 .noc-resource-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin: 12px 0; }
 .noc-resource-block { min-width: 0; padding: 0 14px; border-left: 1px solid var(--line); }
 .noc-resource-block:first-child { padding-left: 0; border: 0; }
@@ -886,3 +886,16 @@ body:has(.la-open:not([hidden])) .noc { padding-inline-end: 72px; }
   .noc-line-select { padding: 12px; }
   .noc-line .noc-line-count dd { font-size: calc(28px * var(--text-scale, 1)); }
 }
+/* ---------- 활성 경보 요약 (1~2줄) ---------- */
+.mp-panel[data-panel="infra.alert-health"] { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 4px 16px; padding: 8px 14px; }
+.mp-panel[data-panel="infra.alert-health"] > .mp-head { min-height: 24px; align-items: center; }
+.mp-panel[data-panel="infra.alert-health"] > .mp-body { grid-column: 2; }
+.mp-panel[data-panel="infra.alert-health"] > .mp-status { min-height: 24px; }
+.noc-alert-health .noc-alert-summary { align-items: center; gap: 4px 14px; min-height: 24px; margin: 0; }
+.noc-alert-health .noc-alert-total { color: var(--tone, var(--ink)); font-size: var(--fs-body); }
+.noc-alert-health .noc-alert-total::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: currentColor; }
+.noc-alert-health .noc-alert-top { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.noc-alert-health .noc-alert-doubt { color: var(--untyped-ink); font-weight: 600; }
+.noc-alert-actions { display: inline-flex; gap: 12px; margin-left: auto; }
+.noc-alert-detail { margin-top: 8px; }
+@media (max-width: 760px) { .mp-panel[data-panel="infra.alert-health"] { grid-template-columns: minmax(0, 1fr); } .mp-panel[data-panel="infra.alert-health"] > .mp-body { grid-column: 1; } }

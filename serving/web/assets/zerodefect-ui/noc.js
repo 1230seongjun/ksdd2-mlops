@@ -61,7 +61,7 @@
   const envChip = el('span', {className: 'noc-env'});
   const updated = el('span', {className: 'noc-updated', 'aria-live': 'off'});
   const refreshBtn = el('button', {type: 'button', className: 'noc-icon-btn', 'aria-label': '지금 다시 조회', title: '지금 다시 조회'}, icon(ICON.refresh));
-  const incChip = el('button', {type: 'button', className: 'noc-chip', 'data-key': 'incidents'});
+  const incChip = el('button', {type: 'button', className: 'noc-chip', 'data-key': 'incidents', textContent: '활성 장애 확인 중'});
   const simFlag = el('span', {className: 'noc-sim-flag', hidden: true, textContent: '시연 중 · 가상 값'});
   const headTools = el('div', {className: 'noc-head-tools', role: 'group', 'aria-label': '관제 상태'}, envChip, simFlag, el('span', {className: 'noc-head-sep'}), updated, refreshBtn, incChip);
   const pageTools = document.getElementById('console-page-tools');
@@ -679,7 +679,8 @@
     const canAlerts = !!document.querySelector('[data-tab="alerts"]:not([hidden])'), canInfra = !!document.querySelector('[data-monitor-view="infra"]:not([hidden])');
     const parts = [];
     if (alerts.length) parts.push(el('span', {className: 'noc-ctx-item', 'data-state': alerts.some(a => a.level === 'error') ? 'fault' : 'warn'},
-      el('b', {textContent: `라인 경보 ${alerts.length}건`}), el('small', {textContent: alerts.map(a => `${LINE_ALERT[a.kind]}${a.data?.line ? ' · ' + a.data.line : ''}${a.data?.count != null ? ` ${a.data.count}건` : ''}`).join(' · ')}),
+      el('b', {textContent: `라인 경보 ${alerts.length}건`}), el('small', {textContent: alerts.map(a => a.kind === 'review' ? `${LINE_ALERT.review} 전체 라인 ${a.data?.count ?? '—'}건 (24시간)${a.data?.line ? ` · 최근 ${a.data.line}` : ''}`   // count 는 모든 라인 합계, line 은 가장 최근 항목의 라인
+        : `${LINE_ALERT[a.kind]}${a.data?.line ? ' · ' + a.data.line : ''}${a.data?.count != null ? ` ${a.data.count}건` : ''}`).join(' · ')}),
       canAlerts ? el('button', {type: 'button', className: 'noc-link', textContent: '알림 관리 →', onclick: () => document.querySelector('[data-tab="alerts"]:not([hidden])')?.click()}) : ''));
     if (inc.length) parts.push(el('span', {className: 'noc-ctx-item', 'data-state': inc.some(i => i.severity === 'critical') ? 'fault' : 'warn'},
       el('b', {textContent: `시스템 장애 ${inc.length}건`}), el('small', {textContent: inc.slice(0, 2).map(i => i.title).join(' · ')}),

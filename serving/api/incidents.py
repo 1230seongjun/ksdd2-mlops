@@ -57,6 +57,14 @@ _state = {"last_sync": 0.0, "last_error": None, "thread": None}
 _sync_lock = threading.Lock()
 
 
+def _short(value) -> str:
+    """Prometheus 값 문자열(1.8793897999999998e+00)을 읽을 수 있는 자릿수로. 숫자가 아니면 그대로."""
+    try:
+        return f"{float(value):.4g}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def _ts(value):
     if not value:
         return None
@@ -96,7 +104,7 @@ def candidates(overview, inventory, filesystems, now=None):
                 continue
             stage = observability.stage_of_alert(a)
             labels = a.get("labels") or {}
-            fact = f"경보 {a['name']}: {a.get('summary') or ''}" + (f" (값 {a['value']})" if a.get("value") not in (None, "") else "")
+            fact = f"경보 {a['name']}: {a.get('summary') or ''}" + (f" (값 {_short(a['value'])})" if a.get("value") not in (None, "") else "")
             suspected = [f"{SUSPECT[a['name']]} (추정)"] if a["name"] in SUSPECT else []
             if stage:
                 st = stages.get(stage, {})

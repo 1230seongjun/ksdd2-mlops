@@ -9,6 +9,8 @@ GET  /alerts       로그인한 사용자. 지금 띄울 알림 목록 (화면�
   review       배정 라인의 검토 요청(판정 대기) — 최신 건이 바뀌면 새 알림 (최근 REVIEW_HOURS 시간)
   storage      저장 공간 사용률이 STORAGE_LIMIT 이상 (관리자)
   incident     열린 장애 (TX27, 관리자). 같은 장애가 반복 · 승격되면 occurrences 가 id 에 들어가 새 알림이 된다
+각 알림의 group = 같은 문제의 반복인지 가르는 기준 (화면의 알림 묶음). 검토 요청 = 하나, 업무 경보 = 규칙 번호, 시스템 장애 = 지문(fingerprint),
+저장 공간 = 마운트, 재학습 = 작업. 규칙이나 대상이 다르면 group 도 달라 따로 보인다. id 는 그대로라 읽음 · 지움 기록은 바뀌지 않는다.
 각 알림의 target = 화면이 이동할 내부 위치 {tab, view?, type, id?}. 허용 값은 화면(console-nav)이 다시 검사하고,
 대상 데이터는 이동한 화면이 기존 API(서버 인가 그대로)로 다시 읽는다. 임의 URL 은 만들지 않는다.
 서버 자체가 응답하지 않는 경우와 테스트 알림은 화면(alert-banner.js)이 직접 띄운다.
@@ -908,7 +910,7 @@ def business_alerts(user_id: int, role: str) -> list[dict]:
         i = a["impact"]
         if a["state"] not in ("active", "unknown") or (codes is not None and (i["metric"] != "defect" or i["line"] not in ("all", *codes))):
             continue
-        alert = {"id": f"alarm-{a['incident_id']}", "level": "error" if a["severity"] == "critical" else "warning", "at": a["started_at"],
+        alert = {"id": f"alarm-{a['incident_id']}", "group": f"rule-{a['rule_id']}", "level": "error" if a["severity"] == "critical" else "warning", "at": a["started_at"],
                  "target": {"tab": "alerts", "type": "lines", "id": a["team"]} if codes is None else {"tab": "monitor", "view": "worker", "type": "lines"}}
         if i["metric"] == "defect":   # 생산라인 관제(noc.js)도 이 kind 를 읽는다
             alert |= {"kind": "defect_rate", "data": {"rate": i["value"] / 100, "defects": i["part"], "total": i["count"], "minutes": i["window"],
@@ -933,6 +935,7 @@ def training_alerts(call_training_gpu) -> list[dict]:
             continue
         alerts.append({
             "id": "training-" + job["job_id"],
+            "group": "training-" + job["job_id"],
             "level": "info" if job["status"] == "succeeded" else "warning",
             "kind": "training",
             "data": {"status": job["status"], "model": job.get("model"),
@@ -953,7 +956,7 @@ def review_alert(user_id: int, role: str) -> dict | None:
     if not records:
         return None
     newest = records[0]
-    return {"id": f"review-{newest['id']}", "level": "warning", "kind": "review",
+    return {"id": f"review-{newest['id']}", "group": "review", "level": "warning", "kind": "review",
             "data": {"count": len(records), "line": newest["line"], "filename": newest["filename"].split("/")[-1]},
             "target": {"tab": "inspect", "type": "inspection", "id": str(newest["id"]), "filename": newest["filename"]},
             "at": newest["created_at"].isoformat()}
@@ -963,7 +966,7 @@ def storage_alerts() -> list[dict]:
     out = []
     for fs in k8s_inventory.filesystems():
         if fs["used_ratio"] is not None and fs["used_ratio"] >= STORAGE_LIMIT:
-            out.append({"id": f"storage-{fs['mounts'][0]}-{_now():%Y%m%d}", "level": "error", "kind": "storage",
+            out.append({"id": f"storage-{fs['mounts'][0]}-{_now():%Y%m%d}", "group": f"storage-{fs['mounts'][0]}", "level": "error", "kind": "storage",
                         "data": {"mounts": fs["mounts"], "ratio": round(fs["used_ratio"], 3), "limit": STORAGE_LIMIT},
                         "target": {"tab": "monitor", "view": "infra", "type": "storage"}, "at": _now().isoformat()})
     return out
@@ -973,8 +976,8 @@ def incident_alerts() -> list[dict]:
     import incidents
     am = alertmanager()   # 사람이 무음으로 둔 시스템 경보만으로 열린 장애는 종에도 띄우지 않는다
     muted = {_silence_target(s).get("alertname") for s in am["silences"] or [] if s["status"]["state"] == "active" and _silence_target(s).get("team") == "infra"}
-    return [{"id": f"incident-{i['id']}-{i['occurrences']}-{i['severity']}", "level": "error" if i["severity"] == "critical" else "warning",
-             "kind": "incident", "data": {"title": i["title"], "severity": i["severity"], "status": i["status"]},
+    return [{"id": f"incident-{i['id']}-{i['occurrences']}-{i['severity']}", "group": f"incident-{i['fingerprint']}", "level": "error" if i["severity"] == "critical" else "warning",
+             "kind": "incident", "data": {"title": i["title"], "severity": i["severity"], "status": i["status"], "occurrences": i["occurrences"]},
              "target": {"tab": "monitor", "view": "incidents", "type": "incident", "id": str(i["id"])}, "at": i["detected_at"]}
             for i in incidents.list_incidents("open", 20) if i["source"] != "storage" and not (i["rules"] and set(i["rules"]) <= muted)]   # 저장 공간은 storage 알림이 이미 있음
 
@@ -986,7 +989,7 @@ def register(app: FastAPI, get_current_user, call_training_gpu) -> None:
         alerts = []
         champion = app.state.sets.get("champion", {})
         if champion.get("failed") and champion.get("detector") is None:
-            alerts.append({"id": "model-failed", "level": "error", "kind": "model", "data": {},
+            alerts.append({"id": "model-failed", "group": "model", "level": "error", "kind": "model", "data": {},
                            "target": {"tab": "monitor", "view": "pipeline", "type": "stage", "id": "model"} if is_admin else None,
                            "at": _now().isoformat()})
         for build in (lambda: business_alerts(*user), lambda: review_alert(*user)) + ((lambda: training_alerts(call_training_gpu), storage_alerts, incident_alerts) if is_admin else ()):
