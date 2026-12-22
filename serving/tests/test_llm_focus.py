@@ -39,6 +39,26 @@ def test_node_name_matches_real_inventory():
     assert llm_focus.wants_nodes("worker-03 메모리 괜찮아?")
 
 
+NODES = ["zd-control-02.novalocal", "zd-control-03.novalocal", "zd-control.novalocal", "zd-gpu-01",
+         "zd-worker-01.novalocal", "zd-worker-02.novalocal", "zd-worker-03.novalocal", "zd-worker-04.novalocal"]
+
+
+def test_node_names_with_domain_and_numbers():
+    assert llm_focus.node_of("worker-02 메모리", NODES) == "zd-worker-02.novalocal"
+    assert llm_focus.node_of("워커 1 상태", NODES) == "zd-worker-01.novalocal"
+    assert llm_focus.node_of("3번 워커 cpu", NODES) == "zd-worker-03.novalocal"
+    assert llm_focus.node_of("gpu 노드 어때?", NODES) == "zd-gpu-01"
+    assert llm_focus.node_of("컨트롤 1 괜찮아?", NODES) == "zd-control.novalocal"   # 번호 없는 이름 = 1번
+    assert llm_focus.node_of("컨트롤 2", NODES) == "zd-control-02.novalocal"
+
+
+def test_ambiguous_node_is_not_selected():
+    assert llm_focus.node_of("노드 1번 어때?", NODES) is None        # control · gpu · worker 모두 1번
+    assert llm_focus.node_of("노드 4번 어때?", NODES) == "zd-worker-04.novalocal"   # 4번은 worker 뿐
+    assert llm_focus.node_of("워커 상태", NODES) is None              # worker 가 여러 대
+    assert llm_focus.node_of("메모리 괜찮아?", NODES) is None
+
+
 def test_worker_never_gets_admin_topics():
     result = llm_focus.focus("장애 있어? 메모리는?", admin=False)
     assert result["panels"] == []
