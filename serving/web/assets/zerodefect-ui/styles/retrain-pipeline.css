@@ -60,3 +60,10 @@
   .rt-tiles { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .rt-e, .rt-shape { animation: none !important; } .rt-pulse { display: none; } }
+/* 요약 4칸 · AI에게 설명 듣기 (AI 분석 탭의 패널도 같은 칸을 쓴다) */
+.rt-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+.ii-bar:has(> .rt-explain:not([hidden])) { justify-content: flex-start; }
+.ii-bar > .rt-explain { width: auto; margin: 0 0 0 auto; }
+.mp-panel .rt-map-wrap .rt-map { min-width: 560px; }
+@container mp (max-width: 620px) { .rt-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .rt-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

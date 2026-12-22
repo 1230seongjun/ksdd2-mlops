@@ -9,7 +9,8 @@
     monitor: ['공정 관리', '생산라인 모니터링', '배정된 생산라인의 수신 · 검사 · 판정 대기 현황을 확인합니다.'],
     'monitor-line': ['공정 관리', '생산라인 모니터링', '라인별 수신 · 검사 공정 · 정상 · 불량 · 판정 대기와 품질 추세를 확인합니다. 공정도는 논리적 검사 흐름입니다.'],
     'monitor-infra': ['인프라 운영', '인프라 모니터링', '비동기 검사 파이프라인 · 실행 인프라 · 모델 운영 · 장애와 처리 성능을 확인합니다.'],
-    training: ['인프라 운영', '재학습', '운영 · 후보 모델, 학습 진행, 성능 비교와 실행 이력을 확인합니다. 학습은 [새 학습]에서 시작합니다.'],
+    llm: ['인프라 운영', 'AI 분석', '질문하면 관련 화면을 띄우고, 숫자가 있는 자리를 짚어 설명합니다.'],
+    training: ['인프라 운영', '재학습', '모델을 다시 학습하고, 새 모델을 시험한 뒤 운영에 반영합니다.'],
     alerts: ['관리', '알림 관리', '경보 규칙 · 지금 울리는 경보 · 장애 기록 · 전달 경로를 확인합니다 (읽기 전용). 개인 알림 확인은 오른쪽 위 종에서 합니다.'],
     invite: ['관리', '계정 관리', '사용자 권한 · 계정 상태 · 생산라인 배정을 관리합니다. 계정 발급과 라인 설정은 오른쪽 위 버튼으로 엽니다.'],
   };
@@ -61,7 +62,7 @@
   }
   // 화면 전환: 새 화면의 카드들이 위에서부터 순차적으로 떠오른다 (보이는 카드만 · 최대 7개 · 데이터 로딩과 무관하게 이미 있는 DOM 만).
   // 나가는 화면은 즉시 숨긴다 (두 화면이 겹쳐 보이거나 클릭이 막히는 시간 없음)
-  const BLOCKS = '.card, .ii-head, .ii-summary, #history-search, .hr-summary, #history-list, #history-detail, .acc-summary > div, .tr-head, .noc-bar, .noc-main > *, .noc-bottom > *';
+  const BLOCKS = '.card, .ii-head, .ii-summary, #history-search, .hr-summary, #history-list, #history-detail, .acc-summary > div, .tr-head, .noc-bar, .noc-main > *, .noc-bottom > *, .lv-pane, .lv-chat';
   let enterFrame = 0;
   function enterPage() {
     if (!M || M.off()) return;

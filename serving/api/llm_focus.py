@@ -2,30 +2,35 @@
 
 - 패널 키는 docs/monitoring-panel-contract.md 의 목록과 같다. 화면에 그 키가 등록되지 않았으면 화면은 아무것도 띄우지 않는다.
 - 주제(topics)는 routes/llm.py 가 모을 근거다. 질문과 관계있는 것만 모아 LLM 입력을 줄인다. 맞는 규칙이 없으면 지금처럼 전부.
-- 작업자는 생산라인 주제만 (파이프라인 · 장애 · 서버 자원은 관리자만, routes/llm.py 와 같은 기준).
+- 작업자는 생산라인 주제만 (파이프라인 · 장애 · 서버 자원 · 재학습은 관리자만, routes/llm.py 와 같은 기준).
 - 표준 라이브러리만 쓴다 (serving/tests 에서 바로 시험).
 """
 import logging
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 log = logging.getLogger("llm.focus")
 
 PODS = r"파드|pod|재시작|crash"
-# (패널 키, 근거 주제, 질문 키워드). 위에서부터 맞는 것을 모두 고른다
+# (패널 키, 고정 선택, 근거 주제, 질문 키워드). 위에서부터 맞는 것을 모두 고른다. 키 · area 는 화면이 등록한 값
+# (monitor-panels.js · noc.js · retrain-pipeline.js · model-deploy.js)
 RULES = (
-    ("quality-trend", "lines", r"불량"),
-    ("review-queue", "lines", r"판정|재검토|미분류|검토\s*대기"),
-    ("pipeline", "risk", r"큐|queue|대기열|처리\s*대기|지연|느려|느림|처리량|병목|적체"),
-    ("node-resources", "resources", r"메모리|cpu|노드|node|자원|리소스|worker|워커|gpu|서버"),
-    ("storage", "resources", r"저장|디스크|disk|용량|스토리지|pvc?\b|볼륨"),
-    ("pods", "resources", PODS),
-    ("incidents", "risk", r"장애|고장|복구|incident"),
+    ("production-quality-trend", {}, "lines", r"불량"),
+    ("production-pending", {}, "lines", r"판정|재검토|미분류|검토\s*대기"),
+    ("infra-pipeline", {}, "risk", r"큐|queue|대기열|처리\s*대기|지연|느려|느림|처리량|병목|적체"),
+    ("infra-overview", {"area": "node"}, "resources", r"메모리|cpu|노드|node|자원|리소스|worker|워커|gpu|서버"),
+    ("infra-overview", {"area": "store"}, "resources", r"저장|디스크|disk|용량|스토리지|pvc?\b|볼륨"),
+    ("infra-overview", {"area": "node"}, "resources", PODS),
+    ("infra-incidents", {}, "risk", r"장애|고장|복구|incident"),
+    ("model-deploy", {}, "training", r"카나리|운영\s*반영|반영\s*(?:해|할|하)|모델\s*배포|시험\s*서버|새\s*모델|되돌리"),
+    ("retrain-flow", {}, "training", r"재학습|학습|후보"),
+    ("production-process", {}, "lines", r"(?<![온프])라인|생산|공정|검사\s*흐름"),   # '파이프라인' · '온라인' 은 생산라인이 아니다
 )
 # 화면 버튼(주제 질문)이 볼 곳
-TOPIC_PANELS = {"risk": ("pipeline", "incidents"), "lines": ("line-status",), "resources": ("node-resources", "storage")}
+TOPIC_PANELS = {"risk": (("infra-incidents", {}), ("infra-pipeline", {})), "lines": (("production-kpi", {}), ("production-process", {})),
+                "resources": (("infra-overview", {"area": "node"}),)}
 ALL_TOPICS = ("risk", "lines", "resources")
 
 LINE = re.compile(r"(?:line|라인)\s*-?\s*0*(\d{1,3})(?!\d)|(?<!\d)0*(\d{1,3})\s*(?:번|호)\s*라인|\bl-0*(\d{1,3})\b")
@@ -42,7 +47,7 @@ def line_of(q: str) -> str | None:
 # ---------------------------------------------------------------- 질문 속 대상 찾기 (노드 · 워크로드 · 파드 · PVC)
 # 이름 규칙을 코드에 두지 않는다. 쿠버네티스에서 읽은 실제 이름과 사람이 적은 별칭(annotation)으로만 찾는다.
 
-TARGET_PANELS = {"node": "node-resources", "workload": "pods", "pod": "pods", "pvc": "storage"}
+TARGET_AREAS = {"node": "node", "workload": "node", "pod": "node", "pvc": "store"}   # 대상 종류 → infra-overview 의 영역
 GENERIC_WORDS = {"line", "node", "pod", "worker"}   # 현장에서 다른 뜻으로 쓰는 말. 같은 이름의 워크로드는 '파드'를 함께 물을 때만 고른다
 
 
@@ -95,7 +100,7 @@ def targets_of(question: str, inventory: dict) -> tuple[dict[str, str], list[str
     hits = [h for h in hits if not any(inside(h[0], other[0]) for other in hits)]
 
     found, matched = {}, []
-    for kind in TARGET_PANELS:
+    for kind in TARGET_AREAS:
         names = {name for _, k, name in hits if k == kind}
         if len(names) == 1:
             found[kind] = names.pop()
@@ -252,6 +257,127 @@ def log_clues(result: dict, hide) -> list[str]:
     return [f"에러 로그 ×{n}: {text}" for text, n in list(groups.values())[:LOG_LINES]] or [f"에러 로그: 최근 {LOG_MINUTES}분 동안 없음"]
 
 
+# ---------------------------------------------------------------- 화면 위 자리 (근거 번호를 띄울 data-anchor 이름)
+def target_anchors(label: str, targets: dict[str, str], inventory: dict) -> list[str]:
+    """대상 근거(target_facts)의 이름 → 자리 후보. 화면은 앞에서부터 실제로 있는 것 하나를 쓴다."""
+    if label.endswith(" 볼륨"):
+        return ["area.store"]
+    if "node" in targets and label.startswith(f"{targets['node'].split('.')[0]} "):
+        return ["area.node"]
+    if "pod" in targets:
+        return [f"instance.{targets['pod']}", "area.node"]
+    pods = [p["name"] for p in inventory.get("pods") or [] if _belongs(p, targets.get("workload", "")) and p["health"] not in ("succeeded", "failed")]
+    return [*(f"instance.{name}" for name in pods), "area.node"]
+
+
+# ---------------------------------------------------------------- 재학습 · 모델 배포 (DB 기록만. MLflow 는 이 파드에서 읽을 수 없다)
+KST = timezone(timedelta(hours=9))
+RUN_LABEL = {"queued": "대기 중", "running": "진행 중", "succeeded": "완료", "failed": "실패", "skipped": "건너뜀"}
+STEP_LABEL = {"pending": "대기", "waiting": "기다리는 중", "running": "진행 중", "succeeded": "완료", "failed": "실패", "skipped": "건너뜀"}
+RUN_KIND = {"daily": "일별", "weekly": "주별"}
+ADDED = re.compile(r"작업자 확정 (\d+)장")
+
+
+def _when(value: datetime | None) -> str:
+    return f"{value.astimezone(KST):%m/%d %H:%M}" if value else "시각 없음"
+
+
+def _pair(detector, classifier) -> str:
+    return " · ".join(f"{name} v{v}" for name, v in (("이상 탐지", detector), ("결함 분류", classifier)) if v) or "없음"
+
+
+def next_schedule(schedules: list[dict], now: datetime) -> tuple[datetime, str] | None:
+    """켜진 일정 중 가장 가까운 다음 실행 (retrain_schedule.next_due 와 같은 규칙, 서울 시각)."""
+    found, today = [], now.astimezone(KST)
+    for s in schedules:
+        if not s["enabled"]:
+            continue
+        due = datetime.combine(today.date(), s["run_time"], KST)
+        if s["kind"] == "weekly":
+            due += timedelta(days=(s["weekday"] - today.weekday()) % 7)
+        if due <= today:
+            due += timedelta(days=1 if s["kind"] == "daily" else 7)
+        found.append((due, RUN_KIND[s["kind"]]))
+    return min(found) if found else None
+
+
+def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, list[str]] | None, schedules: list[dict],
+                   now: datetime) -> tuple[list[tuple], list[str], str]:
+    """재학습 · 모델 배포의 지금 상태 ([(이름, 값, 수준, 자리 후보, 뜻)], [참고], 제목).
+    live: 시험(카나리) 중일 때 (비교 결과, 아직 기준에 못 미친 이유), retrain_canary.compare 결과 그대로."""
+    facts, notes, title = [], [], "재학습 기록 없음"
+    add = lambda label, value, level="ok", anchors=(), hint="": facts.append((label, value, level, list(anchors), hint))   # noqa: E731
+
+    run = next((r for r in runs if r["status"] in ("queued", "running")), None) or (runs[0] if runs else None)
+    if run:
+        steps = {s["key"]: s for s in run["steps"]}
+        name, state = f"{RUN_KIND[run['kind']]} 학습 #{run['id']}", RUN_LABEL[run["status"]]
+        title = f"{name} {state}"
+        busy = run["status"] in ("queued", "running")
+        add("진행 중인 학습" if busy else "마지막 학습", f"{name} {state} · {_when(run['started_at'] if busy else run['finished_at'] or run['created_at'])}",
+            "warn" if run["status"] == "failed" else "ok", ["train.last"], "주별은 새 후보를 만들고, 일별은 기록만 남김")
+        step = lambda key: STEP_LABEL.get((steps.get(key) or {}).get("status"), "대기")   # noqa: E731
+        bad = lambda *ks: "warn" if any((steps.get(k) or {}).get("status") == "failed" for k in ks) else "ok"   # noqa: E731
+        detail = (steps.get("data") or {}).get("detail")
+        added = [int(n) for line in (detail.get("anomaly") or [] if isinstance(detail, dict) else []) for n in ADDED.findall(line)]
+        add("학습 데이터", f"작업자 확정 {sum(added)}장 추가" if added else step("data"), bad("data"), ["train.data"], "작업자가 판정한 이미지를 더해 학습")
+        parts = [("이상 탐지", "anomaly"), *([("결함 분류", "classifier")] if run["kind"] == "weekly" else [])]
+        add("모델 학습", " · ".join(f"{label} {step(key)}" for label, key in parts), bad(*(k for _, k in parts)), ["train.train"], "GPU 학습 서버에서 실행")
+        if run["kind"] == "weekly":
+            result = (steps.get("register") or {}).get("detail") or ""
+            missed = "기준 미달" in result
+            add("품질 검사", "기준 미달" if missed else "통과" if "후보 등록" in result else step("register"), "warn" if missed else "ok", ["train.quality"], "운영 모델과 점수를 비교")
+            add("새 후보", result or "아직 없음", "ok", ["train.cand", "train.candidate"], "등록만 됨. 운영 반영은 사람이 결정")
+        else:
+            notes.append("일별 학습은 새 후보를 만들지 않는다.")
+        if run.get("message"):
+            notes.append(f"학습 메시지: {run['message'][:160]}")
+    else:
+        add("마지막 학습", "기록 없음", "ok", ["train.last"])
+    upcoming = next_schedule(schedules, now)
+    add("다음 자동 학습", f"{_when(upcoming[0])} ({upcoming[1]})" if upcoming else "꺼짐", "ok", ["train.next"], "재학습 탭의 자동 학습 일정")
+
+    last = rollouts[0] if rollouts else None
+    if last is None:
+        add("모델 배포", "기록 없음", "ok", ["deploy.test"])
+        return facts, notes, title
+    new = "from" if last["status"] in ("canary", "aborted") else "to"
+    add("운영 모델", _pair(last[f"detector_{new}"], last[f"classifier_{new}"]), "ok", ["deploy.stable", "train.champion"], "마지막 배포 기록 기준")
+    if last["status"] != "canary":
+        label = {"promoted": "운영에 반영함", "aborted": "반영하지 않음", "rolled_back": "이전 모델로 되돌림"}[last["status"]]
+        add("마지막 모델 배포", f"{label} · {_when(last['finished_at'] or last['started_at'])}", "ok", ["deploy.prod"])
+        if last.get("reason"):
+            notes.append(f"배포 사유: {last['reason'][:160]}")
+        notes.append("지금 시험 중인 모델은 없다.")
+        return facts, notes, title
+
+    waiting = (last.get("result") or {}).get("verdict") == "passed"
+    left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0
+    title = "새 모델 운영 반영 대기" if waiting else "새 모델 시험 중"
+    add("시험 중인 모델", _pair(last["detector_to"], last["classifier_to"]), "ok", ["deploy.test"], "시험 서버 1대만 이 모델로 검사")
+    add("시험 비교", "기준 통과. 사람이 운영 반영을 결정할 차례" if waiting else f"판단까지 약 {max(0, left):.0f}분", "ok",
+        ["deploy.human"] if waiting else ["deploy.cmp"], "기준을 통과해도 자동으로 바뀌지 않음")
+    if live:
+        result, reasons = live
+        rules, model = result["rules"], (result.get("models") or {}).get(result["compared_by"]) or {}
+        test, stable = model.get("canary") or {}, model.get("stable") or {}
+        need, short = rules["min_samples"], min(test.get("samples") or 0, stable.get("samples") or 0) < rules["min_samples"]
+        add("시험 서버 검사 수", f"{test.get('samples') or 0}건 (운영 서버 {stable.get('samples') or 0}건)", "warn" if short else "ok", ["deploy.samples"], f"판단하려면 각각 최소 {need}건")
+        if test.get("defect_rate") is not None and stable.get("defect_rate") is not None:
+            change = test["defect_rate"] - stable["defect_rate"]
+            over = change > rules["max_defect_rise"] or -change > rules["max_defect_drop"]
+            add("불량 판정 비율 차이", f"{change * 100:+.1f}%p (시험 {test['defect_rate'] * 100:.1f}% · 운영 {stable['defect_rate'] * 100:.1f}%)", "warn" if over and not short else "ok",
+                ["deploy.defect"], f"허용 +{rules['max_defect_rise'] * 100:.0f}%p / -{rules['max_defect_drop'] * 100:.0f}%p")
+        if test.get("latency_ms") and stable.get("latency_ms"):
+            ratio = test["latency_ms"] / stable["latency_ms"]
+            add("평균 검사 시간", f"시험 {test['latency_ms']:.0f}ms · 운영 {stable['latency_ms']:.0f}ms", "warn" if ratio > rules["max_latency_ratio"] else "ok",
+                ["deploy.latency"], f"운영의 {ratio:.2f}배. {rules['max_latency_ratio']:g}배까지 허용")
+        if not waiting:
+            notes += [f"아직 기준에 못 미친 점: {r}" for r in reasons[:3]] or ["지금까지는 모든 비교 기준 안에 있다."]
+    notes.append("운영 반영은 사람이 재학습 탭의 모델 배포 화면에서 결정한다. 대신 결정하지 않는다.")
+    return facts, notes, title
+
+
 def estimate_tokens(text: str) -> int:
     """LLM 입력 길이를 넉넉하게 어림한다 (한글 · 숫자 1, 나머지 0.5). 정확한 값은 LLM 서버만 안다."""
     return int(sum(1 if "가" <= ch <= "힣" or ch.isdigit() else 0.5 for ch in text)) + 1
@@ -261,31 +387,38 @@ def focus(question: str, *, admin: bool, topic: str | None = None, inventory: di
     """{"panels": [{"key", "selection"}], "topics": [...], "line": 코드 | None, "matched": [질문에서 맞은 말], "targets": {종류: 이름}}
     inventory: monitoring.inventory() 결과 (관리자 질문만). 실제 이름과 맞춰 대상을 고른다."""
     if topic:   # 화면 버튼: 주제가 이미 정해졌다
-        return {"panels": [{"key": k, "selection": {}} for k in TOPIC_PANELS[topic]], "topics": [topic], "line": None, "matched": [], "targets": {}}
+        return {"panels": [{"key": k, "selection": dict(s)} for k, s in TOPIC_PANELS[topic]], "topics": [topic], "line": None, "matched": [], "targets": {}}
     q = question.lower()
     line = line_of(q)
     targets, words = targets_of(question, inventory) if admin and inventory else ({}, [])
     for word in words:   # '모델 서버' 의 '서버' 처럼 이름에 든 말은 키워드로 다시 세지 않는다
         q = q.replace(word, " ")
     panels, topics, matched = [], [], []
+
+    def pick(key: str, selection: dict) -> dict:
+        """같은 패널 · 같은 영역은 한 번만 넣는다. 선택을 더할 수 있게 그 패널의 선택을 돌려준다."""
+        for p in panels:
+            if p["key"] == key and p["selection"].get("area") == selection.get("area"):
+                return p["selection"]
+        panels.append({"key": key, "selection": dict(selection)})
+        return panels[-1]["selection"]
+
     if line:
-        panels.append({"key": "line-status", "selection": {"line": line}})
+        pick("production-process", {"line": line})
         topics.append("lines")
-    for key, subject, pattern in RULES:
+    for key, fixed, subject, pattern in RULES:
         m = re.search(pattern, q)
         if not m or (subject != "lines" and not admin):
             continue
-        selection = {"line": line} if line and subject == "lines" else {}
-        panels.append({"key": key, "selection": selection})
+        pick(key, {**fixed, **({"line": line} if line and subject == "lines" else {})})
         matched.append(m.group(0))
         if subject not in topics:
             topics.append(subject)
     for kind, name in targets.items():
-        key = TARGET_PANELS[kind]
-        panel = next((p for p in panels if p["key"] == key), None)
-        if panel is None:   # 키워드 없이 이름만 물어도 그 대상이 있는 패널을 고른다
-            panels.append(panel := {"key": key, "selection": {}})
-        panel["selection"][kind] = name
+        selection = pick("infra-overview", {"area": TARGET_AREAS[kind]})   # 키워드 없이 이름만 물어도 그 대상이 있는 패널을 고른다
+        selection[kind] = name
+        if kind == "pod":
+            selection["instance"] = name   # 패널이 그 파드를 눌린 상태로 보여 준다
         if "resources" not in topics:
             topics.append("resources")
     matched += [w for w in words if w not in matched]

@@ -1,5 +1,5 @@
 // 재학습 탭 (#panel-training). 위쪽 전환 버튼으로 [재학습] 과 [모델 배포] 를 나눠 보여 준다.
-// - 이 파일: 공통 도구 · /api/retrain/overview 조회 · 전환 버튼 · 재학습 보기 (4단계 그림 · 지금 학습 시작 · 최근 학습 · 자동 일정)
+// - 이 파일: 공통 도구 · /api/retrain/overview 조회 · 전환 버튼 · 재학습 보기 (4단계 그림 · 최근 학습 · 자동 일정)
 // - model-deploy.js: 모델 배포 보기 (카나리 그림 · 숫자 3개 · 버튼). 이 파일이 불러오고, 같은 조회 결과를 받아 그린다
 // 기존 학습 서버 카드들(session.js · training-insight.js 가 그림)은 id 를 그대로 둔 채 "학습 서버 상세" 접기 안으로 옮긴다 (공용 파일은 그대로).
 // retrain 피처가 없는 환경은 enabled=false 라 전환 버튼과 그림을 숨기고 상세를 펼쳐 둔다.
@@ -39,6 +39,33 @@
       return wrap;
     },
     ask: (text, fn) => () => { if (window.confirm(text)) fn(); },
+    // AI 분석 탭으로 가서 이 질문을 바로 묻는다 (llm-tab.js 가 아직 안 불러와졌으면 불러온 뒤 가져간다)
+    explain(question) {
+      const tab = document.querySelector('.console-nav [data-tab="llm"]:not([hidden])');
+      return el('button', {type: 'button', className: 'secondary rt-explain', textContent: 'AI에게 설명 듣기', hidden: !tab, onclick: () => {
+        window.ZeroDefectLlmQuestion = question; tab?.click(); document.dispatchEvent(new Event('zerodefect:llm-ask'));
+      }});
+    },
+    // 그림 단계(data-key)에 위치 표시를 단다: data-anchor="train.data" (docs/monitoring-panel-contract.md)
+    mark(node, prefix) { for (const n of node.querySelectorAll('[data-key]')) n.dataset.anchor = `${prefix}.${n.dataset.key}`; return node; },
+    // 다른 화면에 띄우는 패널: 같은 조회 결과로 새로 그린다. draw(data) → 넣을 요소 목록
+    panel(host, key, title, draw) {
+      const state = el('small', {className: 'mp-status'}), body = el('div', {className: 'mp-body rt-pipe'});
+      const root = el('section', {className: 'mp-panel'}, el('div', {className: 'mp-head'}, el('h4', {textContent: title}), state), body);
+      root.dataset.panel = key; host.append(root);
+      let drawn = false, done;
+      const first = new Promise(resolve => { done = resolve; });
+      const timer = setTimeout(() => done(), 8000);
+      const update = () => {
+        if (failed && !data) { state.textContent = '조회 실패'; done(); return; }
+        if (!data) { state.textContent = '불러오는 중'; return; }
+        state.textContent = failed ? '조회 실패 · 이전 값' : `수집됨 · ${new Date(data.now || Date.now()).toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', hour12: false})} 기준`;
+        body.replaceChildren(...(data.enabled ? draw(data) : [el('p', {className: 'hint', textContent: '이 환경에서는 재학습 일정 기능이 꺼져 있습니다.'})]));
+        drawn = true; done();
+      };
+      watchers.add(update); sync(); update();
+      return {root, ready: () => first.then(() => ({rendered: drawn})), unmount() { clearTimeout(timer); watchers.delete(update); root.remove(); sync(); }};
+    },
     async send(url, method, body, done, message) {
       if (busy) return;
       busy = true; message.textContent = '처리 중입니다.'; message.classList.remove('error');
@@ -57,6 +84,8 @@
   };
   window.ZeroDefectRetrain = kit;
   const {ver, word, into, pulses, box, under, lines, picture, send, ask} = kit;
+  const watchers = new Set();   // 다른 화면에 띄운 패널 (값이 오면 다시 그린다)
+  let failed = false;
   let data = null, picked = null, busy = false, directJob = null, seenSelected;
 
   // ---------------------------------------------------------------- 화면 배치: 전환 버튼 · 재학습 그림 · 접힌 학습 서버 상세
@@ -170,6 +199,30 @@
       el('small', {className: 'hint', textContent: s.next_at ? `다음 실행: ${when(s.next_at)}` : '일정 꺼짐 (버튼으로만 실행)'}));
   }
 
+  // 짧은 시각: 오늘 14:05 · 내일 02:00 · 12/26 03:00
+  function brief(value) {
+    const d = new Date(value), day = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+    return `${{0: '오늘', 1: '내일', '-1': '어제'}[day] || `${d.getMonth() + 1}/${d.getDate()}`} ${d.toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', hour12: false})}`;
+  }
+  // 요약 4칸: 운영 모델 · 새 후보 · 마지막 학습 · 다음 자동 학습 (AI 분석 탭의 패널도 같이 쓴다)
+  function facts() {
+    const a = data.aliases, det = a?.detector || {}, cls = a?.classifier || {}, last = data.runs[0];
+    const cell = (anchor, label, value, note, tone = '') => {
+      const node = el('div', {className: 'mp-kpi'}, el('span', {className: 'mp-kpi-label', textContent: label}), el('strong', {textContent: value}), el('small', {textContent: note}));
+      node.dataset.anchor = anchor; node.dataset.tone = tone;
+      return node;
+    };
+    const fresh = [det, cls].some(m => m.challenger && m.challenger !== m.champion);
+    const next = data.schedules.filter(s => s.next_at).sort((x, y) => new Date(x.next_at) - new Date(y.next_at))[0];
+    const missing = ['조회 실패', 'MLflow 에서 읽지 못함', 'bad'];
+    return el('div', {className: 'rt-facts'},
+      cell('train.champion', '운영 모델', ...(a ? [`${ver(det.champion)} · ${ver(cls.champion)}`, '이상 탐지 · 결함 분류'] : missing)),
+      cell('train.candidate', '새 후보', ...(!a ? missing : fresh ? [`${ver(det.challenger || det.champion)} · ${ver(cls.challenger || cls.champion)}`, '이상 탐지 · 결함 분류', 'ok'] : ['없음', '학습이 기준을 통과하면 생김'])),
+      cell('train.last', '마지막 학습', last ? (RUN[last.status] || [last.status])[0] : '없음', last ? `${brief(last.finished_at || last.created_at)} · ${last.kind === 'daily' ? '일별' : '주별'} #${last.id}` : '아직 학습 기록 없음',
+        {succeeded: 'ok', failed: 'bad'}[last?.status]),
+      cell('train.next', '다음 자동 학습', next ? brief(next.next_at) : '꺼짐', next ? (next.kind === 'daily' ? '일별 · 기록만' : '주별 · 새 후보') : '아래 자동 학습 일정에서 켜기'));
+  }
+
   function recentRuns() {
     if (!data.runs.length) return el('p', {className: 'hint', textContent: '재학습 기록이 없습니다.'});
     return table(['시각', '종류', '상태', '결과'], data.runs.slice(0, 5).map(r => {
@@ -191,32 +244,35 @@
     const rolling = data.rollouts[0]?.status === 'canary';
     const a = data.aliases || {};
     const fresh = [a.detector, a.classifier].some(m => m?.challenger && m.challenger !== m.champion);
-    const weekly = data.schedules.find(s => s.kind === 'weekly');
-    const start = el('button', {type: 'button', className: 'primary', textContent: '지금 학습 시작', disabled: !!(busyRun || directJob || rolling)});
-    start.title = busyRun || directJob ? '진행 중인 학습이 끝난 뒤 시작할 수 있습니다.' : rolling ? '모델 배포(시험) 중에는 시험 중인 후보가 바뀌지 않게 시작할 수 없습니다.' : '';
-    start.onclick = ask(`지금 학습을 시작할까요?\n${weekly?.summary || ''}\n품질 기준을 통과한 모델은 후보로만 등록되고, 운영 반영은 [모델 배포] 화면에서 따로 합니다.`,
-      () => send('/api/retrain/runs', 'POST', {kind: 'weekly'}, '학습을 대기열에 넣었습니다. 곧 시작합니다.', trainMessage));
     const go = el('button', {type: 'button', className: 'secondary', textContent: '모델 배포에서 시험하기', hidden: !fresh || rolling || !kit.deploy});
     go.onclick = () => show('deploy');
     const head = directJob ? '[새 학습] 으로 시작한 학습' : run ? `${KIND[run.kind]} #${run.id} (${run.trigger === 'schedule' ? '자동' : '수동'}) · ${when(run.created_at)}` : '아직 재학습 기록이 없습니다';
     trainRoot.replaceChildren(
       el('div', {className: 'ii-bar'}, el('h3', {id: 'rt-pipe-title', textContent: '재학습'}),
-        data.last_error ? badge(`실행기 오류: ${data.last_error}`, 'defect') : badge(data.scheduler ? '자동 학습 켜짐' : '자동 학습 꺼짐', data.scheduler ? 'normal' : '')),
-      el('p', {className: 'rt-status', textContent: trainStatus(busyRun, view)}),
+        data.last_error ? badge(`실행기 오류: ${data.last_error}`, 'defect') : badge(data.scheduler ? '자동 학습 켜짐' : '자동 학습 꺼짐', data.scheduler ? 'normal' : ''),
+        kit.explain('재학습 어디까지 됐어?')),
+      facts(),
+      busyRun || directJob ? el('p', {className: 'rt-status', textContent: trainStatus(busyRun, view)}) : '',   // 진행 중이 아니면 위 4칸이 같은 내용을 보여 준다
       el('div', {className: 'rt-flow-head'}, el('span', {textContent: head}), el('small', {textContent: '움직이는 점 = 지금 진행 중인 단계'})),
       trainFlow(view),
       run?.message && !directJob ? el('p', {className: 'hint', textContent: run.message}) : '',
-      el('div', {className: 'rt-actions'}, start, go), trainMessage,
+      el('div', {className: 'rt-actions'}, go), trainMessage,
       el('section', {}, el('h4', {textContent: '최근 학습 (줄을 누르면 위 그림에 표시)'}), recentRuns()),
       el('details', {className: 'rt-log'}, el('summary', {textContent: '자동 학습 일정'}), ...data.schedules.map(scheduleRow)));
     // 예전 안내 문구(승격은 MLflow 에서 수동)를 이 화면 기준으로 바꾼다
     const hint = panel.querySelector('.tr-head .hint');
-    if (hint) hint.textContent = '보통은 아래 [지금 학습 시작] 이나 자동 일정을 씁니다. [새 학습] 은 모델 · Fold 를 직접 골라 학습 서버에 바로 보내는 고급 기능입니다.';
+    if (hint) hint.textContent = '보통은 아래 [자동 학습 일정] 을 씁니다. 바로 학습하려면 그 안의 [지금 실행] 을 누르세요. [새 학습] 은 모델 · Fold 를 직접 골라 학습 서버에 바로 보내는 고급 기능입니다.';
     const modelHint = panel.querySelector('#training-models + .hint');
     if (modelHint) modelHint.textContent = '등록 → @challenger(후보) · 운영 반영은 [모델 배포] 화면의 버튼(시험 → @champion) · 모델 서버는 30초마다 운영 모델 확인·교체';
   }
 
-  const render = () => { renderTrain(); kit.deploy?.render(data); };
+  const render = () => { renderTrain(); kit.deploy?.render(data); for (const update of watchers) update(); };
+  window.ZeroDefectPanels?.register({key: 'retrain-flow', title: '재학습 흐름', topics: ['재학습', '학습', '후보'],
+    anchors: ['train.data', 'train.train', 'train.quality', 'train.cand'], target: {tab: 'training', type: 'training-job'},
+    render: host => kit.panel(host, 'retrain-flow', '재학습 흐름', () => {
+      const run = data.runs.find(r => ['queued', 'running'].includes(r.status)) || data.runs[0] || null;
+      return [facts(), kit.mark(trainFlow(directJob && !run?.status?.match(/queued|running/) ? jobStates(directJob) : trainStates(run)), 'train')];
+    })});
   kit.current = () => data;
   // 모델 배포 보기는 따로 불러온다 (못 불러오면 전환 버튼만 막고 재학습 보기는 그대로)
   ZeroDefectQuery.script('./assets/zerodefect-ui/model-deploy.js').then(() => { if (data) render(); }, () => {
@@ -239,11 +295,11 @@
 
   const poller = ZeroDefectQuery.poll({
     read: signal => ZeroDefectQuery.json('/api/retrain/overview', {signal}),
-    success: result => { data = result; render(); },
-    failure: () => { if (!data) { switcher.hidden = trainRoot.hidden = true; more.open = true; } },   // 관리자가 아니거나 API 가 없으면 조용히 숨긴다
+    success: result => { data = result; failed = false; render(); },
+    failure: () => { failed = true; for (const update of watchers) update(); if (!data) { switcher.hidden = trainRoot.hidden = true; more.open = true; } },   // 관리자가 아니거나 API 가 없으면 조용히 숨긴다
     interval: () => (data?.runs?.some(r => ['queued', 'running'].includes(r.status)) || data?.rollouts?.[0]?.status === 'canary' || directJob) ? 10000 : 30000,
   });
-  const sync = () => panel.hidden ? poller.stop() : poller.start();
+  function sync() { panel.hidden && !watchers.size ? poller.stop() : poller.start(); }   // 다른 화면에 띄운 동안에도 읽는다
   new MutationObserver(sync).observe(panel, {attributes: true, attributeFilter: ['hidden']});
   sync();
 })();
