@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/motion.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/skin.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/llm-chat.css">
+<link rel="stylesheet" href="./assets/zerodefect-ui/styles/llm-tab.css">
 </head>
 <body>
 <header class="console-header">
@@ -102,6 +103,7 @@
 </section>
 <section class="console-nav-group" aria-label="인프라 운영"><h2 class="sidebar-section-label">인프라 운영</h2>
 <button type="button" data-tab="monitor" data-monitor-view="infra" aria-pressed="false" title="인프라 모니터링" aria-label="인프라 모니터링" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg><span class="nav-text">인프라 모니터링</span></button>
+<button type="button" data-tab="llm" aria-pressed="false" title="AI 분석" aria-label="AI 분석" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"></path><path d="M8 9h8M8 12h5"></path></svg><span class="nav-text">AI 분석</span></button>
 <button type="button" data-tab="training" aria-pressed="false" title="재학습" aria-label="재학습" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M20 7a8 8 0 0 0-14-1L3 9M3 3v6h6M4 17a8 8 0 0 0 14 1l3-3M15 15h6v6"></path></svg><span class="nav-text">재학습</span></button>
 </section>
 <section class="console-nav-group" aria-label="관리"><h2 class="sidebar-section-label">관리</h2>
@@ -402,6 +404,23 @@
   <iframe class="monitor-dashboard" id="monitor-dashboard"
     data-src="/grafana/d/pipeline-dashboard?refresh=30s&amp;kiosk" title="Grafana 시계열 분석 대시보드"></iframe>
 </div>
+</section>
+<section id="panel-llm" class="lv" hidden aria-labelledby="console-page-title">
+  <section class="lv-pane" aria-label="관련 화면">
+    <div class="lv-head"><h2><span id="lv-title">지금 상황</span><small id="lv-from"></small></h2>
+      <div class="lv-tools"><button id="lv-zoom" class="secondary" type="button" hidden>확대 · 추가 설명</button><button id="lv-open" class="secondary" type="button" hidden>원래 탭에서 열기</button></div></div>
+    <div class="lv-view" id="lv-view"><div class="lv-panels" id="lv-panels"><div class="lv-marks" id="lv-marks" aria-hidden="true"></div></div></div>
+  </section>
+  <aside class="lv-chat" aria-label="질문하기">
+    <div class="lv-head"><h2>질문하기<small>번호를 누르면 왼쪽 화면의 그 자리를 보여 줍니다</small></h2></div>
+    <div class="lv-log" id="lv-log" role="log" aria-label="대화 내용" tabindex="0"></div>
+    <form class="lv-form" id="lv-form"><input name="q" type="text" maxlength="300" placeholder="예: 1번 라인 어때?" aria-label="질문" autocomplete="off"><button class="primary" type="submit">보내기</button></form>
+  </aside>
+  <aside class="lv-detail" id="lv-detail" role="dialog" aria-label="추가 설명">
+    <div class="lv-head" id="lv-drag" title="잡아서 옮기기 · 두 번 누르면 제자리로"><h3>추가 설명<small id="lv-dtitle"></small></h3>
+      <div class="lv-tools"><button id="lv-close" class="secondary" type="button">닫기</button></div></div>
+    <div class="lv-dbody" id="lv-dbody"></div>
+  </aside>
 </section>
 <section id="panel-training" hidden aria-labelledby="training-title">
   <h2 id="training-title" hidden>재학습</h2>

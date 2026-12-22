@@ -54,15 +54,19 @@
     return missing;
   }
 
-  // 패널을 el 안에 그린다. 결과: {ok, mode: "render"|"open"|"none", missing}
+  // 패널을 el 안에 그린다. 결과: {ok, mode: "render"|"open"|"none", missing, panel}
+  // panel = render 가 돌려준 값 (있으면 update · anchor · snapshot · unmount 를 쓸 수 있다)
+  // 값을 받은 뒤에 그리는 패널(ready 가 있음)은 위치 표시가 나중에 생기므로 그려진 뒤에 확인한다. 이때 missing 은 빈 목록이다
   // render 가 없거나 실패하면 이동 대상(target)만 남긴다 → 부르는 쪽은 "모니터링 탭에서 열기"를 보여 준다
   function mount(key, el, context = {}) {
     const panel = panels.get(key);
     if (!panel) return {ok: false, mode: "none", missing: []};
     if (panel.render && el) {
       try {
-        panel.render(el, context);
-        return {ok: true, mode: "render", missing: check(key, el)};
+        const drawn = panel.render(el, context) || null;
+        if (typeof drawn?.ready !== "function") return {ok: true, mode: "render", missing: check(key, el), panel: drawn};
+        Promise.resolve(drawn.ready()).then(snap => { if (snap?.rendered && el.isConnected) check(key, el); }, () => {});
+        return {ok: true, mode: "render", missing: [], panel: drawn};
       } catch (error) {
         warn(key, `그리기 실패 → 이동만 제공합니다 (${error?.message || error})`);
       }
