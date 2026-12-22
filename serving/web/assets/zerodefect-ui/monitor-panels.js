@@ -284,7 +284,22 @@ window.ZeroDefectMonitorPanels = (() => {
     const pv = ov?.prometheus?.values || {};
     const ms = x => x == null ? null : x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} 초`;
     const idle = rate => rate === 0 ? '요청 없음' : null;
-    const reqFact = (label, rate, val, fmt, note) => fact(label, rate == null ? null : val != null ? fmt(val) : idle(rate), 'collected', note);
+    const latency = ov?.prometheus?.latency;
+    const reqFact = (label, rate, val, fmt, note) => {
+      const key = label.includes('/infer') ? 'infer' : 'api';
+      const status = latency?.windows?.[key]?.['5']?.status;
+      const unavailable = ov?.prometheus?.source?.status !== 'ok' ? 'Prometheus 수집 실패'
+        : age != null && age > 90 ? '데이터 지연'
+        : ({scrape_failed: 'Prometheus 수집 실패', stale: '데이터 지연', query_failed: '조회 실패',
+          series_absent: '시계열 부재', insufficient_history: '표본 수집 중'})[status];
+      return fact(label, unavailable || (rate == null ? null : val != null ? `${fmt(val)}${rate === 0 ? ' · 요청 없음' : ''}` : idle(rate)), 'collected', note);
+    };
+    const sampleText = key => ['5', '15'].map(w => {
+      const v = latency?.windows?.[key]?.[w];
+      if (!v) return `${w}분 미수집`;
+      const state = ({no_requests: '요청 없음', series_absent: '시계열 부재', scrape_failed: '수집 실패', stale: '데이터 지연', query_failed: '조회 실패', insufficient_history: '표본 수집 중'})[v.status];
+      return `${w}분 ${state || ms(v.p95_seconds) || '—'} · ${v.observed_count == null ? '표본 미확인' : `${v.observed_count}건`}${v.insufficient_samples ? ' · 표본 부족(<20)' : ''}`;
+    }).join(' / ');
     const M = {
       svc: {st: fresh(worst([tgt(/defectcatch-api|^api/) || 'neutral', stSt('intake') === 'fault' ? 'fault' : 'ok'])),
         facts: [fact('API 응답 (수집 대상)', tgtText(/defectcatch-api|^api/), 'collected', 'Prometheus up'),
@@ -313,7 +328,11 @@ window.ZeroDefectMonitorPanels = (() => {
           fact('운영 모델 적재', pv.model_ready == null ? null : pv.model_ready ? '적재됨' : '미적재', 'collected', 'defectcatch_model_ready · 서버 응답(up)과 별개'),
           reqFact('라인 추론 요청 /infer (건/분)', pv.infer_per_min, pv.infer_per_min, n0, 'Consumer → 모델 서버 · /predict(화면 검사)와 별도 집계'),
           reqFact('/infer 5xx 비율', pv.infer_per_min, pv.infer_5xx_ratio, x => pct(x, 1, 2), '모델 서버 처리 실패 · AI 불량 판정과 무관'),
-          reqFact('/infer 응답 p95 · 순수 추론 p95', pv.infer_per_min, pv.infer_p95_seconds, x => `${ms(x)} · ${ms(pv.inference_p95_seconds) ?? '—'}`, 'Prometheus · 최근 5분 (위 p95 는 DB 기록 · 최근 10분)'),
+          reqFact('/infer 응답 p95 · 추론 처리 시간 p95', pv.infer_per_min, pv.infer_p95_seconds, x => `${ms(x)} · ${ms(pv.inference_p95_seconds) ?? '—'}`, 'Prometheus · 최근 5분 · 락/실행 대기·전후처리 포함 (위 p95 는 DB 모델별 기록 · 최근 10분)'),
+          // 표본 비교 행은 API 가 latency(TX15-b 계약)를 줄 때만 — 현재 DEV API 에는 없는 필드라 빈 '미수집' 행을 만들지 않는다
+          ...(latency ? [fact('/infer 응답 p95 · 표본 비교', sampleText('infer'), 'collected', '관측 Counter 증가분(첫 scrape 이전 제외) · 15분도 Histogram 보간 오차는 남음'),
+            fact('추론 처리 시간 p95 · 표본 비교', sampleText('inference'), 'collected', '기본 5분 유지 · 15분은 저표본 비교용'),
+            fact('API 응답 p95 · 표본 비교', sampleText('api'), 'collected', '응답 헤더까지 · 스트리밍 본문 제외')] : []),
           fact('Consumer 모델 호출 실패 (건/분)', pv.infer_call_fail_per_min == null ? null : pv.infer_call_fail_per_min === 0 ? '없음' : `${n0(pv.infer_call_fail_per_min)}${pv.infer_call_timeout_per_min ? ` · 타임아웃 ${n0(pv.infer_call_timeout_per_min)}` : ''}`, 'collected', '호출 시도 기준 (작업 최종 실패와 별개) · 타임아웃 20초'),
           fact('Replica · HPA', podman ? '해당 없음' : rep('model'), 'collected', podman ? 'DEV Podman (Kubernetes 아님)' : k8sOn(k8s) ? '' : 'K8s 미연결'),
           fact('GPU 메모리 · 사용률', null, 'missing', '수집 경로 없음')]},
