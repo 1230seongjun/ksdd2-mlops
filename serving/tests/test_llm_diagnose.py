@@ -8,7 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 import k8s_inventory  # noqa: E402
 import llm_diagnose as d  # noqa: E402
 import llm_focus  # noqa: E402
+import llm_runbook  # noqa: E402
 
+book = lambda signals: llm_runbook.pick(llm_runbook.DEFAULTS, signals)  # noqa: E731
 NOW = datetime(2026, 12, 22, 5, 0, tzinfo=timezone.utc)
 at = lambda minutes: (NOW - timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")  # noqa: E731
 hide = lambda text: k8s_inventory.NOTE_HIDDEN.sub("[가림]", text)  # noqa: E731
@@ -74,7 +76,7 @@ def test_unknown_crash_is_a_new_error_with_basic_steps():
 def test_old_exit_reason_is_not_blamed():
     bad = pod("api-7d9f-aaaaa", "api", health="crashloop", reason="CrashLoopBackOff", ended=("OOMKilled", 600), restarts=4)
     root, *_ = run(cluster([bad], [load("api", 1)]))
-    assert d.runbook_for(root["signals"])[1] is False
+    assert book(root["signals"])[1] is False
 
 
 def test_lost_node_explains_its_pods():
@@ -82,7 +84,7 @@ def test_lost_node_explains_its_pods():
     pods = [pod("api-7d9f-aaaaa", "api", node="node-b"), pod("api-7d9f-bbbbb", "api")]
     root, hit, _ = run(cluster(pods, [load("api", 1)], down=["node-b"]), [stage("intake", "failed", "api")], [firing("NodeNotReady", node="node-b")])
     assert (root["name"], root["note"], [f["name"] for f in hit]) == ("node-b", "연결 끊김 · 파드 1개 영향", ["api", "intake"])
-    assert d.runbook_for(root["signals"])[0]["id"] == "node"
+    assert book(root["signals"])[0]["id"] == "node"
     assert d.evidence(root, cluster(down=["node-b"]), [], hide, NOW.timestamp())[0]["text"] == "Kubelet stopped posting node status."
 
 
@@ -94,7 +96,7 @@ def test_dependency_and_unrelated_problem():
     root, hit, others = run(cluster([db, api, web], [load("api", 1, depends=["zd-pg"]), load("web", 1)]))
     assert (root["name"], [f["name"] for f in hit], [f["name"] for f in others]) == ("zd-pg", ["api"], ["web"])
     root, *_ = run(cluster([db, api, web], [load("api", 1, depends=["zd-pg"]), load("web", 1)]), target="web")
-    assert d.runbook_for(root["signals"])[0]["id"] == "image-pull"
+    assert book(root["signals"])[0]["id"] == "image-pull"
     root, *_ = run(cluster([db, api], [load("api", 1, depends=["zd-pg"])]), target="api")
     assert root["name"] == "zd-pg"   # 물어본 대상의 원인을 따라 올라간다
     assert run(cluster([db], [load("api", 2)]), target="api") is None
@@ -106,7 +108,7 @@ def test_storage_volume_and_alert():
     root, hit, _ = run(cluster([waiting], [load("trainer", 0, 1)], pvcs=[{"name": "work", "phase": "Pending"}, {"name": "spare", "phase": "Pending"}]))
     assert (root["name"], [f["name"] for f in hit]) == ("work", ["trainer"])
     root, *_ = run(cluster(), alerts=[firing("DBReplicaMissing")])
-    assert (root["name"], d.runbook_for(root["signals"])[0]["id"]) == ("zd-pg", "db")
+    assert (root["name"], book(root["signals"])[0]["id"]) == ("zd-pg", "db")
     assert run(cluster(), alerts=[{**firing("QueueBacklog"), "state": "pending"}]) is None
 
 
@@ -144,9 +146,9 @@ def test_questions():
 
 
 def test_runbook_file_is_usable():
-    matches = [m for r in d.RUNBOOK for m in r["match"]]
+    matches = [m for r in llm_runbook.DEFAULTS for m in r["match"]]
     assert len(matches) == len(set(matches)), "같은 신호가 두 항목에 있다"
-    for r in d.RUNBOOK:
+    for r in llm_runbook.DEFAULTS:
         assert r["name"] and 1 <= len(r["steps"]) <= 6 and all(len(s) <= 90 for s in r["steps"]), r["id"]
 
 

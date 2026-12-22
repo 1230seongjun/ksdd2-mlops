@@ -244,6 +244,14 @@ CREATE TABLE llm_logs (
 );
 CREATE INDEX idx_llm_logs_recent ON llm_logs (created_at DESC);
 
+-- 분석 LLM 탭에서 고친 runbook 항목 (032_runbook.sql)
+CREATE TABLE runbook_items (
+    id         text PRIMARY KEY,
+    item       jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    updated_by bigint REFERENCES users(id) ON DELETE SET NULL
+);
+
 -- 재학습 일정 · 실행 기록 · 모델 승격 (029_retrain.sql)
 -- 일정: 일별(가벼운 학습) · 주별(정식 후보) 두 줄. 처음에는 꺼진 채로 만든다
 CREATE TABLE retrain_schedules (

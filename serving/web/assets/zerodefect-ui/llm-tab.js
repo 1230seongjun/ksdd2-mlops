@@ -296,6 +296,13 @@
     dialog.showModal();
   }
 
+  // [runbook] · [runbook에 추가]: 창은 처음 누를 때 불러온다 (llm-runbook.js)
+  async function runbook(draft) {
+    if (lv.querySelector('.lv-dialog')) return;
+    try { await ZeroDefectQuery.script('./assets/zerodefect-ui/llm-runbook.js'); } catch { window.alert('runbook 화면을 불러오지 못했습니다. 다시 눌러 주세요.'); return; }
+    if (!lv.hidden && !lv.querySelector('.lv-dialog')) ZeroDefectRunbook.open(lv, draft);
+  }
+
   async function ask(question) {
     if (busy) return;
     setBusy(true);
@@ -334,9 +341,10 @@
     if (!focus) return;
     const scene = sceneOf(focus, writeAnswer(answer, withMarks(text, focus), focus.facts));
     box.scene = scene;
-    const {visual, report} = focus;
+    const {visual, report, draft} = focus;
     box.append(el('div', {className: 'lv-acts'}, el('button', {type: 'button', className: 'secondary lv-again', textContent: '이 답변의 화면 다시 보기', onclick: () => show(scene)}),
-      ...(report ? [el('button', {type: 'button', className: `${visual?.unknown ? 'primary' : 'secondary'} lv-again`, textContent: '외부 AI용 복사', onclick: () => preview(report)})] : [])));
+      ...(report ? [el('button', {type: 'button', className: `${visual?.unknown ? 'primary' : 'secondary'} lv-again`, textContent: '외부 AI용 복사', onclick: () => preview(report)})] : []),
+      ...(draft ? [el('button', {type: 'button', className: 'secondary lv-again', textContent: 'runbook에 추가', onclick: () => runbook(draft)})] : [])));
     bottom();
     await shown;
     if (!signal.aborted) await annotate(scene);
@@ -367,12 +375,13 @@
     else nav(`[data-monitor-view="${key.startsWith('infra') ? 'infra' : 'line'}"]`);
   };
   wrap.inert = true;   // 띄운 화면은 보기 전용: 눌러도 다른 탭으로 넘어가지 않는다 (이동은 '원래 탭에서 열기'만)
+  $('lv-book-open').onclick = () => runbook();
   const hist = $('lv-hist'), histButton = $('lv-hist-open');
   histButton.onclick = async () => {
     const open = hist.hidden;
     hist.hidden = !open; log.hidden = form.hidden = open;
     histButton.textContent = open ? '질문으로 돌아가기' : '대화 기록'; histButton.setAttribute('aria-expanded', String(open));
-    $('lv-ctitle').textContent = open ? '대화 기록' : '질문하기'; $('lv-csub').textContent = open ? '내 질문만 · 최근 50개' : '번호를 누르면 그 자리를 보여 줍니다';
+    $('lv-ctitle').textContent = open ? '대화 기록' : '질문하기'; $('lv-csub').textContent = open ? '내 질문만 · 최근 50개' : '번호를 누르면 위치 표시';
     if (!open) return;
     hist.replaceChildren(el('p', {className: 'hint', textContent: '불러오는 중'}));
     try {
