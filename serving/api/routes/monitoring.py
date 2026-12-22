@@ -174,6 +174,12 @@ class SilenceBody(BaseModel):
     target: str = Field(max_length=100, description="factory = 규칙 번호, infra = 규칙 이름")
     minutes: int
     reason: Reason
+    only: str | None = Field(None, min_length=1, max_length=253, description="infra: 대상 하나만 (파드 · 노드 · 서비스 이름). 없으면 규칙 전체")
+
+
+class AckBody(BaseModel):
+    team: Team
+    alarm: str = Field(min_length=1, max_length=2000, description="화면이 받은 경보 id")
 
 
 class NoteBody(BaseModel):
@@ -193,7 +199,7 @@ async def _alarm(fn, *args):
 
 @router.get("/monitoring/alarms")
 async def alarms(team: Team, user: tuple[int, str] = Depends(require_admin)):
-    return await _alarm(alerts.alarm_overview, team)
+    return await _alarm(alerts.alarm_overview, team, user[0])
 
 
 @router.get("/monitoring/alarms/rules")
@@ -242,7 +248,13 @@ async def alarm_limit(name: str, body: LimitBody, user: tuple[int, str] = Depend
 
 @router.post("/monitoring/alarms/silences", status_code=201)
 async def alarm_silence(body: SilenceBody, user: tuple[int, str] = Depends(require_admin)):
-    await _alarm(alerts.create_silence, user[0], body.team, body.target, body.minutes, body.reason)
+    await _alarm(alerts.create_silence, user[0], body.team, body.target, body.minutes, body.reason, body.only)
+    return {"ok": True}
+
+
+@router.post("/monitoring/alarms/ack", status_code=201)
+async def alarm_ack(body: AckBody, user: tuple[int, str] = Depends(require_admin)):
+    await _alarm(alerts.ack_alarm, user[0], body.team, body.alarm)
     return {"ok": True}
 
 

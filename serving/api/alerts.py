@@ -100,6 +100,10 @@ STAGE_ONLY = {   # alert-rules-stage.yml 의 규칙. 로컬에는 이 서비스�
     "ConsumerAbsent": "Consumer 전부 중단", "ModelServerAbsent": "모델 서버 전부 중단", "PublisherAbsent": "Publisher 전부 중단",
     "RabbitMQQuorumAtRisk": "RabbitMQ 과반 위험", "AlertmanagerClusterDegraded": "Alertmanager 이중화 깨짐", "ScrapeTargetDown": "수집 대상 1대 응답 없음",
 }
+TARGETS = {   # 한 규칙이 여러 대상에서 따로 울리는 경우: 대상을 가르는 라벨. 무음을 "이 대상만"으로 좁힐 때 쓴다 (test_alarms.py 가 규칙 파일과 비교)
+    "ScrapeTargetDown": "job", "PodCrashLooping": "pod", "PodRestartsFrequent": "pod", "PodNotReady": "pod", "HPAMaxedOut": "hpa",
+    "NodeNotReady": "node", "NodeDiskUsageHigh": "instance", "NodeMemoryHigh": "instance", "AlertThresholdInvalid": "rule",
+}
 STAGE_LABELS = {"infra": "파드 · 노드", "db": "DB", "platform": "플랫폼"}
 DB_CLUSTER = observability.STAGE_BY_ID["outbox"]["app"]   # CNPG 클러스터 이름
 CAUSES = {"ConsumerAbsent", "ModelServerAbsent", "PublisherAbsent", "ApiAbsent"}   # alertmanager.yml 의 보류 규칙과 같다
@@ -252,7 +256,7 @@ def read_k8s(inv: dict) -> dict:
     """인벤토리 → 경보 규칙이 쓰는 값. 권한이 없거나 못 읽은 항목은 뺀다 (0 으로 채우지 않음)."""
     if inv.get("status") != "ok":
         return {}
-    out, errors = {}, inv.get("errors") or {}
+    out, errors = {"ns": inv.get("namespace")}, inv.get("errors") or {}
     if "pods" not in errors:
         alive = [p for p in inv["pods"] if p["phase"] in ("Running", "Pending")]   # 끝난 Job 은 뺀다
         out["pods"] = [{"pod": p["name"], "restarts": p["restarts"], "ready": p["all_ready"], "crashloop": p["health"] == "crashloop"} for p in alive]
@@ -381,10 +385,15 @@ def _silence_target(silence: dict) -> dict:
     return {m["name"]: m["value"] for m in silence["matchers"] if m.get("isEqual", True) and not m.get("isRegex")}
 
 
+def _silence_only(target: dict) -> str | None:
+    """대상 하나만 끈 무음이면 그 대상 이름 (규칙 전체를 껐으면 None)."""
+    return target.get(TARGETS.get(target.get("alertname"), ""))
+
+
 def _silence_view(silence: dict) -> dict:
     start, end = _parse(silence["startsAt"]), _parse(silence["endsAt"])
     target = _silence_target(silence)
-    return {"id": silence["id"], "team": target.get("team"), "alertname": target.get("alertname"), "rule_id": int(target["rule_id"]) if "rule_id" in target else None,
+    return {"id": silence["id"], "team": target.get("team"), "alertname": target.get("alertname"), "only": _silence_only(target), "rule_id": int(target["rule_id"]) if "rule_id" in target else None,
             "by": silence["createdBy"], "reason": silence["comment"], "starts_at": _iso(start), "ends_at": _iso(end),
             "can_extend": end + timedelta(hours=1) <= start + SILENCE_MAX}
 
@@ -397,7 +406,8 @@ def _system_titles() -> dict[str, str]:
 def _silence_title(conn, silence: dict) -> str:
     target = _silence_target(silence)
     if name := target.get("alertname"):
-        return _system_titles().get(name, name)
+        only = _silence_only(target)
+        return _system_titles().get(name, name) + (f" ({only})" if only else "")
     row = conn.execute("SELECT name FROM alarm_rules WHERE id::text = %s", (target.get("rule_id"),)).fetchone()
     return row[0] if row else "삭제된 경보"
 
@@ -443,18 +453,48 @@ def _business(conn, am: dict) -> list[dict]:
             for id_, title, severity, impact, started, facts in rows]
 
 
+def _steps(rule: dict | None, labels: dict) -> list[dict]:
+    """규칙의 steps → 확인 순서. "$ " 로 시작하는 줄은 바로 앞 설명의 명령이다. 쿠버네티스가 없는 환경에서는 명령을 뺀다."""
+    text, out = ((rule or {}).get("annotations") or {}).get("steps") or "", []
+    text = re.sub(r"\{\{\s*\$labels\.(\w+)\s*\}\}", lambda m: labels.get(m[1], "?"), text)
+    for line in filter(None, map(str.strip, text.splitlines())):
+        if not line.startswith("$ "):
+            out.append({"text": line, "command": None})
+        elif out and _k8s.get("ns"):
+            out[-1]["command"] = line[2:].replace("NAMESPACE", _k8s["ns"])
+    return out
+
+
+def _link(name: str, labels: dict) -> dict | None:
+    """파이프라인 단계가 아닌 경보가 열 인프라 모니터링 대상 (파드 · 노드 · 워크로드 이름)."""
+    kind, target = TARGETS.get(name), labels.get(TARGETS.get(name))
+    if kind in ("pod", "node"):
+        found = {"type": kind, "id": target}
+    elif labels.get("stage") == "db":
+        found = {"type": "topology", "id": DB_CLUSTER}
+    elif name == "AlertThresholdInvalid":
+        found = {"type": "topology", "id": "api"}
+    elif kind == "instance":
+        found = {"type": "topology", "id": ""}
+    else:
+        found = {"type": "topology", "id": target or ("prometheus" if name == "PrometheusRuleFailures" else "alertmanager")}
+    return {"tab": "monitor", "view": "infra", **found}
+
+
 def _system_alarms(am: dict) -> list[dict] | None:
     """Prometheus 가 본 시스템 경보 (Watchdog 제외). 조회 실패면 None."""
     prom = observability.overview()["prometheus"]
     if prom["source"]["status"] != "ok" or prom.get("alerts") is None:
         return None
-    out = []
+    out, rules = [], {r["name"]: r for r in observability.alert_rules()["rules"] or []}
     for a in prom["alerts"]:
         labels, started = a["labels"], _parse(a["active_at"])
         state = {"state": "pending", "silence": None, "because": [], "unmuted_at": None} if a["state"] != "firing" else alarm_state("infra", labels, started, am)
         stage = observability.STAGE_BY_ID.get(labels.get("stage"))
         out.append({"id": "|".join(f"{k}={v}" for k, v in sorted(labels.items())), "name": a["name"], "title": a.get("title") or a["name"], "severity": a["severity"],
-                    "stage": stage and stage["id"], "stage_label": _stage_label(labels.get("stage")), "target": labels.get("instance"), "rule_id": None,
+                    "stage": stage and stage["id"], "stage_label": _stage_label(labels.get("stage")), "only": labels.get(TARGETS.get(a["name"], "")), "rule_id": None,
+                    "link": None if stage else _link(a["name"], labels), "steps": _steps(rules.get(a["name"]), labels),
+                    "due_at": _iso(started + timedelta(seconds=rules[a["name"]]["for_seconds"] or 0)) if a["state"] != "firing" and a["name"] in rules else None,
                     "summary": a.get("summary"), "action": a.get("action"), "started_at": _iso(started), "logs": stage["logs"][0] if stage else None, **state})
     return sorted(out, key=lambda x: (x["severity"] != "critical", x["started_at"]))
 
@@ -469,11 +509,62 @@ def _system_status(system: list[dict] | None) -> dict:
     return {"status": "down" if down else "degraded" if firing else "ok", "since": min((a["started_at"] for a in worst), default=None)}
 
 
-def alarm_overview(team: str) -> dict:
-    am, system = alertmanager(), None
+def other_incidents(alarms: list[dict] | None, rows: list[dict]) -> list[dict]:
+    """열린 장애 중 경보 목록에 없는 것 (쿠버네티스 이벤트 · 저장 공간 등). 경보로 열린 장애는 위에 이미 있으므로 뺀다."""
+    names = {a["name"] for a in alarms or []}
+    return [{"id": i["id"], "title": i["title"], "severity": i["severity"], "source": i["source"], "summary": next(iter(i["facts"]), ""), "started_at": i["started_at"],
+             "acknowledged_at": i.get("acknowledged_at"), "acknowledged_by": i.get("acknowledged_by")}
+            for i in rows if not (i["rules"] and set(i["rules"]) <= names)]
+
+
+# 확인(담당자) 기록은 변경 이력(incident_events)에 detail.ack = 경보 id 로 남긴다. 경보가 풀렸다가 다시 울리면 그 전의 확인은 치지 않는다.
+def with_acks(alarms: list[dict], acks: list[tuple], user_id: int | None = None) -> list[dict]:
+    """acks = (경보 id, 시각, 이름, 사용자 번호) 최신순. 지금 울림이 시작된 뒤의 가장 최근 확인만 붙인다."""
+    latest = {}
+    for id_, at, by, actor in acks:
+        latest.setdefault(id_, (at, by, actor))
+    out = []
+    for a in alarms:
+        at, by, actor = latest.get(a["id"], (None, None, None))
+        valid = at is not None and at >= datetime.fromisoformat(a["started_at"])
+        out.append({**a, "ack": {"by": by or "알 수 없음", "at": _iso(at), "mine": actor == user_id} if valid else None})
+    return out
+
+
+def _acks(conn, alarms: list[dict]) -> list[tuple]:
+    return conn.execute("SELECT e.detail->>'ack', e.at, split_part(u.email, '@', 1), e.actor FROM incident_events e LEFT JOIN users u ON u.id = e.actor "
+                        "WHERE e.incident_id IS NULL AND e.detail->>'ack' = ANY(%s) ORDER BY e.at DESC, e.id DESC", ([a["id"] for a in alarms],)).fetchall()
+
+
+def ack_alarm(user_id: int, team: str, alarm_id: str) -> None:
+    """울리는 경보를 내가 맡는다. 다른 사람이 맡은 경보는 이어받는다."""
+    am = alertmanager()
+    system = _system_alarms(am) if team == "infra" else []
+    with db.connect_db() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_KEY + 3,))
+        found = [a for a in (system or []) + [b for b in _business(conn, am) if b["team"] == team] if a["id"] == alarm_id and a["state"] != "pending"]
+        if not found:
+            raise LookupError
+        alarm = with_acks(found, _acks(conn, found), user_id)[0]
+        if alarm["ack"] and alarm["ack"]["mine"]:
+            raise ValueError("이미 확인한 경보입니다.")
+        title = alarm["title"] + (f" ({alarm['only']})" if alarm.get("only") else "")
+        _log(conn, "alarm_rule", team, user_id, f"경보 확인 · {title}", f"{alarm['ack']['by']} 담당을 이어받음" if alarm["ack"] else "", ack=alarm_id)
+
+
+def alarm_overview(team: str, user_id: int | None = None) -> dict:
+    import incidents
+    am = alertmanager()
     system = _system_alarms(am)
+    others = other_incidents(system, incidents.list_incidents("open", 50)) if team == "infra" else []
     with db.connect_db() as conn:
         business = _business(conn, am)
+        shown = [*(system or []), *business]
+        acked = with_acks(shown, _acks(conn, shown), user_id)
+        system, business = system and acked[:len(system)], acked[len(system or []):]
+        names = dict(conn.execute("SELECT id, split_part(email, '@', 1) FROM users WHERE id = ANY(%s)", ([i["acknowledged_by"] for i in others if i["acknowledged_by"]],)).fetchall())
+        for i in others:
+            i["acknowledged_by"] = names.get(i["acknowledged_by"])
         silences = [{**_silence_view(s), "title": _silence_title(conn, s)} for s in am["silences"] or []
                     if _silence_target(s).get("team") == team and s["status"]["state"] == "active"]
     beat = next((a for a in am["alerts"] or [] if a["labels"].get("alertname") == "Watchdog"), None)
@@ -483,7 +574,7 @@ def alarm_overview(team: str) -> dict:
     if team == "factory":
         return {**body, "alarms": business, "system": _system_status(system)}
     alarms = None if system is None else sorted(system + custom, key=lambda x: (x["severity"] != "critical", x["started_at"]))
-    return {**body, "alarms": alarms, "watchdog_at": _iso(_parse(beat["updatedAt"])) if beat else None,
+    return {**body, "alarms": alarms, "incidents": others, "watchdog_at": _iso(_parse(beat["updatedAt"])) if beat else None,
             "factory": {"active": sum(a["state"] in ("active", "unknown") for a in business), "held": [a["title"] for a in business if a["state"] == "held"]}}
 
 
@@ -494,9 +585,13 @@ def _log(conn, kind: str, team: str, actor: int, what: str, change: str = "", re
                         (kind, actor, json.dumps(detail, ensure_ascii=False))).fetchone()[0]
 
 
-def _condition(cfg: dict) -> str:
+def _line_names(conn) -> dict[str, str]:
+    return dict(conn.execute("SELECT code, name FROM production_lines").fetchall())
+
+
+def _condition(cfg: dict, lines: dict[str, str]) -> str:
     m = METRICS[cfg["metric"]]
-    line = "" if m.get("team") else "전체 라인 " if cfg["line"] == "all" else f"{cfg['line']} "
+    line = "" if m.get("team") else "전체 라인 " if cfg["line"] == "all" else f"{lines.get(cfg['line'], cfg['line'])} "
     span = "지금" if m.get("now") else f"최근 {cfg['window']}분"
     hold = f", {cfg['hold']}분 지속" if cfg["hold"] else ""
     return f"{line}{span} {m['label']} {cfg['value']:g}{m['unit']} {'이하' if cfg['op'] == '<=' else '이상'}{hold} · {'심각' if cfg['severity'] == 'critical' else '경고'}"
@@ -519,24 +614,24 @@ def check_config(conn, cfg: dict) -> dict:
 def preview_rule(cfg: dict) -> dict:
     with db.connect_db() as conn:
         cfg = check_config(conn, cfg)
-        m = measure(conn, cfg)
-    return {**m, "breached": breached(cfg, m["value"]), "condition": _condition(cfg)}
+        m, lines = measure(conn, cfg), _line_names(conn)
+    return {**m, "breached": breached(cfg, m["value"]), "condition": _condition(cfg, lines)}
 
 
 def save_rule(user_id: int, name: str, cfg: dict, reason: str, rule_id: int | None = None) -> int:
     with db.connect_db() as conn:
-        cfg, team = check_config(conn, cfg), _team(cfg)
+        cfg, team, lines = check_config(conn, cfg), _team(cfg), _line_names(conn)
         if rule_id is None:
             rule_id = conn.execute("INSERT INTO alarm_rules (team, name, config, updated_by) VALUES (%s, %s, %s, %s) RETURNING id",
                                    (team, name, json.dumps(cfg, ensure_ascii=False), user_id)).fetchone()[0]
-            _log(conn, "alarm_rule", team, user_id, f"경보 추가 · {name}", _condition(cfg), reason, rule_id=rule_id)
+            _log(conn, "alarm_rule", team, user_id, f"경보 추가 · {name}", _condition(cfg, lines), reason, rule_id=rule_id)
         else:
             old = conn.execute("SELECT config FROM alarm_rules WHERE id = %s AND team = %s AND config ? 'metric' AND deleted_at IS NULL FOR UPDATE", (rule_id, team)).fetchone()
             if old is None:
                 raise LookupError
             conn.execute("UPDATE alarm_rules SET name = %s, config = %s, pending_since = NULL, updated_at = now(), updated_by = %s WHERE id = %s",
                          (name, json.dumps(cfg, ensure_ascii=False), user_id, rule_id))
-            _log(conn, "alarm_rule", team, user_id, f"경보 수정 · {name}", f"{_condition(old[0])} → {_condition(cfg)}", reason, rule_id=rule_id)
+            _log(conn, "alarm_rule", team, user_id, f"경보 수정 · {name}", f"{_condition(old[0], lines)} → {_condition(cfg, lines)}", reason, rule_id=rule_id)
     tick()
     return rule_id
 
@@ -584,10 +679,10 @@ def save_limit(user_id: int, name: str, threshold: float | None, enabled: bool, 
 
 
 def _custom_view(conn, team: str) -> dict:
-    rules = _custom_rules(conn, team)
+    rules, lines = _custom_rules(conn, team), _line_names(conn)
     for r in rules:
         m = measure(conn, r["config"])
-        r |= {"now": m, "breached": breached(r["config"], m["value"]), "condition": _condition(r["config"]),
+        r |= {"now": m, "breached": breached(r["config"], m["value"]), "condition": _condition(r["config"], lines),
               "pending_since": _iso(r["pending_since"]), "updated_at": _iso(r["updated_at"])}
     return {"metrics": {k: m for k, m in METRICS.items() if m.get("team", "factory") == team}, "rules": rules}
 
@@ -636,8 +731,8 @@ def _find_silence(team: str, silence_id: str) -> dict:
     return found
 
 
-def create_silence(user_id: int, team: str, target: str, minutes: int, reason: str) -> None:
-    """경보 하나를 정해진 시간 동안 끈다. 조건은 서버가 만들고 team 이 항상 들어가므로 다른 팀 경보는 끌 수 없다."""
+def create_silence(user_id: int, team: str, target: str, minutes: int, reason: str, only: str | None = None) -> None:
+    """경보 하나를 정해진 시간 동안 끈다. only = 대상 하나(파드 · 노드 · 서비스)만, 없으면 그 규칙 전체. 조건은 서버가 만들고 team 이 항상 들어가므로 다른 팀 경보는 끌 수 없다."""
     if minutes not in SILENCE_MINUTES:
         raise ValueError("무음은 30분, 1시간, 2시간, 4시간 중에서 고릅니다.")
     with db.connect_db() as conn:
@@ -652,6 +747,11 @@ def create_silence(user_id: int, team: str, target: str, minutes: int, reason: s
             if rule is None:
                 raise LookupError
             title, wanted = rule["annotations"].get("title") or target, {"team": team, "alertname": target}
+            if only is not None:   # 지금 그 대상에서 울리는(또는 곧 울릴) 경보가 있을 때만
+                label = TARGETS.get(target)
+                if label is None or not any(a["labels"].get(label) == only for a in rule["active"]):
+                    raise LookupError
+                title, wanted = f"{title} ({only})", {**wanted, label: only}
     _am_cache["at"] = 0.0
     current = alertmanager()["silences"]
     if current is None:
@@ -707,7 +807,7 @@ def _infra_health() -> dict | None:
     """Prometheus 에 남은 기록으로 센다. 1분 간격이라 1분 안에 꺼졌다 켜진 것은 한 번으로 본다."""
     if _health_cache["body"] is not None and time.monotonic() - _health_cache["at"] < 300:
         return _health_cache["body"]
-    firing = 'ALERTS{alertstate="firing",team="infra"}'
+    firing = 'ALERTS{alertstate="firing",team="infra",severity!="none"}'   # 항상 울리는 Watchdog 은 세지 않는다
     try:
         counts = observability._vector(f"sum by (alertname) (count_over_time(({firing} unless {firing} offset 1m)[{HEALTH_DAYS}d:1m]))", "alertname")
         first = observability._scalar(f"min(min_over_time(timestamp(up)[{HEALTH_DAYS}d:10m]))")
@@ -720,13 +820,28 @@ def _infra_health() -> dict | None:
     return body
 
 
+def _plain(title: str, fact: str, titles: dict[str, str]) -> dict:
+    """장애 기록의 규칙 이름 · 내부 값 표기를 화면 말로 바꾼다 (기록 자체는 그대로)."""
+    name, _, rest = title.partition(" ")
+    return {"title": f"{titles.get(name, name)} {rest}".strip(), "summary": re.sub(r"^경보 \w+: (.+?)(?: \(값 [^)]*\))?$", r"\1", fact)}
+
+
+def _occurrences(conn, team: str) -> list[dict]:
+    """언제 발생해 언제 해결됐는지 (최근 50건). 공장 = 업무 경보, 인프라 = 시스템 장애와 화면에서 추가한 경보."""
+    rows = conn.execute("SELECT id, title, severity, source, started_at, resolved_at, facts FROM incidents "
+                        "WHERE CASE WHEN source = 'business' THEN COALESCE(impact->>'team', 'factory') ELSE 'infra' END = %s ORDER BY started_at DESC, id DESC LIMIT 50", (team,)).fetchall()
+    titles = _system_titles() if team == "infra" else {}
+    return [{"id": id_, **_plain(title, next(iter(facts), ""), titles), "severity": severity, "source": source, "started_at": _iso(started), "resolved_at": _iso(resolved)}
+            for id_, title, severity, source, started, resolved, facts in rows]
+
+
 def alarm_history(team: str) -> dict:
     with db.connect_db() as conn:
-        events, health = _events(conn, team), _custom_health(conn, team)
+        events, health, occurrences = _events(conn, team), _custom_health(conn, team), _occurrences(conn, team)
     if team == "infra":
         system = _infra_health()
         health = system and {**system, "total": system["total"] + health["total"], "top": sorted(system["top"] + health["top"], key=lambda t: -t["count"])[:5]}
-    return {"events": events, "days": HEALTH_DAYS, "health": health}
+    return {"events": events, "days": HEALTH_DAYS, "health": health, "occurrences": occurrences}
 
 
 def shift(now: datetime) -> dict:
@@ -744,12 +859,14 @@ def _handover_facts(conn) -> dict:
     now = _now()
     current, am = shift(now), alertmanager()
     system, custom = _system_alarms(am), [a for a in _business(conn, am) if a["team"] == "infra"]
+    firing = None if system is None else [a for a in system + custom if a["state"] not in ("pending", "inhibited")]   # 더 큰 경보에 가려진 것은 뺀다
+    firing = firing and with_acks(firing, _acks(conn, firing))
     ending = None if am["silences"] is None else [s for s in am["silences"] if s["status"]["state"] == "active" and _silence_target(s).get("team") == "infra"
                                                   and _parse(s["endsAt"]) <= current["end"]]
-    return {"firing": None if system is None else [a["title"] for a in system + custom if a["state"] != "pending"],
+    return {"firing": firing if not firing else [f"{a['title']}{' (' + a['only'] + ')' if a.get('only') else ''}{' · 무음 중' if a['state'] == 'silenced' else ''} · {a['ack']['by'] + ' 확인' if a['ack'] else '확인한 사람 없음'}" for a in firing],
             "silences": None if ending is None else [f"{_silence_title(conn, s)} ({_parse(s['endsAt']).astimezone(KST):%H:%M}까지)" for s in ending],
-            "changes": [f"{e['what']} {e['change']}" for e in _events(conn, "infra", ("alarm_rule",), since=current["start"])],
-            "incidents": [f"#{i['id']} {i['title']}" for i in incidents.list_incidents("open", 20)]}
+            "changes": [f"{e['what']} {e['change']}" for e in _events(conn, "infra", ("alarm_rule",), since=current["start"]) if "ack" not in e],
+            "incidents": [f"#{i['id']} {i['title']}" for i in other_incidents(system, incidents.list_incidents("open", 50))]}
 
 
 def handover_view() -> dict:

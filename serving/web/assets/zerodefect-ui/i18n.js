@@ -262,7 +262,7 @@
     "경보 추가": "Add alert", "업무 경보 추가": "Add factory alert", "시스템 경보 추가": "Add system alert", "시스템 경보 수정": "Edit system alert", "직접 추가한 경보가 없습니다": "No added alerts", "수집 준비 전": "No data source yet", "울림": "Firing", "곧 울림": "About to fire", "업무 경보 수정": "Edit factory alert", "받으면 할 일": "What to do when it fires", "경보 이름": "Alert name", "이유": "Reason", "세부 조건": "More conditions",
     "변경 이력에 남습니다.": "Kept in the change history.", "추가": "Add", "저장": "Save", "조정": "Adjust", "기본값으로": "Use default", "이 경보 켜기": "Turn this alert on", "켜기": "Turn on", "끄기": "Turn off", "꺼짐": "Off", "기본값과 다름": "Changed from default",
     "저장하면 울립니다": "It will fire once saved", "지금은 울리지 않습니다": "It would not fire now", "지금은 판단하지 않습니다": "Not evaluated now", "확인 불가": "Unavailable",
-    "자주 울린 경보": "Most frequent alerts", "변경 이력": "Change history", "고치거나 지울 수 없습니다": "Cannot be edited or deleted", "울린 경보가 없습니다": "No alerts fired", "변경 이력이 없습니다": "No changes yet",
+    "자주 울린 경보": "Most frequent alerts", "변경 이력": "Change history", "고치거나 지울 수 없습니다": "Cannot be edited or deleted", "울린 경보가 없습니다": "No alerts fired", "변경 이력이 없습니다": "No changes yet", "확인함": "Acknowledged", "이어받기": "Take over", "복사": "Copy", "복사됨": "Copied", "인프라 보기": "Open in infrastructure", "모든 경보에 담당자가 있습니다": "Every alert has an owner", "조건은 넘었고, 그전에 회복되면 울리지 않습니다": "Over the limit; will not fire if it recovers first", "1분 안에 울림": "Fires within a minute", "이 경보 전체": "This whole alert", "다른 대상에서 생기면 그대로 울립니다": "Other targets still fire", "모든 대상이 무음됩니다": "Every target is muted", "발생 기록": "Occurrences", "업무 경보가 울린 때와 풀린 때 · 최근 50건": "When alerts fired and cleared · latest 50", "장애가 발생한 때와 해결된 때 · 최근 50건": "When incidents started and were resolved · latest 50", "경보 기준에는 없지만 시스템이 감지한 문제": "Detected by the system, not covered by an alert rule", "쿠버네티스 이벤트는 배포 중에도 생깁니다. 10분 동안 다시 발생하지 않으면 해결로 바뀝니다.": "Kubernetes events also appear during deployments. They resolve after 10 minutes without a repeat.", "발생 기록이 없습니다": "Nothing recorded yet", "진행 중": "Ongoing", "해결": "Resolved", "장애 상세": "Incident details",
     "지난 인계": "Past handovers", "지난 인계가 없습니다": "No past handovers", "인계 보내기": "Send handover", "인수 확인": "Accept", "인수하지 않은 인계가 있습니다": "A handover is waiting to be accepted",
     "지금 울리는 경보": "Active alerts", "근무 중 끝나는 무음": "Mutes ending this shift", "근무 중 바뀐 기준": "Limits changed this shift", "해결되지 않은 장애": "Open incidents", "없음": "None",
   };
@@ -330,6 +330,18 @@
     [/^(\d+)페이지$/, n => `Page ${n}`],
     [/^(\d+)\/(\d+)페이지$/, (a, b) => `Page ${a}/${b}`],
     [/^지금 확인할 경보 (\d+)건$/, n => `${n} alert${n === "1" ? "" : "s"} to check now`],
+    [/^(.+) 발생, 진행 중 \(.+\)$/, t => `Started ${t} · ongoing`],
+    [/^(.+) 발생 → (.+) 해결 \(.+\)$/, (a, b) => `Started ${a} → resolved ${b}`],
+    [/^경보와 별도로 열린 장애가 (\d+)건 있습니다\.$/, n => `Plus ${n} open incident${n === "1" ? "" : "s"} not covered by an alert.`],
+    [/^공장 업무 경보 (\d+)건은 공장 관리자 화면에 있습니다\.$/, n => `${n} factory alert${n === "1" ? "" : "s"}, shown to the factory manager.`],
+    [/^무음 중 (\d+)$/, n => `Muted ${n}`],
+    [/^곧 울릴 경보 (\d+)$/, n => `About to fire ${n}`],
+    [/^약 (\d+)분 뒤 울림$/, n => `Fires in about ${n} min`],
+    [/^확인 순서 (\d+)단계$/, n => `Check steps (${n})`],
+    [/^아직 아무도 맡지 않은 경보 (\d+)건$/, n => `${n} without an owner`],
+    [/^지금 울리는 (\d+)건이 모두 무음됩니다$/, n => `Mutes all ${n} now active`],
+    [/^열린 장애 (\d+)$/, n => `Open incidents ${n}`],
+    [/^울리는 경보는 없지만 열린 장애가 (\d+)건 있습니다$/, n => `No active alerts, but ${n} open incident${n === "1" ? "" : "s"}`],
     [/^심각 (\d+)건부터 확인하세요$/, n => `Start with ${n} critical`],
     [/^총 ([\d,]+)건$/, n => `${n} total`],
     [/^현재 (\d+)건$/, n => `${n} shown`],
@@ -363,6 +375,7 @@
   // 같은 글자라도 버튼 안이면 동작(명령)으로 옮긴다. 예: 라인 카드의 상태 "정지"는 Stopped, 버튼 "정지"는 Stop
   const BUTTON_DICT = {
     "정지": "Stop",
+    "확인": "Acknowledge",
     "활성화": "Activate",
     "비활성화": "Deactivate",
   };
