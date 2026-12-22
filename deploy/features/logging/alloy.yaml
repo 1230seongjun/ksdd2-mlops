@@ -29,6 +29,8 @@ kind: Deployment
 metadata:
   name: alloy
   labels: {app: alloy}
+  annotations:
+    zerodefect.io/description: "파드 로그를 읽어 loki로 보낸다. 멈추면 새 로그가 저장되지 않는다."
 spec:
   replicas: 1
   revisionHistoryLimit: 3

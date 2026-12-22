@@ -16,6 +16,8 @@ kind: Deployment
 metadata:
   name: web
   labels: {app: web}
+  annotations:
+    zerodefect.io/description: "화면을 보여 주고 요청을 api 등으로 넘기는 nginx. 멈추면 화면에 접속할 수 없다."
 spec:
   revisionHistoryLimit: 3
   replicas: 2

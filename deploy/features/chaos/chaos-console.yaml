@@ -29,6 +29,8 @@ kind: Deployment
 metadata:
   name: chaos-console
   labels: {app: chaos-console}
+  annotations:
+    zerodefect.io/description: "장애 대응을 시험하려고 일부러 장애를 일으키는 stage 전용 도구. 멈추면 장애 주입만 안 된다."
 spec:
   replicas: 1
   revisionHistoryLimit: 3

@@ -10,6 +10,9 @@ kind: Deployment
 metadata:
   name: model-server-canary
   labels: {app: model-server, track: canary}
+  annotations:
+    zerodefect.io/description: "새 모델을 일부 검사에 먼저 써 보는 서버. 시험할 모델이 없으면 운영 모델로 검사한다. 멈추면 model-server가 검사를 맡는다."
+    zerodefect.io/aliases: "카나리 서버"
 spec:
   replicas: 1
   revisionHistoryLimit: 3

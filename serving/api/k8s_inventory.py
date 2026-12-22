@@ -115,7 +115,7 @@ def pod_health(pod):
 # 사람이 적은 워크로드 설명 (작성 규칙: docs/monitoring-panel-contract.md 7장)
 # annotation 은 이 두 키만 읽는다. last-applied-configuration 에는 env 까지 들어 있어 통째로 넘기지 않는다
 NOTE_DESCRIPTION, NOTE_ALIASES = "zerodefect.io/description", "zerodefect.io/aliases"
-NOTE_LIMIT, ALIAS_LIMIT = 200, 10
+NOTE_LIMIT, ALIAS_LIMIT = 200, 1   # 별칭은 팀에서 쓰는 한글 이름 하나만 (부르는 말을 다 모으지 않는다)
 NOTE_HIDDEN = re.compile(
     r"[a-z][a-z0-9+.-]*://\S+"                                                      # URL
     r"|(?:password|passwd|token|secret|api[_-]?key|비밀번호|비번|토큰)\s*[=:]\s*\S+"   # 비밀값 형태

@@ -11,6 +11,8 @@ kind: StatefulSet
 metadata:
   name: loki
   labels: {app: loki}
+  annotations:
+    zerodefect.io/description: "파드 로그를 저장하고 검색한다. 멈추면 로그 조회가 안 되고 검사는 계속된다."
 spec:
   serviceName: loki
   replicas: 1

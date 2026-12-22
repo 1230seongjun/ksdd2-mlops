@@ -4,6 +4,8 @@ kind: Deployment
 metadata:
   name: inspection-consumer
   labels: {app: inspection-consumer}
+  annotations:
+    zerodefect.io/description: "rabbitmq에서 작업을 꺼내 검사를 진행하고 결과를 저장한다. 멈추면 작업이 큐에 쌓인다."
 spec:
   revisionHistoryLimit: 3
   replicas: 3

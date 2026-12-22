@@ -4,6 +4,8 @@ kind: Deployment
 metadata:
   name: inspection-publisher
   labels: {app: inspection-publisher}
+  annotations:
+    zerodefect.io/description: "DB에 쌓인 검사 작업을 rabbitmq로 보내고 멈춘 작업을 되살린다. 멈추면 새 작업이 검사로 넘어가지 않고 DB에 쌓인다."
 spec:
   revisionHistoryLimit: 3
   replicas: 2

@@ -11,7 +11,7 @@ metadata:
   # 사람이 적는 설명 (작성 규칙: docs/monitoring-panel-contract.md 7장)
   annotations:
     zerodefect.io/description: "LLM 질문을 받는 전용 API. DB · Prometheus · Loki · 쿠버네티스에서 현재 상태를 모아 llm 에 넘기고 답변을 화면으로 보낸다. 멈추면 LLM 질문만 안 되고 검사 API(api)는 계속된다."
-    zerodefect.io/aliases: "LLM API, 질문 API"
+    zerodefect.io/aliases: "LLM API"
 spec:
   replicas: 1
   revisionHistoryLimit: 3
