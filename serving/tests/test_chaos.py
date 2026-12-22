@@ -97,11 +97,21 @@ def env():
     return e
 
 
-def test_only_stage():
+def test_only_listed_namespaces():
     kube = Kube()
-    kube.namespace = "prod"
+    kube.namespace = "default"
     with pytest.raises(RuntimeError):
         chaos.Engine(kube, Store())
+
+
+@pytest.mark.skipif("prod" not in chaos.NAMESPACES, reason="발표 뒤 prod 를 뺀 상태")
+def test_prod_needs_its_own_name(env):
+    env.kube.namespace = "prod"
+    with pytest.raises(chaos.Refused):
+        env.start("model", confirm="stage")
+    assert not env.kube.deleted
+    env.start("model", confirm="prod")
+    assert len(env.kube.deleted) == 1
 
 
 @pytest.mark.parametrize("faults,confirm", [(["model"], ""), (["model"], "prod"), ([], "stage"), (["node"], "stage"), (["model", "model"], "stage")])

@@ -1,4 +1,4 @@
-"""장애 주입 실행 로직 (STAGE 전용, 표준 라이브러리만). HTTP · DB 연결은 chaos_console.py 가 맡는다.
+"""장애 주입 실행 로직 (NAMESPACES 에 적은 환경에서만, 표준 라이브러리만). HTTP · DB 연결은 chaos_console.py 가 맡는다.
 
 - 주입 대상은 FAULTS 고정 목록뿐이다. 화면은 장애 id 만 보내고 파드 이름이나 명령은 받지 않는다.
 - 파드 직접 삭제는 PDB 를 거치지 않으므로, 주입 직전에 Ready 수를 확인하고 모자라면 넣지 않는다.
@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 log = logging.getLogger("chaos")
-NAMESPACE = "stage"          # 다른 네임스페이스에서는 시작하지 않는다
+NAMESPACES = ("stage", "prod")   # 여기 없는 네임스페이스에서는 시작하지 않는다. "prod" 는 발표용: 발표가 끝나면 지운다
 LINE_FROM, LINE_TO = 1, 3
 SETTLE_SECONDS = 45          # 복구 뒤 기록을 열어 두는 시간. 기존 감시(30초 주기)가 변화를 이 기록에 남길 수 있게
 HOLD_SECONDS = (180, 300, 600)
@@ -114,8 +114,8 @@ class Engine:
     """
 
     def __init__(self, kube, store, clock=time.time):
-        if kube.namespace != NAMESPACE:
-            raise RuntimeError(f"장애 주입은 {NAMESPACE} 에서만 실행합니다 (지금: {kube.namespace})")
+        if kube.namespace not in NAMESPACES:
+            raise RuntimeError(f"장애 주입은 {' · '.join(NAMESPACES)} 에서만 실행합니다 (지금: {kube.namespace})")
         self.kube, self.store, self.clock = kube, store, clock
         self.lock = threading.RLock()
         self.run = None        # 아직 넣지 않은 장애가 있는 묶음
@@ -125,8 +125,8 @@ class Engine:
 
     # ------------------------------------------------------------ 요청
     def start(self, faults, hold, interval, confirm, actor):
-        if confirm != NAMESPACE:
-            raise Refused(f"확인란에 {NAMESPACE} 를 입력하세요.")
+        if confirm != self.kube.namespace:
+            raise Refused(f"확인란에 {self.kube.namespace} 를 입력하세요.")
         if not faults or len(set(faults)) != len(faults) or any(f not in FAULTS for f in faults):
             raise Refused("장애 선택이 올바르지 않습니다.")
         if hold not in HOLD_SECONDS or interval not in INTERVAL_SECONDS:
