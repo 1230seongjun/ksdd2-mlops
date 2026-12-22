@@ -55,9 +55,10 @@ const panels = ZeroDefectPanels.match(question);
 ### 2.1 `render(el, context)`
 
 - **`el` 안에만** 그린다. 고정 id(`document.getElementById`)에 그리지 않는다 → 같은 패널을 여러 곳에 띄울 수 있다.
-- `context = {data, selection}`
+- `context = {data, selection, parts}`
   - `data`: 아래 2.2 형식. 없으면 패널이 스스로 조회해도 된다.
   - `selection`: 처음 선택 상태 (예: `{node: "worker-03"}`, `{line: "1"}`, `{instance: "api-0"}`).
+  - `parts`: 보여 줄 조각 이름 목록 (2.3). 없으면 전체를 그린다.
 - 돌려주는 값(선택): `{unmount(), ready()}`. `unmount` 는 치울 때, `ready` 는 값을 받아 그린 뒤를 알릴 때 쓴다.
 - 복사하기 어려운 그림은 **실제 요소를 빌려준다**: 요소를 `el` 로 옮기고 `unmount()` 때 제자리로 돌려놓는다 (`noc.js` 의 `lend`). 빌려준 동안에는 원래 화면이 숨겨져 있어도 조회를 계속해야 한다.
 - 배치는 화면 너비(`@media`)가 아니라 **패널 너비(`@container`)** 기준으로 한다. 좁은 칸에 들어가도 깨지지 않게.
@@ -79,6 +80,22 @@ const panels = ZeroDefectPanels.match(question);
 - `as_of`: 데이터 기준 시각 (UTC). 화면과 LLM 답변이 같은 시점을 말하도록.
 - `source`: `collected`(실측) · `missing`(미수집) · `example`(예시). **미수집을 0 이나 정상으로 채우지 않는다.**
 
+### 2.3 필요한 조각만 보여 주기 (`parts`)
+
+AI 분석 탭은 질문과 관계있는 조각만 보여 준다. 패널은 받은 이름의 조각만 그리고 나머지는 숨긴다. 모르는 이름은 무시한다. 모니터링 탭은 `parts` 를 넘기지 않으므로 그대로 전체가 보인다.
+
+| key | 조각 | 보이는 것 |
+|---|---|---|
+| `production-process` | `lines` | 라인 카드 (`selection.lines` 가 있으면 그 라인만) |
+| `production-process` | `flow` | 검사 흐름 |
+| `infra-pipeline` | `stage` | 파이프라인 단계와 선택한 단계의 상세 |
+| `infra-overview` | `values` · `pods` | 고른 영역의 값 · 파드 (`selection.workload` 가 있으면 그 워크로드만) |
+| `infra-incidents` | `facts` | 장애 제목 · 관측 사실 · 원인 추정 |
+
+- 빌려준 실제 요소(`lend`)는 지우지 않고 `data-off` 로 숨겼다가 `unmount()` 때 되돌린다.
+- AI 분석 탭의 화면은 보기 전용이다 (`inert`). 누르는 기능은 원래 탭에서 쓴다.
+- 조각 이름을 바꾸면 `llm_focus.py` 의 `_crop` 도 고친다.
+
 ## 3. 이동 대상 (모니터링 탭에서 열기)
 
 새 주소 형식을 만들지 않고 기존 `ZeroDefectNav.go(target)` 형식을 그대로 쓴다. 알림 · 장애 기록(`incidents.target`)과 같은 형식이다.
@@ -97,15 +114,18 @@ const panels = ZeroDefectPanels.match(question);
 
 ```
 event: focus
-data: {"panels": [{"key": "infra-overview", "selection": {"area": "node", "node": "zd-worker-03"}}],
+data: {"panels": [{"key": "infra-overview", "selection": {"area": "node", "node": "zd-worker-03"}, "parts": ["values"]}],
        "topics": ["resources"], "matched": ["메모리"],
        "facts": [{"n": 1, "mark": "①", "label": "메모리", "value": "평균 61% · 최고 92%",
                   "level": "warn", "source": "collected", "topic": "resources",
                   "anchors": ["area.node"], "hint": "확인 기준: 한 노드라도 80% 이상"}],
+       "visual": {"kind": "nodes", "limit": 80, "basis": "노드 용량", "rows": [{"name": "zd-worker-03", "cpu": 28, "memory": 83}]},
        "generated_at": 1797831000.0}
 ```
 
 - `panels[].key` 를 `ZeroDefectPanels.get(key)` 로 찾고, `selection` 을 `render` 의 `context.selection` 으로 넘긴다.
+- `panels[].parts` 는 `context.parts` 로 넘긴다 (2.3).
+- `visual` 은 '한눈에 보기' 창의 그림 값이다. 서버가 실제 값으로 만들고 `llm-visual.js` 가 `kind` 에 맞게 그린다 (LLM 이 만들지 않는다). 값을 못 읽었으면 `null` 이고 표만 보여 준다.
 - `facts[].mark` 는 답변 글의 번호와 같다 (요청에 `"cite": true` 일 때 LLM 이 문장 끝에 붙인다).
 - `facts[].anchors` 는 그 값이 있는 자리(`data-anchor`) 후보다. 앞에서부터 화면에 실제로 있는 것 하나에 번호를 띄우고, 없으면 글로만 보여 준다. `hint` 는 값의 뜻 · 기준이다.
 - `source`: `collected` · `missing`. `missing` 은 정상이 아니라 확인할 수 없는 값이다.

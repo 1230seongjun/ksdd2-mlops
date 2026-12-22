@@ -39,11 +39,16 @@ ALL_TOPICS = ("risk", "lines", "resources")
 LINE = re.compile(r"(?:line|라인)\s*-?\s*0*(\d{1,3})(?!\d|\s*(?:개|건|대|분|시간|%))|(?<!\d)0*(\d{1,3})\s*(?:번|호)?\s*라인|(?<![a-z0-9-])l-?0*(\d{1,3})(?![a-z0-9])")
 
 
+def lines_of(q: str) -> list[str]:
+    """질문에 나온 라인 코드 (나온 순서, 중복 없이)."""
+    return list(dict.fromkeys(f"line-{int(next(g for g in m.groups() if g))}" for m in LINE.finditer(q.lower())))
+
+
 def line_of(q: str) -> str | None:
     """'line-01' · '라인 1' · '1번 라인' · '1라인' · 'L1' → 'line-1' (DB 의 라인 코드 형식).
     서로 다른 라인을 둘 이상 물으면 None: 하나로 좁히지 않고 전체 라인을 근거로 쓴다."""
-    codes = {f"line-{int(next(g for g in m.groups() if g))}" for m in LINE.finditer(q.lower())}
-    return codes.pop() if len(codes) == 1 else None
+    codes = lines_of(q)
+    return codes[0] if len(codes) == 1 else None
 
 
 # ---------------------------------------------------------------- 질문 속 대상 찾기 (노드 · 워크로드 · 파드 · PVC)
@@ -134,6 +139,27 @@ def _room_text(usages: list[dict], limits: dict | None) -> str | None:
     used_cpu, used_memory = sum(u["cpu_cores"] for u in usages), sum(u["memory_bytes"] for u in usages)
     return (f"CPU {max(0, cpu - used_cpu):.2f}코어 남음 (제한 {cpu:g}코어의 {used_cpu / cpu * 100:.0f}% 사용) · "
             f"메모리 {max(0, memory - used_memory) / 2**30:.1f}GiB 남음 (제한 {memory / 2**30:.1f}GiB의 {used_memory / memory * 100:.0f}% 사용)")
+
+
+def target_usage(targets: dict[str, str], inventory: dict, usage: dict) -> dict | None:
+    """질문이 가리킨 노드 · 워크로드의 CPU · 메모리 사용률 그림 값. 분모(노드 용량 · 파드 제한)가 없으면 None."""
+    pick = lambda key, name: next((x for x in inventory.get(key) or [] if x["name"] == name), None)   # noqa: E731
+    if node := pick("nodes", targets.get("node")):
+        used = (usage.get("nodes") or {}).get(node["name"]) or {}
+        pairs = [(used.get("cpu_cores"), node.get("allocatable_cpu_cores")), (used.get("memory_bytes"), node.get("allocatable_memory_bytes"))]
+        name, basis = node["name"].split(".")[0], "노드 용량"
+    elif workload := pick("workloads", targets.get("workload")):
+        name, basis, limits = workload["name"], "파드 제한", workload.get("limits") or {}
+        names = [p["name"] for p in inventory.get("pods") or [] if _belongs(p, name) and ("pod" not in targets or p["name"] == targets["pod"])]
+        usages = [u for n in names if (u := (usage.get("pods") or {}).get(n))]
+        pairs = [(sum(u[key] for u in usages) if usages else None, (limits.get(limit) or 0) * len(usages))
+                 for key, limit in (("cpu_cores", "cpu"), ("memory_bytes", "memory"))]
+    else:
+        return None
+    if any(used is None or not total for used, total in pairs):
+        return None
+    cpu, memory = (used / total * 100 for used, total in pairs)
+    return {"kind": "nodes", "limit": USAGE_WARN * 100, "basis": basis, "rows": [{"name": name, "cpu": cpu, "memory": memory}]}
 
 
 def _belongs(pod: dict, workload: str) -> bool:
@@ -268,6 +294,8 @@ def target_anchors(label: str, targets: dict[str, str], inventory: dict) -> list
         return ["area.node"]
     if "pod" in targets:
         return [f"instance.{targets['pod']}", "area.node"]
+    if "workload" not in targets:
+        return ["area.node"]
     pods = [p["name"] for p in inventory.get("pods") or [] if _belongs(p, targets.get("workload", "")) and p["health"] not in ("succeeded", "failed")]
     return [*(f"instance.{name}" for name in pods), "area.node"]
 
@@ -384,18 +412,75 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
     return facts, notes, title
 
 
+STEP_STATE = {"succeeded": "done", "failed": "hit", "running": "now"}
+
+
+def training_visuals(runs: list[dict], rollouts: list[dict], live: tuple[dict, list[str]] | None, now: datetime) -> dict[str, dict]:
+    """재학습 단계 그림(steps)과 새 모델 시험 그림(trial)의 값. 인자는 training_facts 와 같다."""
+    out: dict[str, dict] = {}
+    run = next((r for r in runs if r["status"] in ("queued", "running")), None) or (runs[0] if runs else None)
+    if run:
+        steps = {s["key"]: s for s in run["steps"]}
+        status = lambda key: (steps.get(key) or {}).get("status")   # noqa: E731
+        weekly, busy = run["kind"] == "weekly", run["status"] in ("queued", "running")
+        parts = [status(k) for k in ("anomaly", *(("classifier",) if weekly else ()))]
+        train = next((s for s in ("failed", "running") if s in parts), "succeeded" if all(p == "succeeded" for p in parts) else None)
+        rows = [("데이터", STEP_STATE.get(status("data"), "wait"), ""), ("학습", STEP_STATE.get(train, "wait"), "")]
+        if weekly:
+            result = str((steps.get("register") or {}).get("detail") or "")
+            missed, added = "기준 미달" in result, "후보 등록" in result
+            rows += [("품질 검사", "hit" if missed else "done" if added else STEP_STATE.get(status("register"), "wait"), "기준 미달" if missed else "통과" if added else ""),
+                     ("새 후보", "done" if added else "wait", "등록됨" if added else ""), ("운영 반영", "wait", "사람이 결정")]
+        out["steps"] = {"kind": "steps", "tone": "warn" if run["status"] == "failed" else "ok" if run["status"] == "succeeded" else "none",
+                        "title": f"{RUN_KIND[run['kind']]} 학습 {RUN_LABEL[run['status']]}",
+                        "sub": _when(run["started_at"] if busy else run["finished_at"] or run["created_at"]) or "",
+                        "rows": [{"label": label, "state": state, "note": note} for label, state, note in rows]}
+    last = rollouts[0] if rollouts else None
+    if not last or last["status"] != "canary":
+        out["trial"] = {"kind": "trial", "state": "none"}
+    elif live:
+        result = live[0]
+        model = (result.get("models") or {}).get(result["compared_by"]) or {}
+        test, stable, need = model.get("canary") or {}, model.get("stable") or {}, result["rules"]["min_samples"]
+        samples = min(test.get("samples") or 0, stable.get("samples") or 0)
+        waiting = (last.get("result") or {}).get("verdict") == "passed"
+        rows = [{"label": label, "test": test[key] * scale, "stable": stable[key] * scale, "unit": unit}
+                for label, key, scale, unit in (("불량 판정 비율", "defect_rate", 100, "%"), ("평균 검사 시간", "latency_ms", 1, "ms"))
+                if test.get(key) is not None and stable.get(key) is not None]
+        left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0
+        out["trial"] = {"kind": "trial", "state": "passed" if waiting else "short" if samples < need else "running",
+                        "samples": samples, "need": need, "left": round(max(0, left)), "rows": rows}
+    return out
+
+
 def estimate_tokens(text: str) -> int:
     """LLM 입력 길이를 넉넉하게 어림한다 (한글 · 숫자 1, 나머지 0.5). 정확한 값은 LLM 서버만 안다."""
     return int(sum(1 if "가" <= ch <= "힣" or ch.isdigit() else 0.5 for ch in text)) + 1
 
 
+def _crop(panels: list[dict], q: str, lines: list[str]) -> list[dict]:
+    """패널마다 질문에 필요한 조각(parts)만 고른다. 조각 이름은 docs/monitoring-panel-contract.md 2.3"""
+    for p in panels:
+        if p["key"] == "production-process":
+            p["parts"] = ["lines"] if lines or re.search(r"라인|line", q) else ["flow"]
+            if lines and p["parts"] == ["lines"]:
+                p["selection"]["lines"] = lines
+        elif p["key"] == "infra-overview":
+            asks_pods = {"workload", "pod"} & p["selection"].keys() or re.search(PODS, q)
+            p["parts"] = ["values", "pods"] if asks_pods and p["selection"].get("area") == "node" else ["values"]
+        elif p["key"] in ("infra-pipeline", "infra-incidents"):
+            p["parts"] = ["stage"] if p["key"] == "infra-pipeline" else ["facts"]
+    return panels
+
+
 def focus(question: str, *, admin: bool, topic: str | None = None, inventory: dict | None = None) -> dict:
-    """{"panels": [{"key", "selection"}], "topics": [...], "line": 코드 | None, "matched": [질문에서 맞은 말], "targets": {종류: 이름}}
+    """{"panels": [{"key", "selection"}], "topics": [...], "line": 코드 | None, "lines": [질문 속 라인], "matched": [질문에서 맞은 말], "targets": {종류: 이름}}
     inventory: monitoring.inventory() 결과 (관리자 질문만). 실제 이름과 맞춰 대상을 고른다."""
     if topic:   # 화면 버튼: 주제가 이미 정해졌다
-        return {"panels": [{"key": k, "selection": dict(s)} for k, s in TOPIC_PANELS[topic]], "topics": [topic], "line": None, "matched": [], "targets": {}}
+        panels = [{"key": k, "selection": dict(s)} for k, s in TOPIC_PANELS[topic]]
+        return {"panels": _crop(panels, "라인", []), "topics": [topic], "line": None, "lines": [], "matched": [], "targets": {}}
     q = question.lower()
-    line = line_of(q)
+    line, lines = line_of(q), lines_of(q)
     targets, words = targets_of(question, inventory) if admin and inventory else ({}, [])
     for word in words:   # '모델 서버' 의 '서버' 처럼 이름에 든 말은 키워드로 다시 세지 않는다
         q = q.replace(word, " ")
@@ -427,7 +512,9 @@ def focus(question: str, *, admin: bool, topic: str | None = None, inventory: di
             selection["instance"] = name   # 패널이 그 파드를 눌린 상태로 보여 준다
         if "resources" not in topics:
             topics.append("resources")
+    if line and len(panels) == 1:   # 라인 하나만 물으면 그 라인의 추세를 같이 본다
+        pick("production-quality-trend", {"line": line})
     matched += [w for w in words if w not in matched]
     if not topics:
         topics = list(ALL_TOPICS) if admin else ["lines"]
-    return {"panels": panels, "topics": topics, "line": line, "matched": matched, "targets": targets}
+    return {"panels": _crop(panels, question.lower(), lines), "topics": topics, "line": line, "lines": lines, "matched": matched, "targets": targets}

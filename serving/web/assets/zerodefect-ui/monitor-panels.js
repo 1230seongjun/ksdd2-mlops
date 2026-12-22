@@ -320,7 +320,10 @@ window.ZeroDefectMonitorPanels = (() => {
       node: {st: nodes ? worst(nodes.map(n => !n.ready ? 'fault' : n.pressure?.length ? 'warn' : 'ok')) : podman ? fresh(targets.length ? (targets.some(t => t.health === 'down') ? 'fault' : 'ok') : 'neutral') : 'neutral',
         facts: nodes ? [fact('Ready 노드', `${nodes.filter(n => n.ready).length} / ${nodes.length}`, 'collected'),
           fact('압박 상태', nodes.filter(n => n.pressure?.length).map(n => `${n.name}: ${n.pressure.join(',')}`).join(' · ') || '없음', 'collected'),
-          fact('CPU · 메모리 사용량', res?.usage?.status === 'ok' ? '자원 화면 참조' : null, 'collected', res?.usage?.reason || ''),
+          ...[['CPU 사용량', 'cpu_cores', 'allocatable_cpu_cores'], ['메모리 사용량', 'memory_bytes', 'allocatable_memory_bytes']].map(([label, used, total]) => {
+            const each = nodes.map(n => [n.name.split('.')[0], res?.usage?.nodes?.[n.name]?.[used] / n[total]]).filter(([, r]) => Number.isFinite(r)).sort((a, b) => b[1] - a[1]);
+            return fact(label, each.length ? `최고 ${pct(each[0][1], 1, 0)}` : null, 'collected', each.length ? each.map(([name, r]) => `${name} ${pct(r, 1, 0)}`).join(' · ') : res?.usage?.reason || '');
+          }),
           fact('역할', [...new Set(nodes.flatMap(n => n.roles))].join(', '), 'collected')]
           : podman ? [fact('컨테이너 응답 (수집 대상)', targets.length ? `${up} / ${targets.length}` : null, 'collected', 'Podman 컨테이너 · Prometheus up'),
             fact('Node Ready · Pod · Replica · HPA', '해당 없음', 'collected', 'DEV Podman (Kubernetes 객체 없음)'),
@@ -467,7 +470,8 @@ window.ZeroDefectMonitorPanels = (() => {
           note: (M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]) ? `${(M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).label}: ${(M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).note || (M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).value}` : ''}))
         : [{label: '핵심 영역', value: '모두 정상', src: 'collected', note: '서비스 · 파이프라인 · 모델 · 저장 (수집 대상 응답 · 단계 상태 · 저장 공간)'}])
         : M[area].facts;
-      const insts = ['incident', 'net', 'deploy'].includes(area) ? [] : instances(d, area);
+      const part = o.parts || null;   // 필요한 조각만: values(판단 근거) · pods(실행 인스턴스). 없으면 전부
+      const insts = ['incident', 'net', 'deploy'].includes(area) || part && !part.includes('pods') ? [] : instances(d, area).filter(x => !part || !o.workload || x.group === o.workload);
       const groups = new Map(); for (const x of insts) { if (!groups.has(x.group)) groups.set(x.group, []); groups.get(x.group).push(x); }
       const pick = insts.find(x => x.id === o.instance);
       const hexPts = Array.from({length: 6}, (_, i) => [18 + 16 * Math.cos((i * 60 - 30) * Math.PI / 180), 20 + 16 * Math.sin((i * 60 - 30) * Math.PI / 180)].map(v => v.toFixed(1)).join(',')).join(' ');
@@ -478,15 +482,15 @@ window.ZeroDefectMonitorPanels = (() => {
           const t = svgEl('text', {x: 18, y: 24, 'text-anchor': 'middle'}); t.textContent = x.st === 'ok' ? i + 1 : SYM[x.st]; sv2.append(t); b.append(sv2); return b; })),
         h('small', {className: `st-${worst(xs.map(x => x.st))}`, textContent: `${xs.filter(x => x.st === 'ok').length}/${xs.length}`})));
       const right = h('div', {className: 'mp-area-col'},
-        h('div', {className: 'mp-area-head'}, h('h5', {textContent: name}), h('span', {className: `mp-badge st-${area === 'all' ? all : M[area].st}`, textContent: area === 'all' ? `${SYM[all]} ${all === 'neutral' ? '확인 필요' : ST_TEXT[all]}` : `${SYM[M[area].st]} ${ST_TEXT[M[area].st]}`}),
+        h('div', {className: 'mp-area-head', 'data-anchor': part ? `area.${area}` : null}, h('h5', {textContent: name}), h('span', {className: `mp-badge st-${area === 'all' ? all : M[area].st}`, textContent: area === 'all' ? `${SYM[all]} ${all === 'neutral' ? '확인 필요' : ST_TEXT[all]}` : `${SYM[M[area].st]} ${ST_TEXT[M[area].st]}`}),
           o.onDetail && area !== 'all' ? h('button', {type: 'button', className: 'mp-link', textContent: '상세 열기 →', onclick: () => o.onDetail(area)}) : ''),
         area === 'all' && minorMissing.length ? h('p', {className: 'mp-note mp-minor', 'data-anchor': 'area.minor-missing'}, `비핵심 미수집: ${minorMissing.map(([, n]) => n).join(' · ')} — 전체 판단에 넣지 않음 (영역을 눌러 사유 확인)`) : '',
         h('dl', {className: 'mp-facts'}, ...facts.map(f => h('div', {'data-src': f.src, 'data-anchor': `fact.${area}.${f.label}`},
           h('dt', {textContent: f.label}), h('dd', {textContent: f.value}), h('small', {textContent: [f.src === 'missing' ? '미수집' : '', f.note].filter(Boolean).join(' · ')})))),
         insts.length ? h('div', {className: 'mp-insts'}, h('p', {className: 'mp-sub', textContent: `실행 인스턴스 · ${insts[0].kind === 'Pod' ? 'Kubernetes Pod' : 'Prometheus 수집 대상 기준 (K8s 미연결: Pod · 노드 배치 미수집)'}`}), ...hexRows,
           pick ? h('div', {className: 'mp-inst-detail', role: 'status'}, h('b', {textContent: pick.id}), ...pick.lines.map(t => h('span', {textContent: t}))) : '')
-          : ['incident', 'net', 'deploy'].includes(area) ? '' : h('p', {className: 'mp-note', textContent: '이 영역의 실행 인스턴스 수집 근거 없음'}));
-      return h('div', {className: 'mp-infra'}, left, right);
+          : part || ['incident', 'net', 'deploy'].includes(area) ? '' : h('p', {className: 'mp-note', textContent: '이 영역의 실행 인스턴스 수집 근거 없음'}));
+      return part ? right : h('div', {className: 'mp-infra'}, left, right);
     },
     items(d, o, src) {
       const M = areaModel(d), out = {};
@@ -517,7 +521,7 @@ window.ZeroDefectMonitorPanels = (() => {
         const det = h('details', {className: 'mp-inc-past'}, h('summary', {textContent: `지난 장애 기록 ${list.length}건 (모두 조건 해소) — 펼쳐서 원인 · 타임라인 보기`}));
         det.addEventListener('toggle', () => { if (det.open) o._set({incident: String(list[0].id)}); });
         return h('div', {className: 'mp-inc'}, h('p', {className: 'mp-inc-none', 'data-anchor': 'incident.active'}, h('span', {className: 'mp-badge st-ok', textContent: `${SYM.ok} 활성 장애 없음`}),
-          h('small', {textContent: `장애 기록(incidents) 기준 · ${fmtTime(d.recent.generated_at || new Date().toISOString())}`})), det, links);
+          h('small', {textContent: `장애 기록(incidents) 기준 · ${fmtTime(d.recent.generated_at || new Date().toISOString())}`})), ...(o.parts ? [] : [det, links]));
       }
       const i = d.incident, kp = d.overview?.pipeline?.kpis;
       const pickBar = h('div', {className: 'mp-inc-pick', role: 'group', 'aria-label': '최근 장애'}, ...list.map(x => h('button', {type: 'button', className: `mp-seg st-${x.status === 'resolved' ? 'ok' : x.severity === 'critical' ? 'fault' : 'warn'}`,
@@ -534,11 +538,12 @@ window.ZeroDefectMonitorPanels = (() => {
       const evText = e => e.kind === 'change' && e.detail?.object ? `${e.detail.object} ${e.detail.from ?? ''} → ${e.detail.to ?? ''}`
         : Object.entries(e.detail || {}).map(([k, v]) => `${DETAIL_KO[k] || k} ${evVal(k, v)}`).join(' · ');
       const closeBtn = !active ? h('button', {type: 'button', className: 'mp-link', textContent: '지난 장애 접기', onclick: () => o._set({incident: null})}) : '';
-      return h('div', {className: 'mp-inc'}, h('div', {className: 'mp-inc-top'}, pickBar, closeBtn),
+      const cut = o.parts?.includes('facts');   // 필요한 조각만: 제목 · 관측 사실 · 원인 추정
+      return h('div', {className: 'mp-inc'}, cut ? '' : h('div', {className: 'mp-inc-top'}, pickBar, closeBtn),
         h('div', {className: 'mp-inc-head', 'data-anchor': `incident.${i.id}`}, h('span', {className: `mp-badge st-${st}`, textContent: `${SYM[st]} ${i.status === 'resolved' ? '조건 해소' : i.status === 'acknowledged' ? '확인됨' : '열림'} · ${i.severity === 'critical' ? '심각' : '경고'}`}),
           h('b', {textContent: `#${i.id} ${i.title}`}), h('small', {textContent: `${t(i.started_at)} 시작${i.resolved_at ? ` · ${t(i.resolved_at)} 조건 해소` : ''} · ${i.stage_label || i.stage || ''} · 영향 단계 ${(i.impact?.stages || []).join(', ') || '없음'} · 규칙 ${(i.rules || []).join(', ')} · ${i.occurrences}회`})),
-        h('div', {className: 'mp-inc-grid'}, listOf('incident.facts', '관측 사실', i.facts, 'facts'), listOf('incident.suspected', '원인 추정 (확정 아님)', i.suspected, 'suspected'), listOf('incident.unverified', '확인하지 못한 것', i.unverified, 'unverified')),
-        h('div', {className: 'mp-inc-cols'},
+        h('div', {className: 'mp-inc-grid'}, listOf('incident.facts', '관측 사실', i.facts, 'facts'), listOf('incident.suspected', '원인 추정 (확정 아님)', i.suspected, 'suspected'), cut ? '' : listOf('incident.unverified', '확인하지 못한 것', i.unverified, 'unverified')),
+        cut ? '' : h('div', {className: 'mp-inc-cols'},
           h('ol', {className: 'mp-timeline', 'data-anchor': 'incident.timeline', 'aria-label': '장애 타임라인 (실제 기록 시각)'},
             ...[['시작', i.started_at, 'fault'], ['감지', i.detected_at, 'warn'], ['확인', i.acknowledged_at, 'neutral'], ['조건 해소', i.resolved_at, 'ok']].filter(x => x[1]).map(([k, at, s2]) => ({at, node: h('li', {className: `st-${s2}`}, h('time', {textContent: t(at)}), h('b', {textContent: k}))}))
               .concat(evs.map(e => ({at: e.at, node: h('li', {className: 'st-neutral'}, h('time', {textContent: t(e.at)}), h('b', {textContent: EVENT_KO[e.kind] || e.kind}), h('small', {textContent: evText(e), title: JSON.stringify(e.detail || {})}))})))
@@ -547,7 +552,7 @@ window.ZeroDefectMonitorPanels = (() => {
             h('p', {className: 'mp-note', textContent: '조건 해소 · Pod 재생성만으로 정상화로 보지 않는다. 처리량 · Queue · 실패율이 돌아왔는지 같이 본다.'}),
             h('dl', {className: 'mp-facts'}, ...[['접수 · 완료 (건/분)', kp ? `${n0(kp.intake_per_min)} · ${n0(kp.throughput_per_min)}` : null], ['Queue Ready', kp ? `${n0(kp.queue_ready)}건` : null],
               ['처리 실패율', kp?.failure_rate != null ? pct(kp.failure_rate, 1) : null], ['E2E p95', kp?.e2e_p95_seconds != null ? `${kp.e2e_p95_seconds.toFixed(1)}초` : null], ['요청 ID 대조', null]]
-              .map(([k, v]) => h('div', {'data-src': v == null ? 'missing' : 'collected'}, h('dt', {textContent: k}), h('dd', {textContent: v ?? '미수집'}), h('small', {textContent: v == null ? (k === '요청 ID 대조' ? '자동 대조 없음 · 수동 확인' : '미수집') : `${fmtTime(d.overview.generated_at)} 기준`})))))), links);
+              .map(([k, v]) => h('div', {'data-src': v == null ? 'missing' : 'collected'}, h('dt', {textContent: k}), h('dd', {textContent: v ?? '미수집'}), h('small', {textContent: v == null ? (k === '요청 ID 대조' ? '자동 대조 없음 · 수동 확인' : '미수집') : `${fmtTime(d.overview.generated_at)} 기준`})))))), cut ? '' : links);
     },
     items(d, o, src) {
       const i = d.incident; if (!i) return {};
@@ -687,9 +692,10 @@ window.ZeroDefectMonitorPanels = (() => {
       render(el, context = {}) {
         el.__zdPanel?.unmount();
         const sel = context.selection || {};
-        const {line, trendMinutes, anchor: highlight, area, instance, incident} = sel;
+        const {line, trendMinutes, anchor: highlight, area, instance, incident, workload} = sel;
         el.__zdPanel = render(k, el, {line: line ? (String(line).startsWith('line-') ? line : `line-${line}`) : 'all', trendMinutes: trendMinutes || 60, highlight,
-          ...(area ? {area} : {}), ...(instance ? {instance} : {}), ...(incident ? {incident: String(incident)} : {})});
+          ...(area ? {area} : {}), ...(instance ? {instance} : {}), ...(incident ? {incident: String(incident)} : {}), ...(workload ? {workload} : {}),
+          ...(context.parts?.length ? {parts: context.parts} : {})});
         return el.__zdPanel;
       }});
     // 공정도는 모니터링 화면 안의 실시간 재현(noc.js)이라 다른 곳에 그리지 않고 '모니터링 탭에서 열기'만 준다 (위치 표시는 그 화면 안)

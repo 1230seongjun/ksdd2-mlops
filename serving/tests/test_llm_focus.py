@@ -25,7 +25,7 @@ def test_line_codes_are_normalized():
 def test_line_words_and_counts_open_production_panels():
     for q in ("line 상태 어때?", "line-01, line-02 비교해줘", "라인 5개 다 괜찮아?"):
         result = llm_focus.focus(q, admin=True)
-        assert (result["panels"], result["topics"]) == ([{"key": "production-process", "selection": {}}], ["lines"]), q
+        assert (keys(result), result["topics"], result["panels"][0]["parts"]) == (["production-process"], ["lines"], ["lines"]), q
     result = llm_focus.focus("최종 정상개수 보여줘", admin=True)
     assert (keys(result), result["topics"]) == (["production-kpi"], ["lines"])
     assert "production-process" not in keys(llm_focus.focus("line 파드 어때?", admin=True))
@@ -42,7 +42,7 @@ def test_line_question_selects_line_panels_and_topic():
 
 def test_admin_infra_question_narrows_topics():
     result = llm_focus.focus("큐가 쌓이고 처리가 느려요", admin=True)
-    assert result["panels"] == [{"key": "infra-pipeline", "selection": {}}]
+    assert result["panels"] == [{"key": "infra-pipeline", "selection": {}, "parts": ["stage"]}]
     assert result["topics"] == ["risk"]
 
 
@@ -111,9 +111,9 @@ def test_table_is_rebuilt_only_when_names_change():
 
 def test_target_selects_panel_and_topic():
     result = llm_focus.focus("node-a 메모리 괜찮아?", admin=True, inventory=CLUSTER)
-    assert result["panels"] == [{"key": "infra-overview", "selection": {"area": "node", "node": "node-a.example"}}]
+    assert result["panels"] == [{"key": "infra-overview", "selection": {"area": "node", "node": "node-a.example"}, "parts": ["values"]}]
     result = llm_focus.focus("대화 서버 어때?", admin=True, inventory=CLUSTER)
-    assert result["panels"] == [{"key": "infra-overview", "selection": {"area": "node", "workload": "chat"}}]
+    assert result["panels"] == [{"key": "infra-overview", "selection": {"area": "node", "workload": "chat"}, "parts": ["values", "pods"]}]
     assert result["topics"] == ["resources"]
     assert llm_focus.focus("대화 서버 어때?", admin=False, inventory=CLUSTER)["targets"] == {}
 
@@ -222,7 +222,7 @@ def test_no_match_keeps_previous_behavior():
 
 def test_topic_button_uses_fixed_panels():
     result = llm_focus.focus("", admin=True, topic="resources")
-    assert result["panels"] == [{"key": "infra-overview", "selection": {"area": "node"}}]
+    assert result["panels"] == [{"key": "infra-overview", "selection": {"area": "node"}, "parts": ["values"]}]
     assert result["topics"] == ["resources"]
 
 
@@ -312,3 +312,43 @@ def test_training_facts_during_a_trial():
     assert "아직 기준에 못 미친 점: 검사 수 부족" in notes
     done = {**rollout, "status": "promoted", "finished_at": NOW}
     assert dict(f[:2] for f in llm_focus.training_facts([], [done], None, [], NOW)[0])["운영 모델"] == "이상 탐지 v8 · 결함 분류 v5"
+
+
+def test_only_needed_parts_are_shown():
+    panel = lambda q, **kw: llm_focus.focus(q, admin=True, **kw)["panels"][0]   # noqa: E731
+    one = llm_focus.focus("1번 라인 어때?", admin=True)
+    assert keys(one) == ["production-process", "production-quality-trend"]   # 라인 하나면 추세도 같이
+    assert (one["panels"][0]["parts"], one["panels"][0]["selection"]["lines"]) == (["lines"], ["line-1"])
+    assert panel("line-00, line-01 비교해줘")["selection"] == {"lines": ["line-0", "line-1"]}
+    assert panel("검사 흐름 보여줘")["parts"] == ["flow"]
+    assert panel("노드 메모리 어때?")["parts"] == ["values"]
+    assert panel("죽은 파드 있어?")["parts"] == ["values", "pods"]
+    assert panel("대화 서버 어때?", inventory=CLUSTER)["parts"] == ["values", "pods"]
+    assert panel("장애 있어?")["parts"] == ["facts"]
+
+
+def test_target_usage_needs_a_denominator():
+    node = {"name": "node-a.example", "allocatable_cpu_cores": 4, "allocatable_memory_bytes": 100}
+    inventory = {"nodes": [node], "workloads": [{"name": "chat", "limits": {"cpu": 2, "memory": 50}}, {"name": "free"}], "pods": [pod("chat-7d9f-aaa", "chat-7d9f")]}
+    usage = {"nodes": {"node-a.example": {"cpu_cores": 1, "memory_bytes": 90}}, "pods": {"chat-7d9f-aaa": {"cpu_cores": 1, "memory_bytes": 10}}}
+    rows = lambda **t: (llm_focus.target_usage(t, inventory, usage) or {}).get("rows")   # noqa: E731
+    assert rows(node="node-a.example") == [{"name": "node-a", "cpu": 25, "memory": 90}]
+    assert rows(workload="chat") == [{"name": "chat", "cpu": 50, "memory": 20}]
+    assert rows(workload="free") is None   # 제한이 없으면 비율을 만들지 않는다
+    assert llm_focus.target_usage({"node": "node-a.example"}, inventory, {}) is None
+
+
+def test_training_visuals():
+    states = lambda r: [(x["label"], x["state"]) for x in llm_focus.training_visuals([r], [], None, NOW)["steps"]["rows"]]   # noqa: E731
+    assert states(run()) == [("데이터", "done"), ("학습", "done"), ("품질 검사", "done"), ("새 후보", "done"), ("운영 반영", "wait")]
+    missed = states(run(register="이상 탐지: 기준 미달 (점수 하락)"))
+    assert missed[2:4] == [("품질 검사", "hit"), ("새 후보", "wait")]
+    assert llm_focus.training_visuals([], [], None, NOW) == {"trial": {"kind": "trial", "state": "none"}}   # 시험 중이 아니면 판단할 비교가 없다
+
+
+def test_every_panel_has_a_registered_part():
+    """서버가 보내는 조각 이름을 화면이 아는지."""
+    web = Path(__file__).resolve().parents[1] / "web/assets/zerodefect-ui"
+    noc, panels = ((web / f).read_text(encoding="utf-8") for f in ("noc.js", "monitor-panels.js"))
+    assert "const PARTS = {line: {lines: " in noc and "flow: [procMode, stage]" in noc and "infra: {stage: " in noc
+    assert "o.parts?.includes('facts')" in panels and "part.includes('pods')" in panels

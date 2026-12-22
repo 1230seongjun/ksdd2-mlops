@@ -146,6 +146,7 @@
   void infraPanels;
   // 다른 화면(AI 분석 탭)에 빌려준 그림: 보기 이름 → 돌려놓기. 빌려준 동안은 이 화면이 숨겨져 있어도 그 보기의 조회 · 그리기를 계속한다
   const lent = new Map();
+  let lentLines = null;   // 빌려준 화면에서 보일 라인 카드 (null = 전부)
   const onScreen = v => (v ? lent.has(v) : lent.size > 0) || !root.hidden && !root.closest('[hidden]') && (!v || view === v);
   function setView(k) {
     view = VIEWS.includes(k) ? k : 'line';
@@ -415,6 +416,7 @@
       c.setAttribute('aria-label', `${l.name}${l.virtual ? ' (가상)' : ''} · ${txt}${proc ? ` · ${proc[1]}` : ''} · 최근 ${data.lines?.window_minutes ?? 10}분 검사 ${l.processed}건, 불량률 ${rateTxt}, 재검토 대기 ${l.reviews}건, 최종 수신 ${l.last_seen ? ago(Date.now() - Date.parse(l.last_seen)) : '없음'}${selLine === l.line ? ' · 선택됨, 다시 누르면 전체' : ''}`);
       return c;
     });
+    for (const [i, c] of cards.entries()) c.toggleAttribute('data-off', !!lentLines && !lentLines.includes(ls[i].line));
     for (const id of [...CARDS.keys()]) if (!ls.some(l => l.line === id)) CARDS.delete(id);
     if (lineCards.children.length !== cards.length || cards.some((c, i) => lineCards.children[i] !== c)) lineCards.replaceChildren(...cards);
   }
@@ -1320,13 +1322,21 @@
 
   // ------------------------------------------------------------------ 다른 화면에 그림 빌려주기 (패널 등록부, docs/monitoring-panel-contract.md)
   // 복사하지 않고 실제 요소를 옮겨 보여 주고 unmount() 때 제자리로 돌려놓는다 → 값 · 모양 · 동작이 이 화면과 늘 같다
-  function lend(v, panel, host, {stage: wanted} = {}) {
+  // parts: 필요한 조각만 보인다 (없으면 전부). 나머지는 data-off 로 가렸다가 돌려줄 때 푼다
+  const PARTS = {line: {lines: [lineCards], flow: [procMode, stage]}, infra: {stage: [flow, tDetail]}};
+  const partsOf = v => v === 'line' ? [procMode, lineTabs, ctxBar, lineCards, stage, stageStrip.parentElement, steps] : [topoPanel.querySelector('.noc-topology-note'), flow, tDetail, tChart];
+  function lend(v, panel, host, {stage: wanted, lines} = {}, parts) {
     lent.get(v)?.();
     const mark = document.createComment(`${v} 그림 빌려줌`), before = v === 'line' ? selLine : selStage;
     panel.before(mark); host.classList.add('noc'); host.append(panel);
+    const shown = parts?.length ? parts.flatMap(name => PARTS[v][name] || []) : [];
+    if (shown.length) for (const node of partsOf(v)) node.toggleAttribute('data-off', !shown.includes(node));
+    if (v === 'line') lentLines = lines?.length ? lines : null;
     const giveBack = () => {
       if (lent.get(v) !== giveBack) return;
       lent.delete(v); mark.replaceWith(panel); host.classList.remove('noc');
+      for (const node of partsOf(v)) node.removeAttribute('data-off');
+      if (v === 'line') lentLines = null;
       if (v === 'line') selectLine(before); else selectStage(before);
       leave(); if (!onScreen()) for (const p of commonPolls) p.stop();
       render();
@@ -1335,16 +1345,17 @@
     if (v === 'line') selectLine('all'); else if (STAGE_IDS.includes(wanted)) selectStage(wanted);
     leave(); render();
     const got = () => v === 'line' ? data.lines : data.overview;
-    return {unmount: giveBack, async ready() {
+    const only = v === 'line' && parts?.includes('lines') ? codes => { if (lent.get(v) === giveBack) { lentLines = codes; renderLines(); } } : undefined;
+    return {unmount: giveBack, only, async ready() {
       for (let i = 0; i < 80 && !got() && lent.get(v) === giveBack; i++) await new Promise(done => setTimeout(done, 100));
       await new Promise(done => setTimeout(done, 60));   // render() 는 다음 프레임에 그린다
       return {rendered: !!got()};
     }};
   }
   window.ZeroDefectPanels?.register({key: 'production-process', title: '생산라인 · 검사 흐름', topics: ['공정', '공정도', '검사 흐름', '이상치 탐지', '결함 분류', 'p95', '설비'],
-    anchors: ['stage.receive', 'stage.anomaly', 'stage.classify'], target: {tab: 'monitor', view: 'overview', type: 'lines'}, render: (host, {selection} = {}) => lend('line', procPanel, host, selection)});
+    anchors: ['stage.receive', 'stage.anomaly', 'stage.classify'], target: {tab: 'monitor', view: 'overview', type: 'lines'}, render: (host, {selection, parts} = {}) => lend('line', procPanel, host, selection, parts)});
   window.ZeroDefectPanels?.register({key: 'infra-pipeline', title: '비동기 검사 파이프라인', topics: ['큐', 'queue', '대기열', '지연', '병목', '처리량', '파이프라인'],
-    anchors: ['pipe.queue', 'pipe.consumer', 'pipe.detail'], target: {tab: 'monitor', view: 'pipeline', type: 'stage'}, render: (host, {selection} = {}) => lend('infra', topoPanel, host, selection)});
+    anchors: ['pipe.queue', 'pipe.consumer', 'pipe.detail'], target: {tab: 'monitor', view: 'pipeline', type: 'stage'}, render: (host, {selection, parts} = {}) => lend('infra', topoPanel, host, selection, parts)});
 
   // 시연 도구 연동 (noc-demo.js 가 없으면 버튼도 없다 = 운영 배포에서 파일을 빼면 제외)
   window.ZeroDefectNoc = {
