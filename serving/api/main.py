@@ -15,6 +15,7 @@ from fastapi import FastAPI
 import alerts
 import incidents
 import metrics
+import obs_metrics
 import retrain_engine
 from deps import get_current_user
 from model_state import lifespan
@@ -29,6 +30,7 @@ app = FastAPI(
 )
 
 app.middleware("http")(metrics.record_predict_metrics)
+app.middleware("http")(obs_metrics.record_http_metrics)   # TX15 API HTTP 공통 지표
 app.include_router(metrics.router)
 
 ROUTERS = (system, auth, inspection, history, monitoring, chaos, lines, training, invite, llm, retrain)
