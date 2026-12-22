@@ -184,3 +184,72 @@ def test_infra_metric_reads_prometheus(alerts, monkeypatch):
     assert alerts._labels(7, queue) == {"alertname": "CustomQueueHigh", "team": "infra", "severity": "warning", "rule_id": "7", "stage": "queue"}
     prom["source"]["status"] = "unavailable"
     assert alerts.measure(None, queue)["unknown"]
+
+
+def test_open_incidents_are_not_shown_twice(alerts):
+    row = lambda id_, source, rules: {"id": id_, "title": str(id_), "severity": "warning", "source": source, "rules": rules, "facts": ["근거"], "started_at": "2026-12-22T04:45:00+00:00"}
+    rows = [row(1, "prometheus", ["QueueBacklog"]), row(2, "kubernetes", ["Unhealthy"]), row(3, "storage", ["StorageUsageHigh"])]
+    alarms = [{"name": "QueueBacklog", "state": "silenced"}]
+    assert [i["id"] for i in alerts.other_incidents(alarms, rows)] == [2, 3]
+    assert len(alerts.other_incidents(None, rows)) == 3   # Prometheus 를 못 읽어도 장애는 보인다
+
+
+def test_silence_targets_match_rules():
+    """여러 대상에서 따로 울리는 규칙(by (라벨))은 대상 하나만 무음할 수 있어야 한다."""
+    found = {}
+    for block in re.split(r"\n      - alert: ", RULES)[1:]:
+        by = re.search(r"max by \((\w+)\)", block)
+        if by:
+            found[block.split("\n", 1)[0].strip()] = by[1]
+    assert {**found, "ScrapeTargetDown": "job"} == constant("TARGETS")
+
+
+def test_steps_only_read_the_cluster():
+    blocks = re.split(r"\n      - alert: ", RULES)[1:]
+    assert all("          steps: |\n" in b for b in blocks if not b.startswith("Watchdog"))
+    commands = re.findall(r"^            \$ (.+)$", RULES, re.M)
+    allowed = r"kubectl (-n NAMESPACE )?(get|describe|logs|top|rollout history|exec rabbitmq-0 -- rabbitmqctl (list_queues|cluster_status))\b"
+    assert len(commands) > 50 and [c for c in commands if not re.match(allowed, c)] == []
+
+
+def test_steps_are_filled_for_the_alarm(alerts, monkeypatch):
+    rule = {"annotations": {"steps": "이유 확인\n$ kubectl -n NAMESPACE describe pod {{ $labels.pod }}\n설정 확인\n"}}
+    monkeypatch.setattr(alerts, "_k8s", {"ns": "stage"})
+    assert alerts._steps(rule, {"pod": "api-1"}) == [{"text": "이유 확인", "command": "kubectl -n stage describe pod api-1"}, {"text": "설정 확인", "command": None}]
+    monkeypatch.setattr(alerts, "_k8s", {})   # 로컬: 쓸 수 없는 명령은 보이지 않는다
+    assert [s["command"] for s in alerts._steps(rule, {"pod": "api-1"})] == [None, None]
+    assert alerts._steps(None, {}) == []
+
+
+def test_ack_does_not_carry_over_to_next_time(alerts):
+    alarm = {"id": "x", "started_at": NOW.isoformat()}
+    ack = lambda minutes, who=7: ("x", NOW + timedelta(minutes=minutes), "kim", who)
+    assert alerts.with_acks([alarm], [ack(-5)])[0]["ack"] is None           # 풀렸다가 다시 울린 경보
+    assert alerts.with_acks([alarm], [ack(5), ack(1, 8)], 7)[0]["ack"] == {"by": "kim", "at": (NOW + timedelta(minutes=5)).isoformat(), "mine": True}
+    assert not alerts.with_acks([alarm], [ack(5, 8)], 7)[0]["ack"]["mine"]
+
+
+def test_silence_one_target_only(alerts, monkeypatch):
+    rule = {"name": "ScrapeTargetDown", "severity": "warning", "annotations": {"title": "수집 대상 1대 응답 없음"}, "active": [{"labels": {"job": "loki"}}, {"labels": {"job": "alloy"}}]}
+    class Db(Conn):
+        __enter__ = lambda self: self
+        __exit__ = lambda self, *_: None
+    sent = []
+    monkeypatch.setattr(alerts.db, "connect_db", lambda: Db(("kim@example.com",), (1,)))
+    monkeypatch.setattr(alerts.observability, "alert_rules", lambda: {"rules": [rule]})
+    monkeypatch.setattr(alerts, "alertmanager", lambda: manager())
+    monkeypatch.setattr(alerts, "_am", lambda *a, **k: sent.append(a[2]))
+    alerts.create_silence(1, "infra", "ScrapeTargetDown", 60, "점검", "loki")
+    muted = {"status": {"state": "active"}, "startsAt": iso(hours=-1), "endsAt": iso(hours=1), "id": "1", "createdBy": "kim", "comment": "점검", **{"matchers": sent[0]["matchers"]}}
+    state = lambda job: alerts.alarm_state("infra", {"team": "infra", "alertname": "ScrapeTargetDown", "job": job}, NOW, manager(silences=[muted]))["state"]
+    assert (state("loki"), state("alloy")) == ("silenced", "active")
+    monkeypatch.setattr(alerts, "_system_titles", lambda: {"ScrapeTargetDown": "수집 대상 1대 응답 없음"})
+    assert alerts._silence_title(None, muted) == "수집 대상 1대 응답 없음 (loki)"
+    with pytest.raises(LookupError):
+        alerts.create_silence(1, "infra", "ScrapeTargetDown", 60, "점검", "없는 대상")
+
+
+def test_history_uses_screen_words(alerts):
+    plain = lambda title, fact: tuple(alerts._plain(title, fact, {"ScrapeTargetDown": "수집 대상 1대 응답 없음"}).values())
+    assert plain("ScrapeTargetDown (loki)", "경보 ScrapeTargetDown: loki 수집 실패 (127.0.0.1:3100) (값 0e+00)") == ("수집 대상 1대 응답 없음 (loki)", "loki 수집 실패 (127.0.0.1:3100)")
+    assert plain("Pod/api-1 Unhealthy", "K8s 이벤트 Unhealthy ×2") == ("Pod/api-1 Unhealthy", "K8s 이벤트 Unhealthy ×2")

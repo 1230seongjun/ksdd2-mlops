@@ -49,7 +49,7 @@
   if (first) team = first.id === 'infra' ? 'infra' : 'factory';
 
   async function send(method, path, body) {
-    const response = await fetch(API + path, {method, cache: 'no-store', signal: AbortSignal.timeout(15000), headers: body ? {'Content-Type': 'application/json'} : {}, body: body ? JSON.stringify(body) : undefined});
+    const response = await fetch(path.startsWith('/api/') ? path : API + path, {method, cache: 'no-store', signal: AbortSignal.timeout(15000), headers: body ? {'Content-Type': 'application/json'} : {}, body: body ? JSON.stringify(body) : undefined});
     const out = await response.json().catch(() => ({}));
     if (response.ok) return out;
     throw new Error(typeof out.detail === 'string' ? out.detail : response.status === 422 ? '입력값을 확인하세요.' : `요청에 실패했습니다 (HTTP ${response.status}).`);
@@ -92,15 +92,17 @@
       h('input', {type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v)}), h('span', {}, h('b', {textContent: text}), sub && h('small', {textContent: sub})))));
   }
 
-  function silenceDialog(target, title) {
-    const same = team === 'infra' ? data['infra/now']?.alarms?.filter(a => a.name === target).length || 0 : 0;   // 무음은 규칙 단위
-    let minutes = 60;
-    const reason = reasonBox('예: 2라인 점검 중'), end = h('p', {className: 'aa-hint'});
+  function silenceDialog(target, title, only = null) {   // only: 대상 하나(파드 · 노드 · 서비스). 없으면 규칙 전체
+    const same = team === 'infra' ? data['infra/now']?.alarms?.filter(a => a.name === target).length || 0 : 0;
+    let minutes = 60, scope = only;
+    const reason = reasonBox(team === 'infra' ? '예: 파드 교체 작업 중' : '예: 2라인 점검 중'), end = h('p', {className: 'aa-hint'});
     const tell = () => { end.textContent = `${clock(Date.now() + minutes * 60000)}에 자동으로 풀립니다. 그때도 문제가 남아 있으면 다시 울립니다.`; };
     tell();
     dialog(`무음 · ${title}`, [
-      choice('minutes', [[30, '30분'], [60, '1시간'], [120, '2시간'], [240, '4시간']], minutes, v => { minutes = v; tell(); }), end, same > 1 && h('p', {className: 'aa-hint', textContent: `같은 경보 ${same}건이 모두 무음됩니다.`}), field('이유', reason, '변경 이력에 남습니다.'),
-    ], {label: '무음 시작', submit: button => run(button, () => send('POST', '/silences', {team, target: String(target), minutes, reason: reason.value}), `${title} 무음을 시작했습니다.`)});
+      choice('minutes', [[30, '30분'], [60, '1시간'], [120, '2시간'], [240, '4시간']], minutes, v => { minutes = v; tell(); }), end,
+      only ? choice('scope', [[only, `${only}만`, '다른 대상에서 생기면 그대로 울립니다'], ['', '이 경보 전체', same > 1 ? `지금 울리는 ${same}건이 모두 무음됩니다` : '모든 대상이 무음됩니다']], only, v => { scope = v || null; })
+        : same > 1 && h('p', {className: 'aa-hint', textContent: `같은 경보 ${same}건이 모두 무음됩니다.`}), field('이유', reason, '변경 이력에 남습니다.'),
+    ], {label: '무음 시작', submit: button => run(button, () => send('POST', '/silences', {team, target: String(target), minutes, reason: reason.value, only: scope}), `${title} 무음을 시작했습니다.`)});
   }
 
   function reasonDialog(title, text, label, work, done, danger = false) {
@@ -187,6 +189,18 @@
 
   // ---------------------------------------------------------------- 지금
   const go = target => { if (!window.ZeroDefectNav?.go(target)) toast('이 화면을 열 수 없습니다.'); };
+  const ackLine = ack => h('p', {className: 'aa-ack'}, badge('ok', '확인함'), `${ack.by} · ${clock(ack.at)}`);
+  const ackButton = a => a.ack?.mine ? '' : btn(a.ack ? '이어받기' : '확인', async e => {
+    const m = await run(e.currentTarget, () => send('POST', '/ack', {team, alarm: a.id}), `${a.title} 경보를 맡았습니다.`); if (m) toast(m);
+  }, a.ack ? 'secondary' : 'primary', {'data-key': `ack-${a.id}`, title: a.ack ? '내가 이어서 대응합니다' : '내가 대응한다고 알립니다. 경보는 계속 표시됩니다'});
+  function steps(a) {   // 확인 순서와 조회 명령 (규칙 파일의 steps). 상태를 바꾸는 명령은 없다
+    return fold(`steps-${a.id}`, `확인 순서 ${a.steps.length}단계`, h('ol', {className: 'aa-steps'}, a.steps.map(s => h('li', {}, h('span', {textContent: s.text}),
+      s.command && h('div', {className: 'aa-cmd'}, h('code', {textContent: s.command, translate: false}), btn('복사', async e => {
+        const button = e.currentTarget;
+        try { await navigator.clipboard.writeText(s.command); } catch { getSelection().selectAllChildren(button.previousSibling); return toast('복사할 수 없어 명령을 선택해 두었습니다. Ctrl+C를 누르세요.'); }
+        button.textContent = '복사됨'; setTimeout(() => { button.textContent = '복사'; }, 1500);
+      }))))));
+  }
   function alarmRow(a, hidden = []) {
     const target = a.rule_id ?? a.name;   // 화면에서 만든 경보는 번호, Prometheus 규칙은 이름
     return h('li', {className: `aa-alarm ${a.severity === 'critical' ? 'st-fault' : 'st-warn'}`},
@@ -194,18 +208,27 @@
         h('div', {className: 'aa-alarm-title'}, severity(a.severity), h('b', {textContent: a.title}), h('small', {textContent: `${since(a.started_at)} · ${clock(a.started_at)}부터${a.stage_label ? ` · ${a.stage_label}` : ''}`})),
         h('p', {textContent: a.summary}),
         a.action && h('p', {className: 'aa-do'}, h('b', {textContent: '할 일'}), a.action),
+        a.ack && ackLine(a.ack),
+        a.steps?.length ? steps(a) : '',
         a.unmuted_at && h('p', {className: 'aa-again', textContent: `${clock(a.unmuted_at)}에 무음이 끝났지만 계속 울리고 있습니다. 원인을 확인하세요.`}),
         hidden.length ? fold(`hidden-${a.id}`, `이 경보 때문에 알리지 않는 경고 ${hidden.length}건`, h('ul', {className: 'aa-plain'}, hidden.map(x => h('li', {textContent: `${x.title} · ${x.summary}`})))) : ''),
-      h('div', {className: 'aa-alarm-side'},
+      h('div', {className: 'aa-alarm-side'}, ackButton(a),
         team === 'factory' ? btn('검사 이력', () => go({tab: 'history', type: 'lines'}))
-          : a.stage ? btn('단계 상세', () => go({tab: 'monitor', view: 'pipeline', type: 'stage', id: a.stage})) : '',
-        btn('무음', () => silenceDialog(target, a.title), 'secondary', {'data-key': `mute-${a.id}`, disabled: a.state === 'unknown'})));
+          : a.stage ? btn('단계 상세', () => go({tab: 'monitor', view: 'pipeline', type: 'stage', id: a.stage})) : a.link ? btn('인프라 보기', () => go(a.link)) : '',
+        btn('무음', () => silenceDialog(target, a.title, a.only), 'secondary', {'data-key': `mute-${a.id}`, disabled: a.state === 'unknown'})));
+  }
+
+  const incidentButton = i => btn('장애 상세', () => go({tab: 'monitor', view: 'incidents', type: 'incident', id: String(i.id)}), 'secondary', {'data-key': `inc-${i.id}`});
+  function incidentCard(list) {   // 경보 기준에는 없지만 시스템이 기록한 열린 장애 (인프라만). 종에도 같은 것이 뜬다
+    return card(`열린 장애 ${list.length}`, '경보 기준에는 없지만 시스템이 감지한 문제', h('ul', {className: 'aa-rows'}, list.map(i => h('li', {},
+      h('div', {}, h('span', {className: 'aa-alarm-title'}, severity(i.severity), h('b', {textContent: i.title}), h('small', {textContent: `${since(i.started_at)} · ${clock(i.started_at)}부터`})), h('small', {textContent: i.summary}), i.acknowledged_at && ackLine({by: i.acknowledged_by || '알 수 없음', at: i.acknowledged_at})),
+      h('div', {className: 'aa-alarm-side'}, !i.acknowledged_at && btn('확인', async e => { const m = await run(e.currentTarget, () => send('POST', `/api/monitoring/incidents/${i.id}/acknowledge`), `${i.title} 장애를 맡았습니다.`); if (m) toast(m); }, 'secondary', {'data-key': `iack-${i.id}`}), incidentButton(i))))), list.some(i => i.source === 'kubernetes') ? h('p', {className: 'aa-hint', textContent: '쿠버네티스 이벤트는 배포 중에도 생깁니다. 10분 동안 다시 발생하지 않으면 해결로 바뀝니다.'}) : '');
   }
 
   function headline(body, active) {
-    const critical = active.filter(a => a.severity === 'critical').length;
-    const tone = critical ? 'fault' : active.length ? 'warn' : 'ok';
-    const lines = [];
+    const free = active.filter(a => !a.ack).length, open = body.incidents || [], critical = active.filter(a => a.severity === 'critical').length;
+    const tone = critical || (!active.length && open.some(i => i.severity === 'critical')) ? 'fault' : active.length || open.length ? 'warn' : 'ok';
+    const lines = active.length && open.length ? [['warn', `경보와 별도로 열린 장애가 ${open.length}건 있습니다.`]] : [];
     if (team === 'factory') {
       const s = body.system, held = body.alarms.filter(a => a.state === 'held').length;
       lines.push({ok: ['ok', '검사 시스템 정상'], degraded: ['warn', `검사 시스템에 이상이 있습니다 (${clock(s.since)}부터). 인프라 관리자가 확인할 일입니다.`],
@@ -214,7 +237,7 @@
     } else {
       const f = body.factory;
       if (f.held.length) lines.push(['warn', `공장 쪽 경보 ${f.held.length}건이 시스템 장애 때문에 보류 중입니다: ${f.held.join(', ')}`]);
-      else lines.push(['neutral', f.active ? `공장 업무 경보 ${f.active}건은 공장 관리자가 맡고 있습니다.` : '공장 업무 경보 없음']);
+      else lines.push(['neutral', f.active ? `공장 업무 경보 ${f.active}건은 공장 관리자 화면에 있습니다.` : '공장 업무 경보 없음']);
       const beat = body.watchdog_at && Date.now() - Date.parse(body.watchdog_at);
       lines.push(!body.alertmanager.readable ? null : beat != null && beat < 300000 ? ['ok', '경보 경로 정상 (Prometheus → Alertmanager → 화면)'] : ['fault', 'Prometheus의 확인 신호가 5분 넘게 오지 않았습니다. 새 경보가 빠질 수 있습니다.']);
     }
@@ -222,21 +245,23 @@
     if (!am.readable) lines.push(['fault', 'Alertmanager에 연결할 수 없습니다. 경보는 보이지만 무음과 보류 상태는 확인할 수 없습니다.']);
     else if (am.up < am.total) lines.push(['warn', `Alertmanager ${am.total}대 중 ${am.up}대만 연결됐습니다.`]);
     return h('section', {className: `aa-hero st-${tone}`},
-      h('strong', {textContent: active.length ? `지금 확인할 경보 ${active.length}건` : '지금 확인할 경보가 없습니다'}),
+      h('strong', {textContent: active.length ? `지금 확인할 경보 ${active.length}건` : open.length ? `울리는 경보는 없지만 열린 장애가 ${open.length}건 있습니다` : '지금 확인할 경보가 없습니다'}),
       critical ? h('span', {className: 'aa-hero-sub', textContent: `심각 ${critical}건부터 확인하세요`}) : '',
+      active.length ? h('span', {className: 'aa-hero-sub', textContent: free ? `아직 아무도 맡지 않은 경보 ${free}건` : '모든 경보에 담당자가 있습니다'}) : '',
       h('ul', {className: 'aa-status'}, lines.filter(Boolean).map(([t, text]) => h('li', {className: `st-${t}`, textContent: text}))));
   }
 
   function nowView(body) {
-    if (body.alarms == null) return [card('', '', empty('시스템 경보를 확인할 수 없습니다', 'Prometheus에 연결되지 않습니다. 경보가 없다는 뜻이 아닙니다.'))];
+    if (body.alarms == null) return [card('', '', empty('시스템 경보를 확인할 수 없습니다', 'Prometheus에 연결되지 않습니다. 경보가 없다는 뜻이 아닙니다.')), body.incidents?.length ? incidentCard(body.incidents) : ''];
     const by = s => body.alarms.filter(a => a.state === s), active = body.alarms.filter(a => a.state === 'active' || a.state === 'unknown');
     const used = new Set();
     const rows = active.map(a => { const hidden = by('inhibited').filter(x => !used.has(x.id) && x.because.includes(a.name)); hidden.forEach(x => used.add(x.id)); return alarmRow(a, hidden); });
     const quiet = [...by('held').map(a => [a, '시스템 장애 때문일 수 있어 보류']), ...by('inhibited').filter(a => !used.has(a.id)).map(a => [a, '더 큰 경보에 가려짐'])];
     const waiting = by('pending');
-    const nameOf = s => body.alarms.find(a => s.rule_id ? a.rule_id === s.rule_id : a.name === s.alertname);
+    const nameOf = s => body.alarms.find(a => s.rule_id ? a.rule_id === s.rule_id : a.name === s.alertname && (!s.only || a.only === s.only));
     return [headline(body, active),
       active.length ? h('ul', {className: 'aa-alarms'}, rows) : '',
+      body.incidents?.length ? incidentCard(body.incidents) : '',
       quiet.length ? card(`알리지 않는 경보 ${quiet.length}`, '조건은 넘었지만 알림을 보내지 않습니다', h('ul', {className: 'aa-rows'}, quiet.map(([a, why]) => h('li', {}, h('div', {}, h('b', {textContent: a.title}), h('small', {textContent: a.summary})), badge('neutral', why))))) : '',
       body.silences.length ? card(`무음 중 ${body.silences.length}`, '시간이 지나면 자동으로 풀립니다', h('ul', {className: 'aa-rows'}, body.silences.map(s => {
         const firing = nameOf(s), title = s.title;
@@ -244,14 +269,16 @@
         return h('li', {}, h('div', {}, h('b', {textContent: title}), h('small', {textContent: `${until(s.ends_at)} 남음 (${clock(s.ends_at)}까지) · ${s.by} · ${s.reason}`}), h('small', {textContent: firing ? '지금도 조건을 넘고 있습니다' : '지금은 울리는 조건이 아닙니다'})),
           h('div', {className: 'aa-alarm-side'}, s.can_extend && act('1시간 연장', 'POST', `/silences/${s.id}/extend?team=${team}`, `${title} 무음을 1시간 연장했습니다.`), act('지금 해제', 'DELETE', `/silences/${s.id}?team=${team}`, `${title} 무음을 해제했습니다.`)));
       }))) : '',
-      waiting.length ? h('p', {className: 'aa-hint', textContent: `지속 시간을 채우면 울릴 경보 ${waiting.length}건: ${waiting.map(a => a.title).join(', ')}`}) : ''];
+      waiting.length ? card(`곧 울릴 경보 ${waiting.length}`, '조건은 넘었고, 그전에 회복되면 울리지 않습니다', h('ul', {className: 'aa-rows'}, waiting.map(a => h('li', {},
+        h('div', {}, h('span', {className: 'aa-alarm-title'}, severity(a.severity), h('b', {textContent: a.title})), h('small', {textContent: a.summary})),
+        a.due_at && h('small', {textContent: Date.parse(a.due_at) - Date.now() < 60000 ? '1분 안에 울림' : `약 ${until(a.due_at)} 뒤 울림`}))))) : ''];
   }
 
   // ---------------------------------------------------------------- 경보 기준
   // 막대: 기준선 위치를 고정(75%)하고 지금 값이 어디까지 찼는지 보인다. '이하' 조건은 넘침 방향이 반대라 막대 없이 숫자만
-  function gauge(value, limit, unit, over) {
+  function gauge(value, limit, unit, over, soon) {
     const ratio = limit > 0 && value != null ? Math.min(value / limit * 75, 100) : null;
-    return h('div', {className: `aa-gauge ${over ? 'st-fault' : ''}`}, h('span', {textContent: value == null ? '확인 불가' : `${num(value)}${unit}`}),
+    return h('div', {className: `aa-gauge ${over ? 'st-fault' : soon ? 'st-warn' : ''}`}, h('span', {textContent: value == null ? '확인 불가' : `${num(value)}${unit}`}),
       ratio == null ? '' : h('i', {'aria-hidden': 'true'}, h('b', {style: `width:${ratio}%`})));
   }
   function customCard(title, body, hint) {   // 화면에서 추가 · 수정 · 삭제하는 경보 (두 팀 공용)
@@ -274,12 +301,13 @@
       h('p', {className: 'aa-hint', textContent: '일시정지한 라인은 검사 건수 경보를 울리지 않습니다. 검사 건수, 판정 대기, 처리 실패율, 처리 시간은 검사 시스템이 멈추면 보류합니다.'})];
     const own = customCard('직접 추가한 경보', body.custom, '기본 경보보다 높은 기준이나 다른 등급이 필요할 때 추가하세요.');
     if (body.source?.status !== 'ok') return [own, card('', '', empty('기본 경보를 확인할 수 없습니다', body.source?.reason))];
-    const row = r => h('li', {className: r.enabled ? '' : 'aa-off'}, h('div', {}, h('span', {className: 'aa-alarm-title'}, h('b', {textContent: r.title}), severity(r.severity), r.limit?.changed && badge('neutral', '기본값과 다름'), !r.enabled && badge('neutral', '꺼짐')),
+    const row = r => h('li', {className: r.enabled ? '' : 'aa-off'}, h('div', {}, h('span', {className: 'aa-alarm-title'}, h('b', {textContent: r.title}), severity(r.severity), r.limit?.changed && badge('neutral', '기본값과 다름'), r.limit && !r.enabled && badge('neutral', '꺼짐')),
         h('small', {textContent: `${r.stage_label} · ${r.limit ? `${num(r.limit.value)}${r.limit.unit}${r.name === 'PodRestartsFrequent' ? '/시간' : ''} 초과` : '상태 감지'} · ${r.for_seconds ? `${span(r.for_seconds * 1000)} 지속` : '바로'}`}), r.action && h('small', {textContent: `할 일: ${r.action}`}),
         r.health !== 'ok' && h('small', {className: 'aa-again', textContent: `계산 실패${r.last_error ? ` · ${r.last_error}` : ''}`})),
-      h('div', {className: 'aa-now'}, r.limit ? gauge(r.now, r.limit.value, r.limit.unit, r.state === 'firing') : h('small', {textContent: r.state === 'firing' ? '울림' : r.state === 'pending' ? '곧 울림' : '정상'})),
+      h('div', {className: 'aa-now'}, r.limit ? gauge(r.now, r.limit.value, r.limit.unit, r.state === 'firing', r.state === 'pending') : '', r.state === 'firing' ? badge('fault', '울림') : r.state === 'pending' ? badge('warn', '곧 울림') : r.limit ? '' : badge(r.enabled ? 'ok' : 'neutral', r.enabled ? '정상' : '꺼짐')),
       h('div', {className: 'aa-alarm-side'}, btn('무음', () => silenceDialog(r.name, r.title), 'secondary', {'data-key': `rmute-${r.name}`, disabled: !r.enabled}), btn('조정', () => limitDialog(r), 'secondary', {'data-key': `limit-${r.name}`})));
-    const ready = body.rules.filter(r => r.ready), later = body.rules.filter(r => !r.ready), tuned = ready.filter(r => r.limit), fixed = ready.filter(r => !r.limit);
+    const order = {firing: 0, pending: 1};   // 울리는 것부터
+    const ready = body.rules.filter(r => r.ready).sort((a, b) => (order[a.state] ?? 2) - (order[b.state] ?? 2)), later = body.rules.filter(r => !r.ready), tuned = ready.filter(r => r.limit), fixed = ready.filter(r => !r.limit);
     const names = list => h('ul', {className: 'aa-rows'}, list);
     return [own, card(`기준값을 정하는 경보 ${tuned.length}`, '지금 값이 기준에 얼마나 가까운지 보고 정합니다', h('ul', {className: 'aa-rows aa-rules'}, tuned.map(row))),
       card(`상태를 감지하는 경보 ${fixed.length}`, '숫자 기준 없이 이상이 생기면 울립니다', h('ul', {className: 'aa-rows aa-rules'}, fixed.map(row))),
@@ -292,7 +320,11 @@ later.length ? fold('not-ready', `수집 준비 전 ${later.length}`, h('p', {cl
   function historyView(body) {
     const g = body.health, days = g?.since ? Math.max(1, Math.round((Date.now() - Date.parse(g.since)) / 86400000)) : null;
     const max = Math.max(1, ...(g?.top || []).map(t => t.count));
-    return [h('div', {className: 'aa-grid'},
+    const times = i => i.resolved_at ? `${stamp(i.started_at)} 발생 → ${stamp(i.resolved_at)} 해결 (${span(Date.parse(i.resolved_at) - Date.parse(i.started_at))})` : `${stamp(i.started_at)} 발생, 진행 중 (${since(i.started_at)})`;
+    const past = body.occurrences.map(i => h('li', {}, h('div', {}, h('span', {className: 'aa-alarm-title'}, i.resolved_at ? badge('ok', '해결') : badge('fault', '진행 중'), severity(i.severity), h('b', {textContent: i.title})),
+      h('span', {textContent: times(i)}), h('small', {textContent: i.summary})), i.source === 'business' ? '' : incidentButton(i)));
+    return [card('발생 기록', team === 'factory' ? '업무 경보가 울린 때와 풀린 때 · 최근 50건' : '장애가 발생한 때와 해결된 때 · 최근 50건', past.length ? h('ul', {className: 'aa-rows', style: 'max-height:26rem;overflow-y:auto', tabIndex: 0, 'data-key': `past-${team}`, 'aria-label': '발생 기록'}, past) : empty('발생 기록이 없습니다')),
+      h('div', {className: 'aa-grid'},
       card('자주 울린 경보', g ? `최근 ${body.days}일${days && days < body.days ? ` 중 기록이 있는 ${days}일` : ''} · 모두 ${g.total}번` : '', !g ? empty('기록을 확인할 수 없습니다', 'Prometheus에 연결되지 않습니다.')
         : g.top.length ? h('ol', {className: 'aa-top'}, g.top.map(t => h('li', {}, h('span', {}, h('b', {textContent: t.title}), t.avg_seconds != null && h('small', {textContent: `평균 ${span(t.avg_seconds * 1000)} 동안 울림`})), h('i', {'aria-hidden': 'true'}, h('b', {style: `width:${t.count / max * 100}%`})), h('strong', {textContent: `${t.count}번`})))) : empty('울린 경보가 없습니다'),
         g?.top.length ? h('p', {className: 'aa-hint', textContent: '자주 울리는데 할 일이 없었다면 기준을 다시 정하세요.'}) : ''),
@@ -303,7 +335,7 @@ later.length ? fold('not-ready', `수집 준비 전 ${later.length}`, h('p', {cl
   function handoverView(body) {
     const s = body.shift, f = body.facts;
     const fact = (label, list) => h('li', {}, h('b', {textContent: label}), list == null ? badge('neutral', '확인 불가') : list.length ? h('ul', {className: 'aa-plain'}, [...new Set(list)].map(x => { const n = list.filter(y => y === x).length; return h('li', {textContent: n > 1 ? `${x} (${n}건)` : x}); })) : h('small', {textContent: '없음'}));
-    const facts = x => h('ul', {className: 'aa-facts'}, fact('지금 울리는 경보', x.firing), fact('근무 중 끝나는 무음', x.silences), fact('근무 중 바뀐 기준', x.changes), fact('해결되지 않은 장애', x.incidents));
+    const facts = x => h('ul', {className: 'aa-facts'}, fact('지금 울리는 경보', x.firing), fact('근무 중 끝나는 무음', x.silences), fact('근무 중 바뀐 기준', x.changes), fact('그 밖의 열린 장애', x.incidents));
     const waiting = body.last.find(e => !e.accepted), error = h('p', {className: 'aa-error', role: 'alert', hidden: true});
     const guard = async (e, work, done, after) => { const m = await run(e.currentTarget, work, done); error.hidden = !m; error.textContent = m || ''; if (!m) after?.(); };
     return [waiting ? h('section', {className: 'aa-hero st-warn'}, h('strong', {textContent: '인수하지 않은 인계가 있습니다'}), h('span', {className: 'aa-hero-sub', textContent: `${stamp(waiting.at)} · ${waiting.by || '알 수 없음'} · ${waiting.what}`}),
@@ -334,11 +366,14 @@ later.length ? fold('not-ready', `수집 준비 전 ${later.length}`, h('p', {cl
     if (root.__sig === sig) return;
     root.__sig = sig;
     const focus = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const list = root.querySelector('[data-key^="past-"]'), top = list?.scrollTop;   // 1분마다 다시 그려도 읽던 자리를 지킨다
     root.replaceChildren(
       h('div', {className: 'aa-bar'}, tabs('관리자 구분', Object.entries(TEAMS), team, t => show(t, view), 'aa-teams'), tabs('보기', viewsOf(team).map(v => [v, VIEWS[v]]), view, v => show(team, v), 'aa-views')),
       bad ? h('p', {className: 'aa-error', role: 'status'}, body ? '새 값을 불러오지 못해 마지막 값을 보여 줍니다. ' : '불러오지 못했습니다. ', btn('다시 시도', reload)) : '',
       ...(body ? DRAW[view](body).filter(Boolean) : bad ? [] : [h('p', {className: 'hint', textContent: '불러오는 중'})]));
     if (focus) root.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
+    const again = top && root.querySelector(`[data-key="${list.dataset.key}"]`);
+    if (again) again.scrollTop = top;
   }
   sync(); render();
 })();
