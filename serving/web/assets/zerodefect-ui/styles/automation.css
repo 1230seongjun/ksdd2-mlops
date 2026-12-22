@@ -3,6 +3,12 @@
   --op-blue: #285cd5;
   --op-tint: color-mix(in srgb, #568afa 12%, transparent);
 }
+#panel-automation .op-history-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:16px; margin-top:16px }
+#panel-automation section.op-note { background:transparent; padding:0; border:1px solid var(--op-line); border-radius:14px; overflow:hidden }
+#panel-automation section.op-note > .op-row { padding:11px 16px; margin:0; font-size:14px }
+#panel-automation section.op-note > .op-row:first-child { background:var(--op-tint); padding-block:15px; font-size:16px }
+#panel-automation section.op-note > p { margin:14px 16px; line-height:1.6 }
+#panel-automation .op-history-grid section.op-note { margin:0 }
 #panel-automation .op-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px }
 #panel-automation .op-tabs { display:flex; flex-wrap:wrap; gap:5px; margin:18px 0 }
 #panel-automation button { font:inherit; font-weight:600; padding:9px 14px; background:transparent; color:inherit; border:1px solid var(--op-line); border-radius:9px; cursor:pointer }

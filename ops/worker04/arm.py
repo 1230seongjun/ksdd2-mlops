@@ -61,6 +61,22 @@ def run(d):
         return "failed", "결과 확인 불가 · 노드 상태 확인 필요"
 
 
+def history():
+    from collections import deque
+    rows = []
+    path = Path.home() / "zd-worker04.jsonl"
+    if path.exists():
+        with path.open() as stream:
+            for line in reversed(deque(stream, maxlen=20)):
+                try:
+                    row = json.loads(line)
+                    rows.append({k: str(row.get(k, ""))[:160] for k in
+                                 ("at", "actor", "action", "state", "seconds", "message")})
+                except (ValueError, AttributeError):
+                    continue
+    return json.dumps(rows, ensure_ascii=False)
+
+
 def main():
     if socket.gethostname().split(".")[0] != "zd-control" or os.getuid() == 0:
         raise SystemExit("Run as rocky on zd-control")
@@ -73,14 +89,28 @@ def main():
     cm = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": NAME, "namespace": "stage"}, "data": {}}
     if old:
         cm["metadata"]["resourceVersion"] = old["metadata"]["resourceVersion"]
-    save(cm, state="armed", session=session, until=str(end), message="한 번 실행 가능")
-    print("Worker-04 | 10분간 1건 대기", flush=True)
-    while time.time() < end:
+    audit = Path.home() / ".zd-worker04-audit.json"
+    continuous = os.getenv("ZD_CONTINUOUS") == "1"
+    save(cm, state="armed", session=session, until=str(end), message="한 번 실행 가능",
+         history=history(), audit=audit.read_text() if audit.exists() else "{}",
+         mode="service" if continuous else "manual")
+    print("Worker-04 | 상시 대기" if continuous else "Worker-04 | 10분간 1건 대기", flush=True)
+    while continuous or time.time() < end:
         time.sleep(2)
         cm = read()
         d = cm["data"]
         if d["session"] != session:
             raise SystemExit("session changed")
+        refresh = continuous and end - time.time() < 300
+        changed = audit.exists() and d.get("audit") != audit.read_text()
+        if d["state"] == "armed" and (changed or refresh):
+            try:
+                renewed = int(time.time()) + 600 if refresh else end
+                save(cm, until=str(renewed), audit=audit.read_text() if audit.exists() else "{}")
+                end = renewed
+            except subprocess.CalledProcessError:
+                pass
+            continue
         if d["state"] != "pending":
             continue
         start = int(time.time())
@@ -96,9 +126,10 @@ def main():
             print(type(exc).__name__, str(exc)[:200])
             state, message = "failed", "실행 중단 · zd-control 로그 확인"
         seconds = str(int(time.time()) - start)
-        save(cm, state=state, message=message, seconds=seconds)
+        cm["data"].update(state=state, message=message, seconds=seconds)
         with (Path.home() / "zd-worker04.jsonl").open("a") as log:
             print(json.dumps({k: cm["data"].get(k) for k in ("at", "actor", "action", "state", "seconds", "message")}, ensure_ascii=False), file=log)
+        save(cm, history=history())
         print(message, seconds, "초")
         return
 

@@ -37,9 +37,20 @@ def kube(path, patch=None):
 
 def public(cm):
     d = cm["data"]
+    result = {k: d.get(k, "") for k in ("state", "message", "actor", "at", "seconds", "session", "mode", "action")}
+    result.update(history=[], audit={})
+    try:
+        rows = json.loads(d.get("history", "[]"))
+        if isinstance(rows, list):
+            result["history"] = [r for r in rows[:20] if isinstance(r, dict)]
+        audit = json.loads(d.get("audit", "{}"))
+        if isinstance(audit, dict) and isinstance(audit.get("checks"), list):
+            result["audit"] = audit
+    except ValueError:
+        pass
     if d["state"] in ("armed", "pending", "running") and int(d["until"]) <= time.time():
-        return {"state": "expired", "message": "세션 만료 · 실제 노드 상태를 확인하세요."}
-    return {k: d.get(k, "") for k in ("state", "message", "actor", "at", "seconds", "session")}
+        result.update(state="expired", message="대기 종료 · 다음 세션을 기다려 주세요.")
+    return result
 
 
 @router.get("")
