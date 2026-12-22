@@ -363,6 +363,17 @@ def _collect(topic: str, user: tuple[int, str], line: str | None) -> dict[str, A
     return _resources_summary()
 
 
+def _add_target(bodies: list[dict[str, Any]], targets: dict[str, str], inventory: dict[str, Any]) -> None:
+    """질문이 가리킨 대상의 지금 상태를 서버 자원 근거의 맨 앞에 넣는다 (대상이 있으면 resources 주제가 늘 있다)."""
+    body = next((b for b in bodies if b["topic"] == "resources"), None)
+    if not targets or body is None:
+        return
+    found, notes = llm_focus.target_facts(targets, inventory, monitoring._cached("usage", 15, k8s_inventory.collect_usage))
+    facts = [_fact(*f) for f in found]
+    level = max([body["level"], *(f["level"] for f in facts)], key=RANK.__getitem__)
+    body.update(facts=facts + body["facts"], notes=notes + body["notes"], level=level, level_label=LEVEL_LABEL[level])
+
+
 def _mark(n: int) -> str:
     return chr(0x2460 + n - 1) if 1 <= n <= 20 else f"({n})"   # ① ~ ⑳, 그 뒤는 (21)
 
@@ -673,6 +684,7 @@ def analyze_status(
                            for p in found["panels"] if p["key"] != "line-status"]
         found["line"] = None
         bodies = [_collect(topic, user, None) for topic in found["topics"]]
+    _add_target(bodies, found["targets"], inventory)
     numbered = _number_facts(bodies)
     ask = f"질문: {question}\n위 데이터로 답할 수 없는 질문이면 확인할 수 없다고 답해 주십시오." if question else "위 데이터를 바탕으로 현재 상황을 설명해 주십시오."
     messages = [

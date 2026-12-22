@@ -105,6 +105,68 @@ def targets_of(question: str, inventory: dict) -> tuple[dict[str, str], list[str
     return found, matched
 
 
+HEALTH_LABEL = {"running": "정상 실행 중", "pending": "시작 대기", "failed": "실패", "crashloop": "반복 재시작 · 시작 실패",
+                "not_ready": "준비 안 됨", "succeeded": "작업 완료"}
+USAGE_WARN = 0.8   # routes/llm.py USAGE_LIMIT 과 같은 기준
+
+
+def _usage_text(usages: list[dict]) -> str | None:
+    if not usages:
+        return None
+    return f"CPU {sum(u['cpu_cores'] for u in usages):.2f}코어 · 메모리 {sum(u['memory_bytes'] for u in usages) / 2**30:.1f}GiB"
+
+
+def _belongs(pod: dict, workload: str) -> bool:
+    """파드의 주인이 그 워크로드인지. Deployment 의 파드는 ReplicaSet('이름-해시')이 주인이다."""
+    owner = pod.get("owner") or {}
+    name = owner.get("name") or ""
+    return (name.rsplit("-", 1)[0] if owner.get("kind") == "ReplicaSet" else name) == workload
+
+
+def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple[list[tuple], list[str]]:
+    """질문이 가리킨 대상의 지금 상태 ([(이름, 값 | None, 수준)], [참고]). 값이 None 이면 수집 불가."""
+    facts, notes = [], []
+    pick = lambda key, name: next((x for x in inventory.get(key) or [] if x["name"] == name), None)   # noqa: E731
+    node_usage, pod_usage = usage.get("nodes") or {}, usage.get("pods") or {}
+    pods_known = "pods" not in (inventory.get("errors") or {})
+
+    if node := pick("nodes", targets.get("node")):
+        name, used = node["name"].split(".")[0], node_usage.get(node["name"]) or {}
+        state = "준비됨" if node["ready"] else "준비 안 됨"
+        facts.append((f"{name} 상태", " · ".join([state, *node["pressure"]]), "bad" if not node["ready"] else "warn" if node["pressure"] else "ok"))
+        for label, use_key, total_key in (("CPU", "cpu_cores", "allocatable_cpu_cores"), ("메모리", "memory_bytes", "allocatable_memory_bytes")):
+            ratio = used[use_key] / node[total_key] if use_key in used and node.get(total_key) else None
+            facts.append((f"{name} {label}", None if ratio is None else f"{ratio * 100:.0f}% 사용", "warn" if ratio is not None and ratio >= USAGE_WARN else "ok"))
+        if node.get("unschedulable"):
+            notes.append(f"{name}: 새 파드 배치가 막혀 있음")
+
+    if pod := pick("pods", targets.get("pod")):
+        health = pod["health"]
+        facts.append((f"{pod['name']} 상태", HEALTH_LABEL.get(health, health) + (f" ({pod['reason']})" if pod.get("reason") else ""),
+                      "ok" if health in ("running", "succeeded") else "bad" if health in ("crashloop", "failed") else "warn"))
+        facts.append((f"{pod['name']} 재시작", f"누적 {pod['restarts']}회", "ok"))
+        if health == "running":
+            facts.append((f"{pod['name']} 사용량", _usage_text([pod_usage[pod["name"]]] if pod["name"] in pod_usage else []), "ok"))
+    elif workload := pick("workloads", targets.get("workload")):
+        name, ready, desired = workload["name"], workload["ready"], workload["desired"]
+        facts.append((f"{name} 파드", f"{ready} / {desired} 준비됨" if desired else "0개로 설정됨 (꺼 둠)",
+                      "ok" if ready >= desired else "warn" if ready else "bad"))
+        if desired:
+            # 끝난 파드(노드 재시작 뒤 남은 기록 등)는 지금 상태가 아니므로 뺀다
+            pods = [p for p in inventory.get("pods") or [] if _belongs(p, name) and p["health"] not in ("succeeded", "failed")]
+            facts.append((f"{name} 재시작", f"누적 {sum(p['restarts'] for p in pods)}회" if pods_known else None, "ok"))
+            facts.append((f"{name} 사용량", _usage_text([pod_usage[p["name"]] for p in pods if p["name"] in pod_usage]), "ok"))
+            notes += [f"{p['name']}: {HEALTH_LABEL.get(p['health'], p['health'])}" + (f" ({p['reason']})" if p.get("reason") else "")
+                      for p in pods if p["health"] != "running"][:3]
+            if nodes := sorted({p["node"].split(".")[0] for p in pods if p.get("node")}):
+                notes.append(f"{name} 실행 노드: {', '.join(nodes)}")
+
+    if pvc := pick("pvcs", targets.get("pvc")):
+        bound = pvc["phase"] == "Bound"
+        facts.append((f"{pvc['name']} 볼륨", f"{'연결됨' if bound else pvc['phase']} · 크기 {pvc['capacity'] or pvc['requested']}", "ok" if bound else "warn"))
+    return facts, notes
+
+
 def focus(question: str, *, admin: bool, topic: str | None = None, inventory: dict | None = None) -> dict:
     """{"panels": [{"key", "selection"}], "topics": [...], "line": 코드 | None, "matched": [질문에서 맞은 말], "targets": {종류: 이름}}
     inventory: monitoring.inventory() 결과 (관리자 질문만). 실제 이름과 맞춰 대상을 고른다."""

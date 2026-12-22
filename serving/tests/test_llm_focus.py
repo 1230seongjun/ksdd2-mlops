@@ -105,6 +105,35 @@ def test_target_selects_panel_and_topic():
     assert llm_focus.focus("대화 서버 어때?", admin=False, inventory=CLUSTER)["targets"] == {}
 
 
+def pod(name, owner, health="running", restarts=0, kind="ReplicaSet", reason=None):
+    return {"name": name, "app": None, "owner": {"kind": kind, "name": owner}, "health": health, "restarts": restarts, "reason": reason, "node": "node-a.example"}
+
+
+def test_workload_facts_count_only_its_live_pods():
+    inventory = {"workloads": [{"name": "chat", "ready": 1, "desired": 2}], "pods": [
+        pod("chat-7d9f-aaa", "chat-7d9f", restarts=3), pod("chat-7d9f-bbb", "chat-7d9f", "crashloop", 4, reason="OOMKilled"),
+        pod("chat-7d9f-old", "chat-7d9f", "failed", 9), pod("chat-api-5c5c-ccc", "chat-api-5c5c", restarts=50)]}
+    usage = {"pods": {"chat-7d9f-aaa": {"cpu_cores": 0.5, "memory_bytes": 2**30}}}
+    facts, notes = llm_focus.target_facts({"workload": "chat"}, inventory, usage)
+    assert facts == [("chat 파드", "1 / 2 준비됨", "warn"), ("chat 재시작", "누적 7회", "ok"), ("chat 사용량", "CPU 0.50코어 · 메모리 1.0GiB", "ok")]
+    assert notes == ["chat-7d9f-bbb: 반복 재시작 · 시작 실패 (OOMKilled)", "chat 실행 노드: node-a"]
+    facts, _ = llm_focus.target_facts({"workload": "chat"}, {**inventory, "errors": {"pods": "HTTP 403"}, "pods": []}, {})
+    assert [f[1] for f in facts] == ["1 / 2 준비됨", None, None]   # 못 읽은 값은 0 이 아니라 수집 불가
+
+
+def test_node_pod_and_volume_facts():
+    inventory = {
+        "nodes": [{"name": "node-a.example", "ready": True, "pressure": [], "allocatable_cpu_cores": 4, "allocatable_memory_bytes": 100}],
+        "pods": [pod("store-0", "store", "pending", kind="StatefulSet")],
+        "pvcs": [{"name": "photo-data", "phase": "Bound", "capacity": "10Gi", "requested": "10Gi"}]}
+    usage = {"nodes": {"node-a.example": {"cpu_cores": 1, "memory_bytes": 90}}}
+    facts = lambda **t: llm_focus.target_facts(t, inventory, usage)[0]   # noqa: E731
+    assert facts(node="node-a.example") == [("node-a 상태", "준비됨", "ok"), ("node-a CPU", "25% 사용", "ok"), ("node-a 메모리", "90% 사용", "warn")]
+    assert facts(pod="store-0")[0] == ("store-0 상태", "시작 대기", "warn")
+    assert facts(pvc="photo-data") == [("photo-data 볼륨", "연결됨 · 크기 10Gi", "ok")]
+    assert facts() == []
+
+
 def test_workload_note_reads_only_our_keys_and_hides_addresses():
     note = k8s_inventory.workload_note("chat", {
         "zerodefect.io/description": "대화 서버.\n10.1.2.3에서 받고 http://inner/x 로 보냄. token=abc " + "가" * 300,
