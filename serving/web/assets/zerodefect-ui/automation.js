@@ -1,4 +1,4 @@
-// 실제 환경은 관리자 전용 Kubernetes 조회만 사용한다. 모의 실행은 메모리 안에서 끝난다.
+// 실제 환경은 관리자 전용 Kubernetes 조회만 사용한다. 로컬 Runner는 임시 파일만 변경한다.
 (() => {
   const panel = document.getElementById('panel-automation');
   const menu = document.querySelector('[data-tab="automation"]');
@@ -47,6 +47,36 @@
     logs.unshift({time:clock(), task, target, result, detail});
     logs.length = Math.min(logs.length, 50);
   }
+  async function runDemo(n) {
+    if (!local || busy || n !== nodes[0] || n.ready || !checked.has(n.name)) return;
+    if (!window.confirm('로컬 Ansible Runner로 Worker-04 복구를 시연할까요? 실제 노드는 변경되지 않습니다.')) return;
+    const id = generation;
+    busy = 'Ansible Runner';
+    render();
+    try {
+      const response = await fetch('/api/automation/demo/recover', {
+        method:'POST', credentials:'same-origin', headers:{'X-ZD-Demo':'worker04'}
+      });
+      const data = await response.json();
+      if (id !== generation) return;
+      if (!response.ok || data.demo !== true || data.status !== 'successful' ||
+          !Array.isArray(data.tasks) || data.tasks.length !== 5) {
+        throw new Error(data.detail || 'Runner 결과를 확인할 수 없습니다.');
+      }
+      n.ready = true;
+      record('Ansible Runner', n.name, '모의 복구 성공 · '+data.seconds+'초', data.tasks.join(' → '));
+    } catch (err) {
+      if (id !== generation) return;
+      record('Ansible Runner', n.name, '실패', err.message);
+      window.alert('복구 실패 · '+err.message);
+    } finally {
+      if (id === generation) {
+        busy = '';
+        updated = clock();
+        render();
+      }
+    }
+  }
   async function simulate(n) {
     if (!local || busy || !worker(n) || !checked.has(n.name) || n.ready || n !== nodes[0]) return;
     if (!window.confirm(n.name+'의 kubelet 복구를 연습할까요? 실제 서버 변경은 없습니다.')) return;
@@ -89,9 +119,11 @@
       if (busy) {
         const bar = h('progress','');
         bar.max = steps.length;
-        bar.value = steps.indexOf(busy)+1;
+        if (steps.includes(busy)) bar.value = steps.indexOf(busy)+1;
         detail.append(note(busy+' 진행 중'),bar);
-      } else if (!pick.ready) detail.append(note('중지된 kubelet을 시작할 수 있습니다.'),button('모의 복구 실행',()=>simulate(pick),true));
+      } else if (!pick.ready) detail.append(note('Runner는 로컬 임시 파일로 복구를 검증합니다. 실제 노드는 변경되지 않습니다.'),
+        button('Ansible Runner 시연',()=>runDemo(pick),true),
+        button('모의 복구 실행',()=>simulate(pick)));
       else detail.append(note('정상 · 복구가 필요하지 않습니다.'),button('실행 이력 보기',()=>{tab=3;render();}));
     }
     return h('div','op-grid',box(title('클러스터 노드'),table),detail);

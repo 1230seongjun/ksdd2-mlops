@@ -1,6 +1,8 @@
 # app 계층: 추론 API · MLflow · 학습 서버 (실행 명령만 다르게, infra/local/ksdd2.yaml)
 ARG BASE_IMAGE=localhost/ksdd2/zd-torch-base-cpu:v1
 FROM ${BASE_IMAGE}
+ARG LOCAL_RUNNER=0
+RUN if [ "$LOCAL_RUNNER" = 1 ]; then python -m venv /opt/zd-runner && /opt/zd-runner/bin/pip install --no-cache-dir ansible-core==2.19.5 ansible-runner==2.4.1; fi
 
 # 데이터셋 · 모델 · 사전학습 가중치: 이미지 밖 볼륨 ksdd2-assets 를 /opt/ksdd2 에 연결 (infra/local/up.sh 가 채움)
 # 폐쇄망: 인터넷에서 받지도, 인터넷으로 보내지도 않는다 (Hugging Face 오프라인, MLflow 사용 통계 끔)
