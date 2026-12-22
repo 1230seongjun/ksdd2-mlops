@@ -1,25 +1,24 @@
 """[LLM 도우미] 에러 진단: 지금 이상한 것을 모아 → 원인 후보와 영향으로 묶고 → runbook 에서 맞는 항목을 찾는다.
 
 - 찾기 · 묶기 · '모름' 판단은 모두 이 규칙이 한다. LLM 은 결과를 설명만 한다 (없는 원인을 지어내지 않게).
-- runbook.json: 항목의 match 가 원인 후보의 신호(종료 이유 · 이벤트 · 경보 이름 · stage:단계)와 맞으면 그 항목만 쓴다.
+- runbook(llm_runbook.py): 항목의 log 문구가 로그에 있거나 match 가 원인 후보의 신호(종료 이유 · 이벤트 · 경보 이름 · stage:단계)와 맞으면 그 항목만 쓴다.
   symptom_only 는 증상일 뿐이라 이름으로 쓰지 않는다 → '신규 오류' 로 두고 기본 조치만 보여 준다.
 - 표준 라이브러리만 쓴다 (serving/tests 에서 바로 시험).
 """
-import json
 import re
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 
+import llm_runbook
 from llm_focus import KST, LOG_HIDDEN, STAMP, _belongs, _about
 
-RUNBOOK = json.loads((Path(__file__).parent / "runbook.json").read_text(encoding="utf-8"))
 UNKNOWN_NAME = "신규 오류"
 SETTLE_SECONDS = 120      # 배포 · 재시작 직후 잠깐 준비 안 된 파드는 문제로 보지 않는다
 RECENT_SECONDS = 3600     # 지금은 떠 있어도 이 안에 비정상 종료했으면 알린다
 LOG_MINUTES, REPORT_LOGS, REPORT_WIDTH = 60, 100, 300
 PROBLEM = re.compile(r"문제|에러|오류|장애|고장|왜|원인|이유|error|죽었|죽은|다운|이상(?!\s*탐지)|안\s*(?:돼|되|뜨|떠)|(?:멈|느)(?:췄|춰|춘|려|린)")
 ERROR_LINE = re.compile(r"\b(?:error|critical|fatal|panic)\b|\w(?:Error|Exception)\b|Traceback", re.IGNORECASE)
+LEVEL_WORD = re.compile(r"^\W*(?:ERROR|CRITICAL|FATAL)\b[\s:\]]*")
 NO_ERROR = re.compile(r"\b(?:0|no) errors?\b|\berrors?\s*[=:]\s*0\b", re.IGNORECASE)
 CRASHED = {"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError", "OOMKilled"}
 OWN_CAUSE = {"OOMKilled", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError", "FailedMount", "FailedAttachVolume"}   # 다른 워크로드 탓이 아닌 이유
@@ -30,6 +29,9 @@ REASON_TEXT = {"OOMKilled": "메모리 부족으로 종료", "ImagePullBackOff":
 STAGE_CAUSES = {"model": ("model-server",), "consumer": ("model-server", "rabbitmq", "zd-pg"), "queue": ("model-server", "inspection-consumer"),
                 "publisher": ("rabbitmq", "zd-pg"), "outbox": ("inspection-publisher", "rabbitmq"), "intake": ("zd-pg",),
                 "result": ("model-server", "inspection-consumer", "inspection-publisher", "rabbitmq")}
+# 단계 이유 글 → 같은 뜻의 경보 이름. 경보는 1~2분 뒤에 울리므로 그 전에도 같은 runbook 항목을 쓴다
+STAGE_REASONS = (("모델 서버 응답 대기", "ConsumerWaitingModel"), ("최장 대기", "PipelineWaitTooLong"), ("DB 상태 조회 실패", "PipelineSnapshotDown"), ("Outbox 미전송", "OutboxBacklog"))
+STARTING = {"ContainerCreating", "PodInitializing"}   # 뜨는 중일 뿐 고장 이유가 아니다
 ALERT_APP = {"DBInstanceDown": "zd-pg", "DBReplicaMissing": "zd-pg", "DBDiskUsageHigh": "zd-pg"}
 SCOPES = ((r"노드|node|worker|워커", ("node",)), (r"저장|디스크|disk|용량|스토리지|pvc|볼륨", ("storage", "pvc")))
 EVENT_KIND = {"workload": "workload", "pvc": "pvc", "node": "node"}
@@ -106,7 +108,9 @@ def _workloads(inventory: dict, down: set, now: float) -> list[dict]:
             continue
         now_bad = short or any(p["health"] != "running" or p.get("node") in down for p in bad)
         if now_bad:
-            signals |= {e["reason"] for e in _events_about(name, "workload", inventory, now, [p["name"] for p in bad]) if e.get("reason") in {m for r in RUNBOOK for m in r["match"]}}
+            signals |= {e["reason"] for e in _events_about(name, "workload", inventory, now, [p["name"] for p in bad]) if e.get("reason") in llm_runbook.SIGNALS}
+        if not signals - STARTING:   # 파드가 지워졌거나 준비만 안 됨. 스스로 죽은 것(Error 등)은 여기 넣지 않아 '신규 오류'로 남는다
+            signals.add(f"app:{name}")
         why = next((REASON_TEXT[s] for s in REASON_TEXT if s in signals), None)
         ready = f"{spec['desired']}개 중 {max(0, spec['desired'] - spec['ready'])}개 준비 안 됨" if spec and not full else None if full else f"파드 {len(bad)}개 이상"
         restarts = sum(p.get("restarts") or 0 for p in bad)
@@ -145,8 +149,10 @@ def _stages_and_alerts(found: list[dict], inventory: dict, prom: dict, pipeline:
     out = []
     for s in pipeline.get("stages") or []:
         if s["status"] in ("failed", "delayed"):
+            same = {signal for text, signal in STAGE_REASONS if any(text in r for r in s.get("reasons") or [])}
+            same |= {f"app:{s.get('app')}"} if "ScrapeTargetDown" in (s.get("alerts") or []) else set()   # 여러 대 중 한 대가 응답 없음
             out.append({**_finding("stage", s["label"], (s.get("reasons") or ["지연"])[0], "bad" if s["status"] == "failed" else "warn",
-                         {f"stage:{s['id']}", *(s.get("alerts") or [])}, app=s.get("app"), detail=s.get("reasons") or []), "stage": s["id"]})
+                         {f"stage:{s['id']}", *(s.get("alerts") or []), *same}, app=s.get("app"), detail=s.get("reasons") or []), "stage": s["id"]})
     names = {name for s in pipeline.get("stages") or [] for name in s.get("alerts") or []}
     by_ip = {n["internal_ip"]: n["name"] for n in inventory.get("nodes") or [] if n.get("internal_ip")}
     for a in prom.get("alerts") or []:
@@ -164,7 +170,7 @@ def _stages_and_alerts(found: list[dict], inventory: dict, prom: dict, pipeline:
             continue   # 파드 경보인데 지금 그 파드가 정상이거나 없다: 이미 풀리는 중
         name = host or labels.get("node") or labels.get("hpa") or ALERT_APP.get(a["name"]) or labels.get("job") or a["name"]
         out.append(_finding("alert", name, a.get("summary") or a["name"], "bad" if a.get("severity") == "critical" else "warn",
-                            {a["name"]}, app=ALERT_APP.get(a["name"]) or labels.get("job"), since=since))
+                            {a["name"], *([f"app:{labels['job']}"] if a["name"] == "ScrapeTargetDown" and labels.get("job") else [])}, app=ALERT_APP.get(a["name"]) or labels.get("job"), since=since))
     return out
 
 
@@ -221,13 +227,6 @@ def group(found: list[dict], inventory: dict, target: str | None = None) -> tupl
     return found[roots[0]], [found[i] for i in hit], [found[i] for i in roots[1:]]
 
 
-def runbook_for(signals: set) -> tuple[dict | None, bool]:
-    """(항목, 원인까지 아는지). 원인 항목이 먼저고, 증상 항목만 맞으면 기본 조치로만 쓴다."""
-    hits = [r for r in RUNBOOK if signals & set(r["match"])]
-    known = next((r for r in hits if not r.get("symptom_only")), None)
-    return (known, True) if known else (hits[0] if hits else None, False)
-
-
 # ---------------------------------------------------------------- 근거 · 복사할 글
 def scrub(text: str, hide, names=()) -> str:
     """로그에서 주소 · 인증값을 가린다. 우리가 아는 파드 이름과 소문자 파일 경로는 남긴다 (원인을 찾는 데 필요하다)."""
@@ -237,6 +236,26 @@ def scrub(text: str, hide, names=()) -> str:
         return word if path or any(word.startswith(n) for n in names) else "[가림]"
     text = re.sub(r"\.(py|js|go):(\d+)", r".\1 line \2", STAMP.sub("", text))
     return LOG_HIDDEN.sub(one, hide(text))
+
+
+def log_text(entries: list[dict], hide, names=()) -> str:
+    """runbook 의 로그 문구를 찾을 글. 화면에서 가려진 모양을 보고 문구를 적으므로 원문과 가린 글을 모두 넣는다."""
+    return "\n".join(llm_runbook.squash(t) for e in entries for t in (e["line"], scrub(e["line"], hide, names)))
+
+
+def log_hint(errors: list[dict], hide, names=()) -> str:
+    """신규 오류를 runbook 에 추가할 때 미리 채울 문구: 예외 이름이 있는 줄을 먼저 쓰고, 가린 곳 · 매번 바뀌는 긴 숫자에서 자른다."""
+    lines = [" ".join(scrub(e["line"], hide, names).split()) for e in errors]
+    line = next((x for x in lines if re.search(r"\w(?:Error|Exception)\b", x)), lines[0] if lines else "")
+    parts = re.split(r"\[가림\]|\d{3,}", LEVEL_WORD.sub("", line))
+    best = max(parts, key=len).strip(" :=,([{'\"")[:80].strip()
+    return best if len(best) >= llm_runbook.LOG_MIN else ""
+
+
+def draft(signals: set, errors: list[dict], hide, names=()) -> dict:
+    """[runbook에 추가] 에 미리 채울 조건. 로그 문구가 가장 좁으므로 먼저 쓰고, 로그가 없을 때만 신호를 쓴다."""
+    log = log_hint(errors, hide, names)
+    return {"log": log, "match": [] if log else sorted(s for s in signals - llm_runbook.SYMPTOMS if llm_runbook.selectable(s))}
 
 
 def error_lines(entries: list[dict]) -> list[dict]:
@@ -285,17 +304,17 @@ def evidence(root: dict, inventory: dict, errors: list[dict], hide, now: float |
     return out[:5]
 
 
-def picture(root: dict, hit: list[dict], others: list[dict], proof: list[dict], now: float | None = None) -> dict:
+def picture(root: dict, hit: list[dict], others: list[dict], proof: list[dict], now: float | None = None, book: tuple | None = None) -> dict:
     """'한눈에 보기' 창의 진단 그림 값 (llm-visual.js diagnose)."""
     now = now or time.time()
-    item, known = runbook_for(root["signals"])
+    item, known = book or llm_runbook.pick(llm_runbook.DEFAULTS, root["signals"])
     minutes = f"{(now - root['since']) / 60:.0f}분째" if root["since"] else None
     sub = [short(root), minutes, f"이상 {len(hit) + 1}건을 원인 1건으로 묶음" if hit else None, None if known else "원인 확인 못함"]
     return {"kind": "diagnose", "tone": root["level"], "unknown": not known, "title": item["name"] if known else UNKNOWN_NAME, "sub": " · ".join(x for x in sub if x),
             "chain": [{"role": "root" if f is root else "hit", "name": short(f), "note": f["note"]} for f in (root, *hit[:2])],
             "more": max(0, len(hit) - 2), "evidence": proof,
             "others": [f"{short(f)}: {f['note']}" for f in others[:3]],
-            "runbook": item and {"steps": item["steps"], "checked": item["checked"], "basic": not known}}
+            "runbook": item and {"steps": item["steps"], "checked": item["checked"], "cause": item["cause"], "basic": not known}}
 
 
 def report(root: dict, hit: list[dict], inventory: dict, logs: list[dict], version: str, hide, now: float | None = None) -> dict:

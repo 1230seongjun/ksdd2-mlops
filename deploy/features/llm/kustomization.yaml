@@ -17,8 +17,8 @@ patches:
         value:
           name: LLM_BASE_URL
           value: "http://llm:8090"
-  # LLM 기록 테이블(llm_logs): LLM 을 켠 환경에만 필요하므로 이 피처가 만든다.
-  # api 가 뜨기 전에 028 을 적용한다 (이미 있으면 그대로. 두 파드가 동시에 떠도 SQL 의 잠금으로 한 번만 만든다)
+  # LLM 기록(llm_logs) · 고친 runbook(runbook_items) 테이블: LLM 을 켠 환경에만 필요하므로 이 피처가 만든다.
+  # api 가 뜨기 전에 028 · 032 를 적용한다 (이미 있으면 그대로. 두 파드가 동시에 떠도 SQL 의 잠금으로 한 번만 만든다)
   - target:
       kind: Deployment
       name: ^api$
@@ -42,8 +42,9 @@ patches:
                     import db
                     with db.connect_db() as conn:
                         conn.autocommit = True
-                        conn.execute(Path("/sql/028_llm_logs.sql").read_text(encoding="utf-8"))
-                        print("적용: 028_llm_logs.sql", flush=True)
+                        for name in ("028_llm_logs.sql", "032_runbook.sql"):
+                            conn.execute(Path("/sql", name).read_text(encoding="utf-8"))
+                            print("적용:", name, flush=True)
                 env:
                   - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
                   - {name: INFERENCE_DB_PORT, value: "5432"}
@@ -66,3 +67,4 @@ patches:
                   name: inference-schema
                   items:
                     - {key: 028_llm_logs.sql, path: 028_llm_logs.sql}
+                    - {key: 032_runbook.sql, path: 032_runbook.sql}
