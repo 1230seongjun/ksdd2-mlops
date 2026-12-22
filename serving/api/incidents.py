@@ -24,9 +24,10 @@ import observability
 import resilience
 
 log = logging.getLogger("incidents")
-SYNC_SECONDS = int(os.getenv("INCIDENT_SYNC_SECONDS", "30"))   # 0 = 백그라운드 동기화 끔 (조회할 때만 동기화)
+SYNC_SECONDS = int(os.getenv("INCIDENT_SYNC_SECONDS", "10"))   # 0 = 백그라운드 동기화 끔 (조회할 때만 동기화)
 REOPEN_SECONDS = 600
 EVENT_WINDOW_SECONDS = 600
+EVENT_CLEAR_SECONDS = 30   # 경고 뒤 이만큼 지났고 대상이 지금 정상이면 해결로 본다
 STORAGE_LIMIT = float(os.getenv("ALERT_STORAGE_LIMIT", "0.9"))
 LOCK_KEY = 27027   # 여러 API Pod 가 동시에 동기화하지 않게 (pg advisory lock)
 CRITICAL_REASONS = {"NodeNotReady", "OOMKilling", "Evicted", "FailedScheduling", "FailedMount", "FailedAttachVolume"}
@@ -126,12 +127,20 @@ def candidates(overview, inventory, filesystems, now=None):
                                "title": f"Node {n['name']} NotReady", "stage": None, "target": {"tab": "monitor", "view": "infra", "type": "node", "id": n["name"]},
                                "impact": {"pods": sorted(p for p, x in pods.items() if x.get("node") == n["name"])},
                                "started_at": _ts(now), "facts": [f"Node {n['name']} Ready=False"], "suspected": [], "unverified": []})
+        errors = inventory.get("errors") or {}
+        down = {n["name"] for n in inventory.get("nodes") or [] if not n["ready"]}
+        short = {r["name"] for r in inventory.get("replicasets") or [] if r["ready"] < r["desired"]}
         for e in inventory.get("events") or []:
             seen = _ts(e.get("last_seen"))
             if e.get("type") != "Warning" or not seen or now - seen.timestamp() > EVENT_WINDOW_SECONDS:
                 continue
             kind, _, name = e["object"].partition("/")
             pod = pods.get(name) if kind == "Pod" else None
+            healthy = {"Pod": not {"pods", "nodes"} & set(errors) and (not pod or pod["phase"] == "Succeeded" or (pod["all_ready"] and pod["node"] not in down)),
+                       "ReplicaSet": "replicasets" not in errors and name not in short,
+                       "HorizontalPodAutoscaler": True}.get(kind, False)   # HPA 는 실패하는 동안 경고가 15초마다 다시 온다
+            if healthy and now - seen.timestamp() > EVENT_CLEAR_SECONDS:
+                continue
             stage = resilience.STAGE_OF_APP.get((pod or {}).get("app"))
             target = ({"tab": "monitor", "view": "infra", "type": "pod", "id": name} if kind == "Pod"
                       else {"tab": "monitor", "view": "infra", "type": "node", "id": name} if kind == "Node"
