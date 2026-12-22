@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 import db
 import image_store
 import model_client
+import obs_metrics   # TX15 모델 호출 결과 지표
 import pipeline_metrics as pm   # TX15 지표 (검사 로직과 무관)
 from job_images import ImageIntegrityError, image_relative_path, read_image
 from job_queue import QUEUE, close, open_channel, retry_or_fail
@@ -142,7 +143,7 @@ def load_models():
 def infer_remote(job, data):
     """모델 서버에 검사를 맡긴다. 잘못된 사진은 보내기 전에 거른다."""
     validate_image(data, MAX_FILE_SIZE)
-    record, review_required = model_client.infer(data)
+    record, review_required = obs_metrics.timed_infer_call(model_client.infer, data)
     record.update(id=str(job["job_id"]), user_id=job["user_id"], filename=job["filename"])
     return record, review_required
 
@@ -183,6 +184,7 @@ def main():
         threading.Thread(target=watch_model, args=(stop,), daemon=True).start()   # MLflow 가 느려도 검사는 계속된다
     logger.info("Consumer 시작")
     pm.init_consumer()
+    obs_metrics.init_consumer_calls()
     pm.serve("CONSUMER_METRICS_PORT", 9101)
     while not stop.is_set():
         connection = None
