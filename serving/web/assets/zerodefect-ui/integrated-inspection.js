@@ -5,7 +5,7 @@
   const root = document.getElementById('integrated-inspection');
   const TYPES = {normal: '정상', defect: '불량', untyped: '미분류', review: '재검토', cancelled: '취소'};
   const DEFECTS = {brown: '갈적색', black: '흑색', blue: '청색', surface: '표면'};
-  const W = 184, H = 597, PAGE = 5, LIMIT = 100;
+  const W = 184, H = 597;
   const CATEGORIES = [['all', '전체'], ['pending', '판정 필요'], ['untyped', '미분류'], ['review', '재검토'], ['normal', '정상'], ['defect', '불량']];
   const LINE_STATE = {stopped: ['정지', 'defect'], running: ['최근 수신', 'normal'], silent: ['수신 없음', '']};
   // 처리 상태 (서버 processing_state): 라인 수신과 별개. 검사 결과가 늦는 원인이 라인이 아님을 카드에서 바로 구분한다
@@ -13,7 +13,7 @@
   const STRIP = 6, STRIP_MORE = 18;
 
   root.innerHTML = `
-<header class="ii-head"><div><h2 class="ii-title">실시간 이미지 검사</h2><p class="hint" id="ii-scope">자동 검사 결과 · AI 판정과 작업자 최종 판정</p></div>
+<header class="ii-head"><div><h2 class="ii-title">실시간 이미지 검사</h2></div>
  <div class="row ii-actions">
   <div class="ii-anchor"><button type="button" class="secondary ii-line-toggle" id="ii-line-toggle" aria-expanded="false" aria-controls="ii-line-pop">전체 허용 라인 ▾</button>
    <section class="ii-pop" id="ii-line-pop" aria-labelledby="ii-lines-title" hidden>
@@ -50,7 +50,7 @@
     <div><dt>처리 실패</dt><dd>이미지 오류 · 모델 서버 통신 실패 등으로 재시도 후 실패한 작업. 검사 결과가 없으며 불량과 별개입니다.</dd></div>
     <div><dt>AI 판정 · 최종 판정</dt><dd>AI 원판정은 그대로 보존하고, 최종 판정은 작업자가 저장한 값입니다. 재학습에는 작업자가 확정한 기록만 쓰입니다.</dd></div>
    </dl><p class="hint">불량률 = 확정 불량 ÷ 수신 검사 전체(판정 대기 포함) · 근거: run_inference.py · inspection_consumer.py · line_access.py</p></section>
-  <div class="ii-queue-list" id="ii-queue"><div class="zd-skel-list" aria-hidden="true"><div class="zd-skeleton"></div><div class="zd-skeleton"></div><div class="zd-skeleton"></div><div class="zd-skeleton"></div></div></div><small class="hint">오래된 건부터 · 최근 이미지와 별도로 유지</small></aside>
+  <div class="ii-queue-list" id="ii-queue"><div class="zd-skel-list" aria-hidden="true"><div class="zd-skeleton"></div><div class="zd-skeleton"></div><div class="zd-skeleton"></div><div class="zd-skeleton"></div></div></div><small class="hint">오래된 건부터</small></aside>
  <section class="card ii-col ii-recent-col" data-col="recent" aria-labelledby="ii-list-title">
   <div class="ii-bar"><h3 id="ii-list-title">최근 검사</h3><small id="ii-list-count"></small></div>
   <div class="ii-filters" role="group" aria-label="검사 상태 필터" id="ii-categories"></div>
@@ -412,7 +412,7 @@
       form.push(save, cancel, el('small', {className: 'hint', textContent: 'AI 원본 판정은 유지하고 최종 판정만 저장합니다.'}));
       nodes.push(...form);
     } else {
-      nodes.push(el('hr'), el('small', {className: 'hint', textContent: r.review_status === 'finalized' ? `판정 완료 · ${time(r.reviewed_at)}` : '자동 판정 완료 · 전체 이력에서 상세 조회'}));
+      nodes.push(el('hr'), el('small', {className: 'hint', textContent: r.review_status === 'finalized' ? `판정 완료 · ${time(r.reviewed_at)}` : '자동 판정 완료'}));
     }
     nodes.push(el('p', {id: 'ii-save-status', role: 'status', className: 'hint', textContent: state.notice?.id === r.id ? state.notice.text : ''}));
     const focused = document.activeElement?.id;

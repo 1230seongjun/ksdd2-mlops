@@ -53,15 +53,9 @@ window.ZeroDefectOpsState = (() => {
     return null;
   }
 
-  // issues = ZeroDefectInfraView.issues(d) (장애 기록 · 경보 · 노드 · 서비스). meta = {states, errors, at}. now = ms
-  function judge(d, meta = {}, issues = [], now = Date.now()) {
-    const conn = link(meta), st = k => meta.states?.[k], old = k => ['failed', 'stale'].includes(st(k));
-    const p = d.overview?.pipeline?.status === 'ok' ? d.overview.pipeline : null, k = p?.kpis, stages = p?.stages || [], L = lines(d), flow = flowing(d, now);
-    const problems = [], put = (sev, what, where, detail, more = {}) => problems.push({sev, what, where, now: detail, ...more});
-    const blocked = {};   // 단계 id → fault | warn (공정 지도용)
-
-    // ---- 검사 시스템: 단계
-    const incidents = d.incidents?.incidents || [], recorded = new Set(incidents.map(i => i.stage).filter(Boolean));
+  // 단계 이상과 처리 중단. blocked = 단계 id → fault | warn (공정 지도 · 장애 기록의 심각도가 함께 쓴다)
+  function stageProblems(c, put) {
+    const {k, stages, L, flow, incidents} = c, blocked = {}, recorded = new Set(incidents.map(i => i.stage).filter(Boolean));
     for (const s of stages) {
       const why = hard(s), rate = s.id === 'result' && s.status === 'failed' && s.metrics?.failure_rate > .2;
       if (!why && !rate && !['failed', 'delayed'].includes(s.status)) continue;
@@ -74,8 +68,12 @@ window.ZeroDefectOpsState = (() => {
     }
     const wait = Math.max(k?.oldest_wait_seconds || 0, ...L.all.map(l => l.oldest_wait_seconds || 0));
     if (wait >= STALL_SECONDS && (k ? !k.completed : flow === false)) put('fault', '처리 중단', '검사 처리', `최장 ${Math.round(wait / 60)}분 대기 · 최근 ${k?.window_minutes ?? 5}분 완료 없음`, {kind: '단계', tab: 'pipe'});
+    return blocked;
+  }
 
-    // ---- 검사 시스템: 장애 기록 · 경보 · 노드 · 서비스 (심각도는 실제 처리 영향으로 다시 정한다)
+  // 장애 기록 · 경보 · 노드 · 서비스의 심각도를 실제 처리 영향으로 다시 정한다
+  function rejudge(issues, {stages, flow, incidents, old}, blocked) {
+    const out = [];
     for (const x of issues) {
       const rec = x.incident && incidents.find(i => String(i.id) === x.incident), stage = rec?.stage && stages.find(s => s.id === rec.stage);
       let sev = x.sev;
@@ -83,38 +81,58 @@ window.ZeroDefectOpsState = (() => {
       else if (x.kind === '노드') sev = 'warn';   // 노드 한 대로 처리가 멈췄다면 단계 · 서비스 쪽에서 장애로 잡힌다
       else if (stage && !old('overview')) sev = blocked[rec.stage] || 'warn';
       else if (x.sev === 'fault' && flow === true) sev = 'warn';
-      problems.push({...x, sev});
+      out.push({...x, sev});
     }
+    return out;
+  }
 
-    // ---- 처리 실패 · 관측
-    if (d.ops?.failures?.open) put('warn', `처리 실패 ${d.ops.failures.open}건 · 재검사 없음`, '검사 처리', `최근 ${d.ops.failures.hours}시간`, {kind: '처리 실패', tab: 'pipe'});
+  // 지금 읽지 못하는 관측. 비어 있지 않으면 '정상'이라고 하지 않는다
+  function blindSpots(d, {stages, old}, blocked) {
     const blind = [];
     if (old('overview') || !d.overview || d.overview.prometheus?.source?.status !== 'ok') blind.push('파이프라인 지표');
     if (old('incidents') || !d.incidents) blind.push('장애 기록');
     if (old('ops') || !d.ops) blind.push('판정 대기 · 처리 실패');
     if (old('lines') || !d.lines) blind.push('생산라인');
     if (d.overview?.environment === 'kubernetes' && (old('k8s') || !['ok', 'partial'].includes(d.k8s?.status))) blind.push('Kubernetes');
-    const publisherDown = blocked.publisher;   // DB · 결과 지표는 Publisher 가 내보낸다. 같은 원인을 두 번 말하지 않는다
-    for (const s of stages) if (s.status === 'disconnected' || s.status === 'unavailable' && !(s.targets || []).some(t => t.health === 'up') && !(publisherDown && ['outbox', 'result'].includes(s.id))) blind.push(s.label);
-    const system = worst(problems), systemState = system === 'ok' && blind.some(x => x !== '생산라인') ? 'unknown' : system;
-
-    // ---- 생산라인
-    const name = l => l.name || l.line, lateText = l => l.received_age_seconds == null ? '접수 기록 없음' : null;
-    for (const l of L.lost) put(L.allLost ? 'fault' : 'warn', '수신 끊김', name(l), lateText(l) || '', {kind: '라인', line: l.line, at: l.last_received || l.last_seen, heartbeat: l.heartbeat_fresh});
-    if (L.unknown.length) put('warn', '가동 계획 미확인', L.unknown.map(name).join(', '), '가동 예정인지 확인할 수 없어 수신 상태를 판정하지 않음', {kind: '라인', plan: true});
-
-    problems.sort((a, b) => RANK[b.sev] - RANK[a.sev]);
-    const level = worst(problems), confirmed = problems.filter(x => x.sev === 'fault');
-    const loading = conn.state === 'ok' && ['overview', 'incidents', 'ops', 'lines'].some(x => st(x) === 'loading' && !d[x]);
-    const base = {problems, blind: [...new Set(blind)], blocked, lines: L, system: systemState, link: conn, env: environment(d), confirmed: confirmed.length > 0, flowing: flow};
-    if (conn.state === 'expired') return {...base, state: 'expired', tone: 'warn', title: '로그인 만료'};
-    if (conn.state === 'offline') return {...base, state: 'offline', tone: confirmed.length ? 'fault' : 'warn', title: '화면 연결 끊김'};
-    if (level === 'fault') return {...base, state: 'fault', tone: 'fault', title: '장애'};   // 일부 조회가 실패해도 확인된 장애는 숨기지 않는다
-    if (loading) return {...base, state: 'loading', tone: 'neutral', title: '확인 중'};
-    if (blind.length && level === 'ok') return {...base, state: 'warn', tone: 'warn', title: '상태 확인 불가'};
-    if (level === 'warn') return {...base, state: 'warn', tone: 'warn', title: '주의'};
-    if (L.all.length && L.stopped.length === L.all.length) return {...base, state: 'idle', tone: 'neutral', title: '생산 계획 정지'};
-    return {...base, state: 'ok', tone: 'ok', title: '정상'};
+    // DB · 결과 지표는 Publisher 가 내보낸다. 같은 원인을 두 번 말하지 않는다
+    for (const s of stages) if (s.status === 'disconnected' || s.status === 'unavailable' && !(s.targets || []).some(t => t.health === 'up') && !(blocked.publisher && ['outbox', 'result'].includes(s.id))) blind.push(s.label);
+    return [...new Set(blind)];
   }
-  return {judge, lines, link, flowing, environment};
+
+  function lineProblems(L, put) {
+    const name = l => l.name || l.line;
+    for (const l of L.lost) put(L.allLost ? 'fault' : 'warn', '수신 끊김', name(l), l.received_age_seconds == null ? '접수 기록 없음' : '', {kind: '라인', line: l.line, at: l.last_received || l.last_seen, heartbeat: l.heartbeat_fresh});
+    if (L.unknown.length) put('warn', '가동 계획 미확인', L.unknown.map(name).join(', '), '가동 예정인지 확인할 수 없어 수신 상태를 판정하지 않음', {kind: '라인', plan: true});
+  }
+
+  // 위에서부터 먼저 맞는 상태 하나. 순서가 우선순위다
+  function verdict({conn, level, confirmed, loading, blind, L}) {
+    if (conn.state === 'expired') return {state: 'expired', tone: 'warn', title: '로그인 만료'};
+    if (conn.state === 'offline') return {state: 'offline', tone: confirmed ? 'fault' : 'warn', title: '화면 연결 끊김'};
+    if (level === 'fault') return {state: 'fault', tone: 'fault', title: '장애'};   // 일부 조회가 실패해도 확인된 장애는 숨기지 않는다
+    if (loading) return {state: 'loading', tone: 'neutral', title: '확인 중'};
+    if (blind.length && level === 'ok') return {state: 'warn', tone: 'warn', title: '상태 확인 불가'};
+    if (level === 'warn') return {state: 'warn', tone: 'warn', title: '주의'};
+    if (L.all.length && L.stopped.length === L.all.length) return {state: 'idle', tone: 'neutral', title: '생산 계획 정지'};
+    return {state: 'ok', tone: 'ok', title: '정상'};
+  }
+
+  // issues = ZeroDefectInfraView.issues(d) (장애 기록 · 경보 · 노드 · 서비스). meta = {states, errors, at}. now = ms
+  function judge(d, meta = {}, issues = [], now = Date.now()) {
+    const conn = link(meta), st = k => meta.states?.[k], old = k => ['failed', 'stale'].includes(st(k));
+    const p = d.overview?.pipeline?.status === 'ok' ? d.overview.pipeline : null, L = lines(d), flow = flowing(d, now);
+    const c = {k: p?.kpis, stages: p?.stages || [], L, flow, incidents: d.incidents?.incidents || [], old};
+    const problems = [], put = (sev, what, where, detail, more = {}) => problems.push({sev, what, where, now: detail, ...more});
+    const blocked = stageProblems(c, put);
+    problems.push(...rejudge(issues, c, blocked));
+    if (d.ops?.failures?.open) put('warn', `처리 실패 ${d.ops.failures.open}건 · 재검사 없음`, '검사 처리', `최근 ${d.ops.failures.hours}시간`, {kind: '처리 실패', tab: 'pipe'});
+    const blind = blindSpots(d, c, blocked), system = worst(problems);   // 라인 문제는 빼고 정한다
+    const systemState = system === 'ok' && blind.some(x => x !== '생산라인') ? 'unknown' : system;
+    lineProblems(L, put);
+    problems.sort((a, b) => RANK[b.sev] - RANK[a.sev]);
+    const level = worst(problems), confirmed = level === 'fault';
+    const loading = conn.state === 'ok' && ['overview', 'incidents', 'ops', 'lines'].some(x => st(x) === 'loading' && !d[x]);
+    return {problems, blind, blocked, lines: L, system: systemState, link: conn, env: environment(d), confirmed, flowing: flow, ...verdict({conn, level, confirmed, loading, blind, L})};
+  }
+  return {judge, lines, link, environment};
 })();

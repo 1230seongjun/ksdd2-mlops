@@ -66,6 +66,9 @@
 .console-page-heading .page-icon svg { width: 24px; height: 24px; }
 .console-page-heading #console-breadcrumb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .console-page-heading h1 { font-size: var(--fs-display); font-weight: 700; letter-spacing: var(--tracking-tight); line-height: 1.2; }
+.console-page-heading:has(> #console-page-note[hidden]) { align-items: center; margin-bottom: 16px; }
+.console-page-heading:has(> #console-page-note[hidden]) :is(.page-icon, h1) { margin-block: 0; }
+.console-page-heading:has(> #console-page-note[hidden]) :is(.page-icon, h1) { grid-row: 1; }
 .console-page-heading #console-page-note { margin-top: 4px; font-size: var(--fs-body); color: var(--muted); }
 
 /* ---------------------------------------------------------------- 카드 · 표 · 컨트롤 */

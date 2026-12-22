@@ -4,8 +4,7 @@
 (() => {
   const P = window.ZeroDefectMonitorPanels, V = window.ZeroDefectInfraView, S = window.ZeroDefectOpsState;
   if (!P?.register || !V || !S) return;
-  const {h, k8sOn, STATE_TEXT} = P.kit, {issues, num, secs, since} = V, NO = '확인 불가';
-  const svg = (tag, attrs = {}, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); e.append(...kids); return e; };
+  const {h, svgEl: svg, k8sOn, STATE_TEXT} = P.kit, {issues, num, secs, since} = V, NO = '확인 불가';
   const clock = (t, sec = true) => new Date(t).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
   const span = s => s == null ? NO : s < 60 ? `${Math.round(s)}초` : s < 3600 ? `${Math.floor(s / 60)}분` : s < 86400 ? `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분` : `${Math.floor(s / 86400)}일 ${Math.floor(s % 86400 / 3600)}시간`;
   const ageOf = iso => (Date.now() - Date.parse(iso)) / 1000;
@@ -185,7 +184,7 @@
       if (k8sOn(d.k8s) && !o.k8s) queueMicrotask(() => o._set({k8s: true}));
       const ms = d.training?.models?.status === 'ok' ? d.training.models.models || [] : null, bad = k => o._states?.[k] === 'failed';
       const cell = (name, text, state, tab) => h('li', {'data-state': state || null}, h('span', {textContent: name}), h('b', {textContent: text}), tab && document.querySelector(`[data-tab="${tab}"]:not([hidden])`) ? link('열기', () => { o.onLeave?.(); document.querySelector(`[data-tab="${tab}"]`).click(); }, `${name} 화면 열기`) : '');
-      const model = key => { const m = ms?.find(x => x.key === key), v = m?.aliases?.champion?.version ?? m?.serving_version; return [m ? v != null ? `${MODEL[key]} v${v}` : `${MODEL[key]} 운영 모델 없음` : `${MODEL[key]} ${NO}`, m?.serving_in_sync === false]; };
+      const model = key => { const m = ms?.find(x => x.key === key), v = m?.aliases?.champion?.version ?? m?.serving_version; return [m ? v != null ? `${MODEL[key]} v${v}` : `${MODEL[key]} 운영 모델 없음` : `${MODEL[key]} ${o._states?.training === 'loading' ? '확인 중' : NO}`, m?.serving_in_sync === false]; };
       const two = [model('anomaly'), model('classifier')], off = two.some(x => x[1]);
       const jobs = Array.isArray(d.trainingJobs) ? [...d.trainingJobs].sort((a, b) => Date.parse(b.finished_at || b.started_at) - Date.parse(a.finished_at || a.started_at)) : null, job = jobs?.[0];
       const A = d.automation, fails = A ? (A.history || []).filter(x => /fail|error/i.test(x.state || x.status || '')).length : null;

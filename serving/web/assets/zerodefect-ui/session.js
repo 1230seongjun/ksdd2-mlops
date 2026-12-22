@@ -1558,7 +1558,6 @@
         dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Seoul", hourCycle: "h23",
       });
       const defectNames = { brown: "갈적색", blue: "청색", black: "흑색", surface: "표면" };
-      let historyPage = 1;
       let historyTotal = 0;
       let exportingHistory = false;
       let historyFilters = new URLSearchParams();
@@ -1581,7 +1580,6 @@
         workerField.hidden = true;
         workerSelect.disabled = true;
         workerSelect.replaceChildren(new Option("전체 작업자", ""));
-        historyPage = 1;
         historyFilters = new URLSearchParams();
         historyRows.replaceChildren();
         historyTable.hidden = true;
@@ -1890,7 +1888,6 @@
           historyDetailData.hidden = true;
           for (const record of records) addHistoryRecord(record);
           window.dispatchEvent(new CustomEvent("history-loaded", {detail: {summary, filters, records, page, total}}));   // history-review.js: 요약 · CSV(현재 페이지 · 선택 기록)
-          historyPage = page;
           historyFilters = filters;
           historyTotal = total;
           exportHistoryButton.disabled = exportingHistory || total === 0;

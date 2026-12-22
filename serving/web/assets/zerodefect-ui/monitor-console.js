@@ -4,7 +4,7 @@
 // 조회 주기 = 실제 갱신 주기: 파이프라인 10초(overview 캐시 5초), 로그 15초, 장애 15초, Grafana 30초. 보기가 숨겨지거나 탭이 비활성이면 멈춘다.
 (() => {
   if (!window.ZeroDefectQuery || !window.ZeroDefectUI) return;
-  const {NA, $, el, badge, kv, num, bytes, cores, secs, pct, time, when, failed, unavailable, table, whenVisible, metric, icon} = ZeroDefectUI;
+  const {NA, $, el, badge, kv, num, bytes, cores, secs, pct, time, when, failed, unavailable, table, whenVisible, metric} = ZeroDefectUI;
   const nav = target => window.ZeroDefectNav?.go(target);
   const take = types => window.ZeroDefectNav?.take(types);
   const STATUS = {normal: ['정상', 'normal'], delayed: ['지연', 'untyped'], failed: ['장애', 'defect'], unavailable: ['미수집', ''], disconnected: ['미연결', '']};

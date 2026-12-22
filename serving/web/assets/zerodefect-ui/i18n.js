@@ -41,7 +41,7 @@
     "검사 이미지": "Inspection images", "검사 진행 따라가기": "Follow progress",
     "이상치 탐지 모델": "Anomaly detection model", "결함 분류 모델": "Defect classification model",
     "이상치 탐지 모델 버전": "Anomaly detection model version", "결함 분류 모델 버전": "Defect classification model version",
-    "버전 선택": "Select version", "모델 버전 선택": "Select model version", "등록된 버전이 없습니다.": "No registered versions.",
+    "버전 선택": "Select version", "등록된 버전이 없습니다.": "No registered versions.",
     "모델 버전 목록 조회 실패": "Failed to load model versions", "목록 다시 열기": "reopen the list",
     "PNG 또는 JPEG · 가로 184px × 세로 597px · 장당 5MB 이하": "PNG or JPEG · 184 px wide × 597 px tall · up to 5 MB each",
     "이미지 추가": "Add images",
@@ -93,7 +93,7 @@
     "선택 모델을 불러오는 중…": "Loading selected model…", "모델 준비 시간 초과": "Model preparation timed out",
     "검사 진행 중": "Inspecting", "검사 처리 완료": "Inspection complete", "검사 일시 중단": "Inspection paused",
     // 대화 상자
-    "삭제할 이미지 선택": "Select images to delete", "분류": "Classification", "취소": "Cancel",
+    "삭제할 이미지 선택": "Select images to delete", "분류": "Classification",
     "재검사할 이미지 선택": "Select images to re-inspect", "선택 이미지 재검사": "Re-inspect selected",
     "JSON으로 저장할 검사 이미지 선택": "Select images to save as JSON", "선택 저장": "Save selected", "닫기": "Close",
     // 검사 이력
@@ -180,14 +180,14 @@
     "계정 관리": "Account management",
     "작업자 목록": "Worker accounts",
     "새로고침": "Refresh",
-    "가입 일시": "Registered at",
+   
     "계정 상태": "Account status",
     "관리": "Actions",
     "활성화": "Active",
     "비활성화": "Inactive",
     "임시 비밀번호": "Temporary password",
     "발급된 임시 비밀번호": "Issued temporary password",
-    "복사": "Copy",
+   
     "복사했습니다.": "Copied.",
     "본인이 정한 비밀번호": "Set by the user",
     "자동화 서비스 계정 (배포 설정에서 관리)": "Automation account (managed by deployment settings)",
@@ -274,7 +274,6 @@
 
     // 알림 관리 (alert-admin.js)
     "알림 관리": "Alert management", "공장 관리자": "Factory manager", "인프라 관리자": "Infrastructure manager", "지금": "Now", "경보 기준": "Alert rules", "기록": "History", "인수인계": "Handover",
-    "지금 울리는 경보를 확인하고, 잠시 끄거나 기준을 바꿉니다. 개인 알림 확인은 오른쪽 위 종에서 합니다.": "Check active alerts, mute them for a while, or change their limits. Personal notifications are under the bell at the top right.",
     "지금 확인할 경보가 없습니다": "No alerts need attention", "검사 시스템 정상": "Inspection system is normal", "검사 시스템 상태를 확인할 수 없습니다.": "Cannot check the inspection system.",
     "공장 업무 경보 없음": "No factory alerts", "경보 경로 정상 (Prometheus → Alertmanager → 화면)": "Alert path is working (Prometheus → Alertmanager → screen)",
     "심각": "Critical", "경고": "Warning", "할 일": "What to do", "무음": "Mute", "무음 시작": "Start mute", "1시간 연장": "Extend 1 hour", "지금 해제": "Unmute now", "단계 상세": "Stage details",

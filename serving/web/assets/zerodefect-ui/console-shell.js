@@ -3,18 +3,19 @@
   const shell = document.getElementById('inspection-screen');
   const toggle = document.getElementById('toggle-sidebar');
   const header = document.querySelector('.console-header');
+  // [메뉴 묶음, 제목, 안내(다른 화면에서 해야 하는 일이 있을 때만)]
   const pages = {
-    inspect: ['공정 관리', '이미지 검사', '생산라인 검사 결과를 확인하고 판정이 필요한 이미지를 처리합니다. 수동 검사는 상단 버튼으로 엽니다.'],
-    history: ['공정 관리', '검사 이력', '검사 결과와 작업자 최종 판단을 조회하고 조건별로 확인합니다.'],
-    monitor: ['공정 관리', '생산라인 모니터링', '배정된 생산라인의 수신 · 검사 · 판정 대기 현황을 확인합니다.'],
-    'monitor-line': ['공정 관리', '생산라인 모니터링', '라인별 수신 · 검사 공정 · 정상 · 불량 · 판정 대기와 품질 추세를 확인합니다. 공정도는 논리적 검사 흐름입니다.'],
-    'monitor-infra': ['인프라 운영', '인프라 모니터링', '장애 · 노드 · 서비스 · 검사 파이프라인 · 저장소 상태를 확인합니다.'],
-    'monitor-ops': ['인프라 운영', 'OPS 통합 관제', '검사 서비스 · 라인 · 모델의 현재 상태를 한 화면에서 봅니다.'],
-    automation: ['인프라 운영', '운영 자동화', '노드 상태를 확인하고 Ansible 점검과 복구 절차를 연습합니다.'],
-    llm: ['인프라 운영', '분석 LLM', '질문하면 관련 화면을 띄우고, 숫자가 있는 자리를 짚어 설명합니다.'],
-    training: ['인프라 운영', '재학습', '모델을 다시 학습하고, 새 모델을 시험한 뒤 운영에 반영합니다.'],
-    alerts: ['관리', '알림 관리', '지금 울리는 경보를 확인하고, 잠시 끄거나 기준을 바꿉니다. 개인 알림 확인은 오른쪽 위 종에서 합니다.'],
-    invite: ['관리', '계정 관리', '사용자 권한 · 계정 상태 · 생산라인 배정을 관리합니다. 라인 등록 · 정지는 생산라인 모니터링의 라인 설정에서 합니다.'],
+    inspect: ['공정 관리', '이미지 검사'],
+    history: ['공정 관리', '검사 이력'],
+    monitor: ['공정 관리', '생산라인 모니터링'],
+    'monitor-line': ['공정 관리', '생산라인 모니터링'],
+    'monitor-infra': ['인프라 운영', '인프라 모니터링'],
+    'monitor-ops': ['인프라 운영', 'OPS 통합 관제'],
+    automation: ['인프라 운영', '운영 자동화'],
+    llm: ['인프라 운영', '분석 LLM'],
+    training: ['인프라 운영', '재학습'],
+    alerts: ['관리', '알림 관리'],
+    invite: ['관리', '계정 관리', '라인 등록 · 정지: 생산라인 모니터링 > 라인 설정'],
   };
   const storageKey = 'zerodefect.sidebar-collapsed';
   // 기본값: 좁은 화면(브라우저 확대 포함, 561~1024px)은 접힌 메뉴. 사용자가 직접 접거나 펼친 선택(localStorage)이 있으면 그것을 따른다
@@ -56,10 +57,11 @@
     const changed = tab !== lastTab && lastTab !== null && tab;
     if (tab !== lastTab) { if (lastTab !== null) closePopovers(); lastTab = tab; }
     if (!active || !pages[navTab(active)]) return;
-    const [group, title, note] = pages[navTab(active)];
+    const [group, title, note = ''] = pages[navTab(active)];
     document.getElementById('console-breadcrumb').textContent = `${group} / ${title}`;
     document.getElementById('console-page-title').textContent = title;
-    document.getElementById('console-page-note').textContent = note;
+    const noteBox = document.getElementById('console-page-note');
+    noteBox.textContent = note; noteBox.hidden = !note;
     if (changed) enterPage();
   }
   // 화면 전환: 새 화면의 카드들이 위에서부터 순차적으로 떠오른다 (보이는 카드만 · 최대 7개 · 데이터 로딩과 무관하게 이미 있는 DOM 만).

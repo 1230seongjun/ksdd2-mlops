@@ -188,7 +188,7 @@
       ev.sort((a, b) => (b.at || 0) - (a.at || 0));
       return h('div', {}, table('최근 이벤트', ['시각', '구분', '내용', ''], ev.slice(0, o.limit || 30).map(e => ({cells: [Number.isFinite(e.at) ? new Date(e.at).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false}) : '시각 미확인', pill(e.st, e.kind), e.text,
         e.inc ? h('button', {type: 'button', className: 'noc-link', textContent: '상세', 'aria-label': `${e.text} 상세`, onclick: () => o.onGo?.({incident: String(e.inc)})}) : '']}))),
-        note('노드 · 파드 · 연결 변화는 이 API 프로세스가 조회할 때 비교한 기록이라 재시작하면 비워집니다.'));
+        note('노드 · 파드 · 연결 변화 기록은 서버를 재시작하면 비워집니다.'));
     }});
   P.register('infra.coverage', {title: '수집 범위', needs: ['overview', 'k8s', 'resources', 'incidents', 'alertRules'],
     draw(root, d, o) {
