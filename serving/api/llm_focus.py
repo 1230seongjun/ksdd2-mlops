@@ -7,6 +7,8 @@
 """
 import logging
 import re
+import time
+from datetime import datetime
 from functools import lru_cache
 
 log = logging.getLogger("llm.focus")
@@ -123,6 +125,12 @@ def _belongs(pod: dict, workload: str) -> bool:
     return (name.rsplit("-", 1)[0] if owner.get("kind") == "ReplicaSet" else name) == workload
 
 
+def _last_exits(pods: list[dict]) -> list[str]:
+    """다시 시작한 컨테이너가 직전에 끝난 이유 (OOMKilled · Error 등)."""
+    return [f"{p['name']} 직전 종료 이유: {c['last_terminated_reason']} (재시작 {c['restarts']}회)"
+            for p in pods for c in p.get("containers") or [] if c.get("last_terminated_reason") and c["restarts"]][:3]
+
+
 def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple[list[tuple], list[str]]:
     """질문이 가리킨 대상의 지금 상태 ([(이름, 값 | None, 수준)], [참고]). 값이 None 이면 수집 불가."""
     facts, notes = [], []
@@ -145,6 +153,7 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
         facts.append((f"{pod['name']} 상태", HEALTH_LABEL.get(health, health) + (f" ({pod['reason']})" if pod.get("reason") else ""),
                       "ok" if health in ("running", "succeeded") else "bad" if health in ("crashloop", "failed") else "warn"))
         facts.append((f"{pod['name']} 재시작", f"누적 {pod['restarts']}회", "ok"))
+        notes += _last_exits([pod])
         if health == "running":
             facts.append((f"{pod['name']} 사용량", _usage_text([pod_usage[pod["name"]]] if pod["name"] in pod_usage else []), "ok"))
     elif workload := pick("workloads", targets.get("workload")):
@@ -158,6 +167,7 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
             facts.append((f"{name} 사용량", _usage_text([pod_usage[p["name"]] for p in pods if p["name"] in pod_usage]), "ok"))
             notes += [f"{p['name']}: {HEALTH_LABEL.get(p['health'], p['health'])}" + (f" ({p['reason']})" if p.get("reason") else "")
                       for p in pods if p["health"] != "running"][:3]
+            notes += _last_exits(pods)
             if nodes := sorted({p["node"].split(".")[0] for p in pods if p.get("node")}):
                 notes.append(f"{name} 실행 노드: {', '.join(nodes)}")
 
@@ -165,6 +175,71 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
         bound = pvc["phase"] == "Bound"
         facts.append((f"{pvc['name']} 볼륨", f"{'연결됨' if bound else pvc['phase']} · 크기 {pvc['capacity'] or pvc['requested']}", "ok" if bound else "warn"))
     return facts, notes
+
+
+# ---------------------------------------------------------------- 원인 단서 (k8s 이벤트 · 에러 로그)
+CAUSE = re.compile(r"왜|이유|원인|때문|에러|오류|로그|error|log|문제")
+LOG_MINUTES, LOG_LINES, EVENT_LINES, CLUE_LENGTH = 15, 5, 3, 120
+EVENT_SECONDS = 3600
+STAMP = re.compile(r"^\W*\d{4}[-/]\d\d[-/]\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?\W*")
+# 로그에만 섞여 나올 수 있는 개인정보 · 인증값 (주소 · password= 형태는 부르는 쪽의 hide 가 가린다)
+LOG_HIDDEN = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|(?:bearer|basic)\s+\S+|[\"'](?:password|passwd|token|secret|authorization|cookie)[\"']\s*:\s*[\"'][^\"']*[\"']"
+                        r"|[A-Za-z0-9_\-+/=]{32,}", re.IGNORECASE)
+
+
+def wants_cause(question: str) -> bool:
+    return CAUSE.search(question.lower()) is not None
+
+
+def _about(kind: str, name: str, targets: dict[str, str]) -> bool:
+    """이벤트의 대상이 질문의 대상인지. 이미 지워진 파드도 이름 꼴(이름-해시-해시 · 이름-번호)로 알아본다."""
+    if kind == "Node":
+        return name == targets.get("node")
+    if kind == "PersistentVolumeClaim":
+        return name == targets.get("pvc")
+    if kind == "Pod" and "pod" in targets:
+        return name == targets["pod"]
+    if not (workload := targets.get("workload")):
+        return False
+    rest = name[len(workload):] if name.startswith(workload) else None
+    if kind == "Pod":
+        return rest is not None and re.fullmatch(r"-[a-z0-9]{6,10}-[a-z0-9]{5}|-\d+", rest) is not None
+    if kind == "ReplicaSet":
+        return rest is not None and re.fullmatch(r"-[a-z0-9]{6,10}", rest) is not None
+    return name == workload
+
+
+def _clue(text: str, hide) -> str:
+    return " ".join(LOG_HIDDEN.sub("[가림]", hide(STAMP.sub("", text))).split())[:CLUE_LENGTH]
+
+
+def event_clues(targets: dict[str, str], inventory: dict, hide, now: float | None = None) -> list[str]:
+    """대상에 최근 1시간 안에 생긴 k8s 경고 이벤트 (최근 것부터)."""
+    now, out = now or time.time(), []
+    for e in inventory.get("events") or []:
+        kind, _, name = (e.get("object") or "").partition("/")
+        if e.get("type") != "Warning" or not e.get("last_seen") or not _about(kind, name, targets):
+            continue
+        age = now - datetime.fromisoformat(e["last_seen"].replace("Z", "+00:00")).timestamp()
+        if age <= EVENT_SECONDS:
+            out.append(f"이벤트 {max(0, age) / 60:.0f}분 전 {e.get('reason')} ×{e.get('count') or 1}: {_clue(e.get('message') or '', hide)}")
+    return out[:EVENT_LINES]
+
+
+def log_clues(result: dict, hide) -> list[str]:
+    """log_query.query() 결과 → 에러 로그 줄. 숫자만 다른 같은 줄은 하나로 합친다. 못 읽은 것과 없는 것을 구분한다."""
+    if result.get("status") != "ok":
+        return ["에러 로그: 조회 불가 (있는지 없는지 확인할 수 없음)"]
+    groups: dict[str, list] = {}
+    for entry in result["entries"]:
+        text = _clue(entry["line"], hide)
+        groups.setdefault(re.sub(r"\d+", "#", text), [text, 0])[1] += 1
+    return [f"에러 로그 ×{n}: {text}" for text, n in list(groups.values())[:LOG_LINES]] or [f"에러 로그: 최근 {LOG_MINUTES}분 동안 없음"]
+
+
+def estimate_tokens(text: str) -> int:
+    """LLM 입력 길이를 넉넉하게 어림한다 (한글 · 숫자 1, 나머지 0.5). 정확한 값은 LLM 서버만 안다."""
+    return int(sum(1 if "가" <= ch <= "힣" or ch.isdigit() else 0.5 for ch in text)) + 1
 
 
 def focus(question: str, *, admin: bool, topic: str | None = None, inventory: dict | None = None) -> dict:

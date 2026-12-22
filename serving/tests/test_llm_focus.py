@@ -134,6 +134,42 @@ def test_node_pod_and_volume_facts():
     assert facts() == []
 
 
+def hide(text):
+    return k8s_inventory.NOTE_HIDDEN.sub("[가림]", text)
+
+
+def test_event_clues_belong_to_the_target():
+    event = lambda obj, seen="2026-12-22T01:50:00Z", type_="Warning": {   # noqa: E731
+        "object": obj, "type": type_, "reason": "BackOff", "message": f"{obj} http://10.1.2.3:80/ready failed", "count": 2, "last_seen": seen}
+    now = 1797904800.0   # 2026-12-22T02:00:00Z
+    inventory = {"events": [event("Pod/chat-7d9f6c5b4d-abcde"), event("Pod/chat-api-7d9f6c5b4d-abcde"), event("Deployment/chat-api"),
+                            event("Pod/chat-7d9f6c5b4d-fghij", "2026-12-21T01:00:00Z"), event("Deployment/chat", type_="Normal")]}
+    clues = llm_focus.event_clues({"workload": "chat"}, inventory, hide, now)
+    assert clues == ["이벤트 10분 전 BackOff ×2: Pod/chat-7d9f6c5b4d-abcde [가림] failed"]
+    assert len(llm_focus.event_clues({"workload": "chat-api"}, inventory, hide, now)) == 2
+
+
+def test_log_clues_merge_repeats_and_hide_private_values():
+    lines = ["2026-12-22 01:59:01,123 ERROR db: timeout after 5s", "2026-12-22 01:58:01,123 ERROR db: timeout after 7s",
+             "ERROR login kim@example.com password=abc Bearer abc.def " + "x" * 40]
+    clues = llm_focus.log_clues({"status": "ok", "entries": [{"line": x} for x in lines]}, hide)
+    assert clues[0] == "에러 로그 ×2: ERROR db: timeout after 5s"
+    assert not any(secret in clues[1] for secret in ("kim@", "abc", "xxx"))
+    assert "없음" in llm_focus.log_clues({"status": "ok", "entries": []}, hide)[0]
+    assert "조회 불가" in llm_focus.log_clues({"status": "unavailable"}, hide)[0]
+
+
+def test_cause_questions():
+    assert llm_focus.wants_cause("chat 왜 재시작했어?")
+    assert not llm_focus.wants_cause("chat 어때?")
+
+
+def test_last_exit_reason_is_noted():
+    crashed = {**pod("chat-7d9f-aaa", "chat-7d9f", restarts=2), "containers": [{"restarts": 2, "last_terminated_reason": "OOMKilled"}]}
+    _, notes = llm_focus.target_facts({"workload": "chat"}, {"workloads": [{"name": "chat", "ready": 1, "desired": 1}], "pods": [crashed]}, {})
+    assert notes[0] == "chat-7d9f-aaa 직전 종료 이유: OOMKilled (재시작 2회)"
+
+
 def test_workload_note_reads_only_our_keys_and_hides_addresses():
     note = k8s_inventory.workload_note("chat", {
         "zerodefect.io/description": "대화 서버.\n10.1.2.3에서 받고 http://inner/x 로 보냄. token=abc " + "가" * 300,
