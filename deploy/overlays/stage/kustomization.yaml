@@ -15,7 +15,6 @@ components:
   - ../../features/retrain
   - ../../features/observability
   - ../../features/logging
-  - ../../features/airflow
   - ../../features/llm
   - ../../features/gpu-trainer
   - ../../features/chaos

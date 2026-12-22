@@ -16,7 +16,7 @@ spec:
       toPorts:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
 ---
-# 2) web(nginx): api, grafana, airflow, 모델 서버(/api/predict · models · health), LLM 전용 API(/api/llm/)
+# 2) web(nginx): api, grafana, 모델 서버(/api/predict · models · health), LLM 전용 API(/api/llm/)
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -30,8 +30,6 @@ spec:
       toPorts: [{ports: [{port: "8000", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: grafana}}]
       toPorts: [{ports: [{port: "3000", protocol: TCP}]}]
-    - toEndpoints: [{matchLabels: {app: airflow}}]
-      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
 ---
 # 3) api: DB, MLflow, 학습 서버, 모델 서버, LLM, 장애 주입(chaos-console), 모니터링 조회(Prometheus · Loki · 쿠버네티스 API 서버)
 apiVersion: cilium.io/v2
@@ -252,21 +250,6 @@ spec:
   egress:
     - toEndpoints: [{matchLabels: {app: rabbitmq}}]
       toPorts: [{ports: [{port: "4369", protocol: TCP}, {port: "25672", protocol: TCP}]}]
----
-# 18) airflow: 학습 서버에 재학습 요청, 실행 기록은 DB
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: egress-airflow
-  annotations: {argocd.argoproj.io/sync-wave: "-1"}
-spec:
-  endpointSelector:
-    matchLabels: {app: airflow}
-  egress:
-    - toEndpoints: [{matchLabels: {app: trainer}}]
-      toPorts: [{ports: [{port: "8100", protocol: TCP}]}]
-    - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
-      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
 ---
 # 16) alloy: 쿠버네티스 API 서버에서 파드 로그를 읽어 Loki 로 보낸다
 apiVersion: cilium.io/v2

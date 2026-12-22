@@ -1219,13 +1219,12 @@
       grafana: ['Grafana 대시보드', '/grafana/d/pipeline-dashboard'],
       prometheus: [null, 'Prometheus: 지표는 Grafana 대시보드에서 조회 (Explore 는 Viewer 권한 밖)'],
       mlflow: podman && local ? ['MLflow', `${location.protocol}//${location.hostname}:5001/`] : [null, 'MLflow: 이 환경의 접속 주소가 확인되지 않음 (DEV 는 같은 호스트에서만 127.0.0.1:5001)'],
-      airflow: podman ? null : ['Airflow 주기적 재학습', '/airflow/'],
       loki: podman ? [`서비스 로그 (Grafana · Loki)${LOG_SERVICE[key] ? ` · ${LOG_SERVICE[key].join(', ')}` : ''}`,
         '/grafana/d/service-logs?' + new URLSearchParams((LOG_SERVICE[key] || []).map(v => ['var-service', v]))]
         : [null, 'Loki: 이 환경의 Grafana 로그 데이터 소스 미확인 · 로그는 이 상세의 로그 화면에서 조회'],
       tekton: [null, 'Tekton · Gitea: 접속 주소 미설정 (DEV 환경에 없음)'], argocd: [null, 'Argo CD: 접속 주소 미설정 (DEV 환경에 없음)'],
     };
-    const MAP = {detector: ['mlflow', 'loki'], classifier: ['mlflow', 'loki'], model: ['mlflow', 'grafana', 'loki'], registry: ['mlflow'], train: ['airflow', 'mlflow'],
+    const MAP = {detector: ['mlflow', 'loki'], classifier: ['mlflow', 'loki'], model: ['mlflow', 'grafana', 'loki'], registry: ['mlflow'], train: ['mlflow'],
       observe: ['grafana', 'loki', 'prometheus'], grafana: ['grafana', 'prometheus'], trend: ['grafana', 'prometheus'], logs: ['loki'], web: ['grafana', 'loki'], pod: ['grafana', 'loki'],
       ci: ['tekton'], gitops: ['argocd'], 'm-detector': ['mlflow'], 'm-classifier': ['mlflow'], 'res-normal': ['grafana', 'loki'], 'res-defect': ['grafana', 'loki'], intake: ['grafana', 'loki'], outbox: ['grafana', 'loki'], publisher: ['grafana', 'loki'], queue: ['grafana', 'loki'], consumer: ['grafana', 'loki'],
       result: ['grafana', 'loki'], lines: ['loki'], db: ['loki']};
