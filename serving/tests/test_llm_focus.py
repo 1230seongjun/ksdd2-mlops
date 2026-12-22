@@ -156,7 +156,7 @@ def test_node_pod_and_volume_facts():
         "pvcs": [{"name": "photo-data", "phase": "Bound", "capacity": "10Gi", "requested": "10Gi"}]}
     usage = {"nodes": {"node-a.example": {"cpu_cores": 1, "memory_bytes": 9 * 2**30}}}
     facts = lambda **t: llm_focus.target_facts(t, inventory, usage)[0]   # noqa: E731
-    assert facts(node="node-a.example") == [("node-a 상태", "준비됨", "ok"), ("node-a CPU", "25% 사용 · 3.0코어 남음", "ok"), ("node-a 메모리", "90% 사용 · 1.0GiB 남음", "warn")]
+    assert facts(node="node-a.example") == [("node-a 상태", "켜짐", "ok"), ("node-a CPU", "25% 사용 · 3.0코어 남음", "ok"), ("node-a 메모리", "90% 사용 · 1.0GiB 남음", "warn")]
     assert facts(pod="store-0")[0] == ("store-0 상태", "시작 대기", "warn")
     assert facts(pvc="photo-data") == [("photo-data 볼륨", "연결됨 · 크기 10Gi", "ok")]
     assert facts() == []
@@ -328,11 +328,11 @@ def test_only_needed_parts_are_shown():
 
 
 def test_target_usage_needs_a_denominator():
-    node = {"name": "node-a.example", "allocatable_cpu_cores": 4, "allocatable_memory_bytes": 100}
+    node = {"name": "node-a.example", "ready": True, "allocatable_cpu_cores": 4, "allocatable_memory_bytes": 100}
     inventory = {"nodes": [node], "workloads": [{"name": "chat", "limits": {"cpu": 2, "memory": 50}}, {"name": "free"}], "pods": [pod("chat-7d9f-aaa", "chat-7d9f")]}
     usage = {"nodes": {"node-a.example": {"cpu_cores": 1, "memory_bytes": 90}}, "pods": {"chat-7d9f-aaa": {"cpu_cores": 1, "memory_bytes": 10}}}
     rows = lambda **t: (llm_focus.target_usage(t, inventory, usage) or {}).get("rows")   # noqa: E731
-    assert rows(node="node-a.example") == [{"name": "node-a", "cpu": 25, "memory": 90}]
+    assert rows(node="node-a.example") == [{"name": "node-a", "state": "up", "note": "켜짐", "cpu": 25, "memory": 90}]
     assert rows(workload="chat") == [{"name": "chat", "cpu": 50, "memory": 20}]
     assert rows(workload="free") is None   # 제한이 없으면 비율을 만들지 않는다
     assert llm_focus.target_usage({"node": "node-a.example"}, inventory, {}) is None

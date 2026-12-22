@@ -31,7 +31,7 @@
       // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
       const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "monitor-panels.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"], alerts: ["alert-admin.js"] };
       LAZY.automation = ["automation.js"];
-      LAZY.llm = [...LAZY.monitor, ...LAZY.training, "model-deploy.js", "llm-visual.js", "llm-tab.js"];   // AI 분석: 모니터링 · 재학습의 그림을 그대로 띄운다
+      LAZY.llm = [...LAZY.monitor, ...LAZY.training, "model-deploy.js", "llm-visual.js", "llm-tab.js"];   // 분석 LLM: 모니터링 · 재학습의 그림을 그대로 띄운다
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
         .then(() => LAZY[name].reduce((ready, file) => ready.then(() => ZeroDefectQuery.script(`./assets/zerodefect-ui/${file}`)), Promise.resolve()));
       // 패널 등록부: 모니터링 탭을 안 열었어도 다른 화면(LLM 분석)이 패널 코드를 불러올 수 있게 한다 (권한 검사는 같다)
@@ -520,7 +520,7 @@
           }
         }
       }
-      // showTab 을 거치지 않는 화면 이동(AI 분석 메뉴 등)도 패널 hidden 변화로 iframe 조회를 정리한다
+      // showTab 을 거치지 않는 화면 이동(분석 LLM 메뉴 등)도 패널 hidden 변화로 iframe 조회를 정리한다
       new MutationObserver(syncMonitoringFrames).observe(monitorPanel, { attributes: true, attributeFilter: ["hidden"] });
       document.addEventListener("zerodefect:monitor-layout", syncMonitoringFrames);
 

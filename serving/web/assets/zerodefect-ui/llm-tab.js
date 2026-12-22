@@ -1,4 +1,4 @@
-// AI 분석 탭 (#panel-llm, 관리자): 질문 → 관련 화면을 띄우고, 답변의 번호(①)를 화면 위 그 자리에 표시한다 (조회 전용). 서버: routes/llm.py
+// 분석 LLM 탭 (#panel-llm, 관리자): 질문 → 관련 화면을 띄우고, 답변의 번호(①)를 화면 위 그 자리에 표시한다 (조회 전용). 서버: routes/llm.py
 // 순서: POST /api/llm/analyze {cite: true} → focus(띄울 패널 · 번호 붙은 근거 · 그림 값) → delta(답 조각) → done
 // - 패널은 등록부(panel-registry.js)로 띄운다. 모니터링의 공정도 · 파이프라인은 복사가 아니라 실제 그림을 빌려 온다 (noc.js lend)
 // - 자리는 서버가 준 이름(facts[].anchors)을 패널 안의 data-anchor 에서 찾는다. 없으면 번호 없이 글 · 한눈에 보기 창으로만 보여 준다
@@ -83,7 +83,7 @@
     if (moved) { const r = detail.getBoundingClientRect(); put(r.left, r.top); return; }
     detail.style.width = detail.style.height = '';
     const area = view.getBoundingClientRect(), rects = markBoxes().filter(r => r.bottom > area.top && r.top < area.bottom);
-    detail.style.maxHeight = `${Math.round(area.height * .7)}px`;
+    detail.style.maxHeight = `${Math.round(area.height * .8)}px`;
     if (rects.length) {
       const l = Math.min(...rects.map(r => r.left)), t = Math.min(...rects.map(r => r.top)), r = Math.max(...rects.map(q => q.right)), b = Math.max(...rects.map(q => q.bottom));
       const below = area.bottom - b - 20, beside = Math.max(area.right - r, l - area.left) - 24;
@@ -127,6 +127,7 @@
   function fillDetail(scene) {
     const row = r => el('tr', {}, el('td', {}, ...(r.n ? [numberButton(r.n)] : []), r.label), el('td', {textContent: r.value}), el('td', {textContent: [LEVEL[r.level], r.hint].filter(Boolean).join(' · ')}));
     $('lv-dtitle').textContent = scene.title || '';
+    detail.classList.toggle('wide', scene.visual?.kind === 'diagnose' && !scene.visual.clear);
     const picture = window.ZeroDefectVisual?.draw(scene.visual);
     if (picture) { $('lv-dtitle').textContent = scene.at ? `${clock(scene.at)} 실제 값` : ''; $('lv-dbody').replaceChildren(el('div', {className: 'lv-v'}, ...picture)); return; }
     $('lv-dbody').replaceChildren(...(scene.rows.length ? [
@@ -276,6 +277,25 @@
   const reason = error => error.name === 'TimeoutError' ? '응답 시간이 초과되었습니다.' : error instanceof TypeError ? '서버에 연결할 수 없습니다.' : error.message;
   function setBusy(value) { busy = value; form.querySelector('button').disabled = value; }
 
+  // [외부 AI용 복사]: 사람이 내용을 보고 직접 복사한다. 밖으로 자동으로 보내지 않는다
+  function preview(report) {
+    const area = el('textarea', {className: 'lv-report', readOnly: true, value: report.text}), done = el('button', {type: 'button', className: 'primary', textContent: '확인했고 복사하기'});
+    area.setAttribute('aria-label', '복사할 내용');
+    const close = el('button', {type: 'button', className: 'secondary', textContent: '닫기'});
+    const dialog = el('dialog', {className: 'lv-dialog'},
+      el('div', {className: 'lv-head'}, el('h3', {}, '외부 AI용 복사', el('small', {textContent: '내용을 확인한 뒤 복사해 Claude 등에 붙여 넣으세요'})), el('div', {className: 'lv-tools'}, close)),
+      el('p', {className: 'lv-warn', textContent: `${report.hidden ? `주소 · 비밀번호 · 토큰 · 이메일로 보이는 ${report.hidden}곳을 [가림]으로 바꿨습니다. ` : ''}자동으로 다 걸러지지 않을 수 있으니 회사 밖으로 나가면 안 되는 내용이 없는지 확인하세요.`}),
+      area, el('div', {className: 'lv-foot'}, el('small', {textContent: `${report.text.trimEnd().split('\n').length}줄 · ${report.text.length.toLocaleString('ko-KR')}자`}), done));
+    close.onclick = () => dialog.close();
+    dialog.onclose = () => dialog.remove();
+    done.onclick = async () => {
+      try { await navigator.clipboard.writeText(report.text); done.textContent = '복사했습니다'; }
+      catch { area.focus(); area.select(); done.textContent = 'Ctrl+C로 복사하세요'; }   // 브라우저가 막으면 골라 두기만 한다
+    };
+    lv.append(dialog);
+    dialog.showModal();
+  }
+
   async function ask(question) {
     if (busy) return;
     setBusy(true);
@@ -291,6 +311,7 @@
         if (signal.aborted) return;
         if (name === 'focus') {
           focus = data;
+          if (data.visual?.kind === 'diagnose' && data.visual.title) answer.before(el('span', {className: `lv-tag${data.visual.unknown ? ' new' : ''}`, textContent: data.visual.title}));   // 오류 이름표
           step.textContent = '답변을 쓰는 중';
           if (!lv.hidden) shown = show({...HOME, panels: data.panels.length ? data.panels : HOME.panels}, false);
         } else if (name === 'delta') {
@@ -313,7 +334,9 @@
     if (!focus) return;
     const scene = sceneOf(focus, writeAnswer(answer, withMarks(text, focus), focus.facts));
     box.scene = scene;
-    box.append(el('button', {type: 'button', className: 'secondary lv-again', textContent: '이 답변의 화면 다시 보기', onclick: () => show(scene)}));
+    const {visual, report} = focus;
+    box.append(el('div', {className: 'lv-acts'}, el('button', {type: 'button', className: 'secondary lv-again', textContent: '이 답변의 화면 다시 보기', onclick: () => show(scene)}),
+      ...(report ? [el('button', {type: 'button', className: `${visual?.unknown ? 'primary' : 'secondary'} lv-again`, textContent: '외부 AI용 복사', onclick: () => preview(report)})] : [])));
     bottom();
     await shown;
     if (!signal.aborted) await annotate(scene);
@@ -391,6 +414,7 @@
     controller.abort();
     controller = new AbortController();
     turn++; release(); cur = null; moved = false;
+    lv.querySelector('.lv-dialog')?.close();
     detail.classList.remove('open');
     log.replaceChildren(el('div', {className: 'lv-ans'}, el('p', {textContent: '라인, 서버, 장애, 재학습에 대해 물어보세요. 왼쪽에 관련 화면을 띄우고 설명합니다. 조회만 하며 설비를 조작하지 않습니다.'})));
     setBusy(false);
@@ -399,7 +423,7 @@
   if (logout) new MutationObserver(() => { if (logout.hidden) reset(); }).observe(logout, {attributes: true, attributeFilter: ['hidden']});
   window.addEventListener('session-ready', () => { reset(); sync(); });
 
-  // 재학습 탭의 [AI에게 설명 듣기]: 넘겨받은 질문을 바로 묻는다
+  // 재학습 탭의 [분석 LLM에게 설명 듣기]: 넘겨받은 질문을 바로 묻는다
   function take() {
     const question = window.ZeroDefectLlmQuestion;
     window.ZeroDefectLlmQuestion = null;

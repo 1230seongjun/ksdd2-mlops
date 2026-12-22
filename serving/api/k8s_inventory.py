@@ -48,11 +48,14 @@ def parse_nodes(body):
     for n in body.get("items", []):
         status = n.get("status", {})
         conditions = {c["type"]: c["status"] for c in status.get("conditions", [])}
+        ready = next((c for c in status.get("conditions", []) if c["type"] == "Ready"), {})
         pressure = [t for t in ("MemoryPressure", "DiskPressure", "PIDPressure", "NetworkUnavailable") if conditions.get(t) == "True"]
         labels = n["metadata"].get("labels", {})
         out.append({
             "name": n["metadata"]["name"],
             "ready": conditions.get("Ready") == "True",
+            # Unknown = kubelet 소식이 끊김(전원 · 네트워크를 구분할 수 없음), False = kubelet 이 스스로 준비 안 됨이라고 알림
+            "ready_status": ready.get("status"), "ready_since": ready.get("lastTransitionTime"), "ready_message": ready.get("message"),
             "pressure": pressure,
             "unschedulable": bool(n.get("spec", {}).get("unschedulable")),
             "roles": sorted(k.split("/", 1)[1] for k in labels if k.startswith("node-role.kubernetes.io/")) or ["worker"],
@@ -81,7 +84,8 @@ def parse_pods(body):
                 "name": c["name"], "ready": bool(c.get("ready")), "restarts": c.get("restartCount", 0),
                 "state": next(iter(state), "unknown"),
                 "reason": (state.get("waiting") or state.get("terminated") or {}).get("reason"),
-                "last_terminated_reason": last.get("reason"), "image": c.get("image"),
+                "last_terminated_reason": last.get("reason"), "last_terminated_at": last.get("finishedAt"), "last_exit_code": last.get("exitCode"),
+                "image": c.get("image"),
             })
         owner = next(iter(meta.get("ownerReferences") or []), {})
         waiting = next((c["reason"] for c in containers if c["state"] in ("waiting", "terminated") and c["reason"]), None)

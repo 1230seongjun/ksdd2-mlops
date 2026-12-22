@@ -107,7 +107,7 @@
       tile('마지막 배포', r ? (ROLL[r.status] || [r.status])[0] : '없음', r ? when(r.finished_at || r.started_at) : ''));
   }
 
-  // 다른 화면(AI 분석 탭)에도 같은 그림 · 숫자를 띄운다. 버튼은 재학습 탭에만 있다
+  // 다른 화면(분석 LLM 탭)에도 같은 그림 · 숫자를 띄운다. 버튼은 재학습 탭에만 있다
   const TILE_ANCHORS = {live: ['samples', 'defect', 'latency'], idle: ['champion', 'candidate', 'last']};
   window.ZeroDefectPanels?.register({key: 'model-deploy', title: '모델 배포 · 시험 서버 비교', topics: ['모델 배포', '카나리', '운영 반영', '시험 서버'],
     anchors: ['deploy.test', 'deploy.stable', 'deploy.cmp', 'deploy.human', 'deploy.prod'], target: {tab: 'training', type: 'training-job'},

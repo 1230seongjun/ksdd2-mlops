@@ -1,4 +1,4 @@
-/* AI 분석 탭 (llm-tab.js): 새 스타일은 이 파일(lv-*)뿐. 색 · 간격 · 글자는 모두 tokens.css 변수 */
+/* 분석 LLM 탭 (llm-tab.js): 새 스타일은 이 파일(lv-*)뿐. 색 · 간격 · 글자는 모두 tokens.css 변수 */
 .lv{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,380px);gap:var(--space-3);height:calc(100dvh - var(--console-header-height) - 132px);min-height:520px}
 .lv[hidden]{display:none}
 .lv-pane,.lv-chat{display:grid;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--card-border);border-radius:var(--radius-lg);background:var(--card-surface);box-shadow:var(--card-highlight),var(--shadow-card)}
@@ -95,3 +95,27 @@ body:has(#panel-llm:not([hidden])) :is(.la-open,.la-panel){display:none}
 .lv-v-parts.one .row{grid-template-columns:1fr 1.5fr}.lv-v-parts.one .row>:first-child{display:none}.lv-v-parts.one svg{max-height:96px}.lv-v-parts.one strong{font-size:20px}
 .lv-v-parts.many{gap:3px}.lv-v-parts.many svg{max-height:27px}.lv-v-parts.many .row{font-size:var(--fs-caption)}
 .lv-v-disk{display:grid;justify-items:center}.lv-v-disk svg{width:110px;max-height:130px}.lv-v-disk strong{font-size:22px}
+/* 에러 진단: 원인 후보 → 영향 · 근거 · 조치 */
+.lv{--fault:#e5484d}
+.lv-acts{display:flex;flex-wrap:wrap;gap:6px}
+.lv-tag{justify-self:start;padding:2px 10px;border-radius:99px;background:color-mix(in srgb,var(--fault) 14%,transparent);color:var(--defect-ink);font-size:var(--fs-label);font-weight:700}.lv-tag.new{background:color-mix(in srgb,var(--over) 18%,transparent);color:color-mix(in srgb,var(--over) 75%,var(--ink))}
+.lv-detail.wide{width:662px}.lv-v h4{margin:0;font-size:var(--fs-label)}
+.lv-v-cause{display:flex;align-items:stretch;gap:6px}.lv-v-cause>small{align-self:center;flex:none}.lv-v-cause .to{align-self:center;color:var(--muted);font-size:20px}
+.lv-v-cause .c{flex:1;min-width:0;display:grid;align-content:start;gap:2px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-sm);background:color-mix(in srgb,var(--over) 9%,transparent)}.lv-v-cause .root{border:2px solid var(--fault);background:color-mix(in srgb,var(--fault) 11%,transparent)}
+.lv-v-cause b{font-size:var(--fs-label);line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}.lv-v-cause em{font-style:normal;font-size:var(--fs-caption);word-break:keep-all;overflow-wrap:anywhere}
+.lv-v-two{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;align-items:start}.lv-v-ev,.lv-v-side,.lv-v-rb{display:grid;gap:6px;min-width:0}
+.lv-v-ev .e{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;align-items:baseline}.lv-v-ev span{color:var(--muted);font-size:var(--fs-caption);white-space:nowrap}
+.lv-v-ev code{padding:4px 7px;border-radius:5px;background:color-mix(in srgb,var(--muted) 12%,transparent);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.lv-v-rb{padding:10px 12px;border-radius:var(--radius-sm);background:color-mix(in srgb,var(--blue) 9%,transparent)}.lv-v-rb.none{background:color-mix(in srgb,var(--muted) 12%,transparent)}.lv-v-rb ol{margin:0;padding-left:20px;font-size:var(--fs-label);line-height:1.6;word-break:keep-all}
+/* 노드 켜짐 여부. 꺼진 노드는 전원이 나간 것처럼 어둡게 */
+.lv-v-parts.state{gap:2px}.lv-v-parts.state .row{grid-template-columns:minmax(0,1fr) 88px 140px;min-height:28px}
+.lv-v-lamp{display:flex;align-items:center;gap:8px;min-width:0}.lv-v-lamp>i{flex:none;width:12px;height:12px;border-radius:50%;background:var(--ok)}.lv-v-lamp.hold>i{background:var(--over)}.lv-v-lamp b{display:block;font-size:var(--fs-label);line-height:1.25}.lv-v-lamp small{display:block;line-height:1.25}
+.lv-v-lamp .plug{flex:none;width:34px;height:18px}.lv-v-lamp .plug path{fill:none;stroke:#aab4c6;stroke-width:2;stroke-linejoin:round}.lv-v-lamp .plug .spark{stroke:#ff7b7b}
+.lv-v-parts.state .row.down{gap:4px 10px;padding:8px 8px 7px;border-radius:var(--radius-sm);background:#2b3241;color:#aab4c6;box-shadow:inset 0 1px 6px rgb(0 0 0/.45)}:root[data-theme=night] .lv-v-parts.state .row.down{background:#0b101b}
+.lv-v-parts .row.down b{color:#dbe2ee}.lv-v-parts .row.down small{color:#ff9d9d}.lv-v-parts .row.down>.gone{grid-column:1/-1;text-align:left;color:#aab4c6}
+.lv-v-part.dead{filter:grayscale(1);opacity:.45}.lv-v-part.dead .mark{display:none}.lv-v-parts .down .dead .core{fill:#151a24}
+/* 외부 AI용 복사 */
+.lv-dialog{width:min(860px,92vw);padding:0;border:1px solid var(--blue-border);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink);box-shadow:var(--shadow-overlay)}.lv-dialog::backdrop{background:rgb(10 18 34/.5)}
+.lv-warn{margin:12px 14px;padding:9px 12px;border-radius:var(--radius-sm);background:color-mix(in srgb,var(--over) 14%,transparent);font-size:var(--fs-label);line-height:1.6}
+.lv-report{display:block;box-sizing:border-box;width:calc(100% - 28px);height:52vh;margin:0 14px;padding:12px;resize:none;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-subtle);color:var(--ink);font:12.5px/1.6 ui-monospace,Consolas,"D2Coding",monospace}
+.lv-foot{display:flex;align-items:center;justify-content:space-between;padding:12px 14px}.lv-foot small{color:var(--muted)}
