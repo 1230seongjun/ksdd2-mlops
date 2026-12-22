@@ -26,22 +26,24 @@ RULES = (
     ("infra-incidents", {}, "risk", r"장애|고장|복구|incident"),
     ("model-deploy", {}, "training", r"카나리|운영\s*반영|반영\s*(?:해|할|하)|모델\s*배포|시험\s*서버|새\s*모델|되돌리"),
     ("retrain-flow", {}, "training", r"재학습|학습|후보"),
-    ("production-process", {}, "lines", r"(?<![온프])라인|생산|공정|검사\s*흐름"),   # '파이프라인' · '온라인' 은 생산라인이 아니다
+    ("production-kpi", {}, "lines", r"(?:정상|양품|검사|생산)\s*(?:제품|품)?\s*(?:개수|갯수|건수|수량|량|몇)"),
+    # '파이프라인' · '온라인' · 'pipeline' 은 생산라인이 아니다. 'line 파드' 는 워크로드 이름
+    ("production-process", {}, "lines", r"(?<![온프])라인|(?<![a-z])line(?![a-z]|\s*(?:파드|pod|서버))|생산|공정|검사\s*흐름"),
 )
 # 화면 버튼(주제 질문)이 볼 곳
 TOPIC_PANELS = {"risk": (("infra-incidents", {}), ("infra-pipeline", {})), "lines": (("production-kpi", {}), ("production-process", {})),
                 "resources": (("infra-overview", {"area": "node"}),)}
 ALL_TOPICS = ("risk", "lines", "resources")
 
-LINE = re.compile(r"(?:line|라인)\s*-?\s*0*(\d{1,3})(?!\d)|(?<!\d)0*(\d{1,3})\s*(?:번|호)\s*라인|\bl-0*(\d{1,3})\b")
+# '라인 5개' 처럼 세는 말이 붙은 숫자는 라인 번호가 아니다
+LINE = re.compile(r"(?:line|라인)\s*-?\s*0*(\d{1,3})(?!\d|\s*(?:개|건|대|분|시간|%))|(?<!\d)0*(\d{1,3})\s*(?:번|호)?\s*라인|(?<![a-z0-9-])l-?0*(\d{1,3})(?![a-z0-9])")
 
 
 def line_of(q: str) -> str | None:
-    """'line-01' · '라인 1' · '1번 라인' · 'L-1' → 'line-1' (DB 의 라인 코드 형식)."""
-    m = LINE.search(q.lower())
-    if not m:
-        return None
-    return f"line-{int(next(g for g in m.groups() if g))}"
+    """'line-01' · '라인 1' · '1번 라인' · '1라인' · 'L1' → 'line-1' (DB 의 라인 코드 형식).
+    서로 다른 라인을 둘 이상 물으면 None: 하나로 좁히지 않고 전체 라인을 근거로 쓴다."""
+    codes = {f"line-{int(next(g for g in m.groups() if g))}" for m in LINE.finditer(q.lower())}
+    return codes.pop() if len(codes) == 1 else None
 
 
 # ---------------------------------------------------------------- 질문 속 대상 찾기 (노드 · 워크로드 · 파드 · PVC)
@@ -301,6 +303,9 @@ def next_schedule(schedules: list[dict], now: datetime) -> tuple[datetime, str] 
     return min(found) if found else None
 
 
+NO_TRIAL = "지금 시험 중인 모델이 없어 운영 반영을 판단할 비교 결과가 없다."
+
+
 def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, list[str]] | None, schedules: list[dict],
                    now: datetime) -> tuple[list[tuple], list[str], str]:
     """재학습 · 모델 배포의 지금 상태 ([(이름, 값, 수준, 자리 후보, 뜻)], [참고], 제목).
@@ -340,6 +345,7 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
     last = rollouts[0] if rollouts else None
     if last is None:
         add("모델 배포", "기록 없음", "ok", ["deploy.test"])
+        notes.append(NO_TRIAL)
         return facts, notes, title
     new = "from" if last["status"] in ("canary", "aborted") else "to"
     add("운영 모델", _pair(last[f"detector_{new}"], last[f"classifier_{new}"]), "ok", ["deploy.stable", "train.champion"], "마지막 배포 기록 기준")
@@ -348,7 +354,7 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
         add("마지막 모델 배포", f"{label} · {_when(last['finished_at'] or last['started_at'])}", "ok", ["deploy.prod"])
         if last.get("reason"):
             notes.append(f"배포 사유: {last['reason'][:160]}")
-        notes.append("지금 시험 중인 모델은 없다.")
+        notes.append(NO_TRIAL)
         return facts, notes, title
 
     waiting = (last.get("result") or {}).get("verdict") == "passed"

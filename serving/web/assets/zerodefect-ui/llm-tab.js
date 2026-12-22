@@ -214,14 +214,35 @@
     node.replaceChildren(...parts, text.slice(last));
     return cited;
   }
+  // LLM 이 번호를 하나도 안 붙였으면 답변이 실제로 말한 근거를 찾아 그 문장 끝에 번호를 넣는다 (3개까지).
+  // 라인 이름 · 수치가 맞는 근거가 먼저고, 없을 때만 항목 이름으로 찾는다 (이름만 겹치는 다른 값에 번호가 붙지 않게).
+  // 답변에 없는 값에는 번호를 달지 않는다. 라인 하나를 물었는데 아무것도 못 찾으면 그 라인만 짚는다
+  const LINE_LABEL = /^line-0*(\d+)$/, FIGURE = /\d[\d,]*(?:\.\d+)?\s*(?:%p?|건|초|개|장|ms|GiB|코어)/g;
+  const figures = value => (String(value).match(FIGURE) || []).map(x => x.replace(/[\s,]/g, '')).filter(x => x.replace(/\D/g, '').length > 1 && !/^(?:0+(?:\.0+)?|100)\D/.test(x));
+  function exact(sentence, fact) {
+    const line = LINE_LABEL.exec(fact.label)?.[1];
+    if (line) return new RegExp(`(?:line|라인)\\s*-?\\s*0*${line}(?!\\d)|(?<!\\d)0*${line}\\s*(?:번|호)?\\s*라인`, 'i').test(sentence);
+    const spoken = new Set(figures(sentence));
+    return figures(fact.value).some(x => spoken.has(x));
+  }
+  const named = (sentence, fact) => sentence.replace(/\s/g, '').includes(fact.label.replace(/\s/g, ''));
+  function withMarks(text, focus) {
+    if (!text.trim() || citations(text, focus.facts).size) return text;
+    const able = focus.facts.filter(f => f.n <= 20 && f.anchors?.length && f.level !== 'unknown'), used = new Set();
+    const attach = (sentence, facts) => {
+      facts.forEach(f => used.add(f.n));
+      return sentence.replace(/[.!?]?\s*$/, end => facts.map(f => String.fromCharCode(0x245f + f.n)).join('') + end);
+    };
+    const marked = text.split(/(?<=[.!?])(?=\s)|(?=\n)/).map(sentence => {
+      const hits = able.filter(f => exact(sentence, f));
+      return attach(sentence, (hits.length ? hits : able.filter(f => named(sentence, f))).filter(f => !used.has(f.n)).slice(0, 3 - used.size));
+    }).join('');
+    if (used.size) return marked;
+    const line = focus.panels.find(p => p.selection?.line)?.selection.line;
+    return attach(text, able.filter(f => line && f.anchors[0] === `line.${line}`));
+  }
   function sceneOf(focus, cited) {
     const {facts} = focus;
-    // LLM 이 번호를 하나도 안 붙였으면 눈여겨볼 값부터 3개까지 서버가 준 자리에 표시한다
-    if (!cited.size) {
-      const rank = {bad: 0, warn: 1};
-      facts.filter(f => f.anchors?.length && f.level !== 'unknown').sort((a, b) => (rank[a.level] ?? 2) - (rank[b.level] ?? 2) || a.n - b.n)
-        .slice(0, 3).forEach((f, i) => cited.set(f.n, i + 1));
-    }
     const picked = facts.filter(f => cited.has(f.n)).sort((a, b) => cited.get(a.n) - cited.get(b.n));
     const rows = [...picked.map(f => ({...f, n: cited.get(f.n)})), ...facts.filter(f => !cited.has(f.n)).map(f => ({...f, n: 0}))].slice(0, Math.max(DETAIL_ROWS, picked.length));
     const panels = focus.panels.length ? focus.panels : HOME.panels;
@@ -294,7 +315,7 @@
     step.remove();
     setBusy(false);
     if (!focus) return;
-    const scene = sceneOf(focus, writeAnswer(answer, text, focus.facts));
+    const scene = sceneOf(focus, writeAnswer(answer, withMarks(text, focus), focus.facts));
     box.scene = scene;
     box.append(el('button', {type: 'button', className: 'secondary lv-again', textContent: '이 답변의 화면 다시 보기', onclick: () => show(scene)}));
     bottom();
