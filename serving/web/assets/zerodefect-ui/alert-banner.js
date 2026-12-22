@@ -17,6 +17,7 @@
       title: "알림", close: "지우기", clearAll: "모두 지우기", readAll: "모두 읽음", empty: "알림이 없습니다",
       bell: n => (n ? `알림, 새 알림 ${n}개` : "알림"),
       defect_rate: d => `불량 비율 급증: 최근 ${d.minutes}분 검사 ${d.total}건 중 불량 ${d.defects}건 (${pct(d.rate)}%, 기준 ${pct(d.limit)}%)`,
+      business: d => `${d.title}: ${d.summary}`,
       training: d => d.status === "succeeded"
         ? `재학습 완료: ${MODEL.ko[d.model] ?? d.model}${d.version ? ` (등록 버전 v${d.version})` : ""}`
         : `재학습 실패: ${MODEL.ko[d.model] ?? d.model}. 재학습 화면에서 로그를 확인하세요`,
@@ -33,6 +34,7 @@
       title: "Alerts", close: "Remove", clearAll: "Clear all", readAll: "Mark all read", empty: "No alerts",
       bell: n => (n ? `Alerts, ${n} new` : "Alerts"),
       defect_rate: d => `Defect rate spike: ${d.defects} of ${d.total} inspections in the last ${d.minutes} min were defects (${pct(d.rate)}%, limit ${pct(d.limit)}%)`,
+      business: d => `${d.title}: ${d.summary}`,
       training: d => d.status === "succeeded"
         ? `Retraining finished: ${MODEL.en[d.model] ?? d.model}${d.version ? ` (registered as v${d.version})` : ""}`
         : `Retraining failed: ${MODEL.en[d.model] ?? d.model}. Check the log on the Retraining tab`,

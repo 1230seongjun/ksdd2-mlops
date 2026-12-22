@@ -81,6 +81,25 @@ spec:
               - {key: app, operator: In, values: [grafana, api, llm-api]}
       ports: [{protocol: TCP, port: 9090}]
 ---
+# alertmanager: prometheus 와 api 가 경보 · 무음을 보내고, 2대가 서로 무음을 복제한다(9094)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: alertmanager}
+spec:
+  podSelector:
+    matchLabels: {app: alertmanager}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [prometheus, api]}
+      ports: [{protocol: TCP, port: 9093}]
+    - from:
+        - podSelector:
+            matchLabels: {app: alertmanager}
+      ports: [{protocol: TCP, port: 9094}, {protocol: UDP, port: 9094}]
+---
 # mlflow: 모델을 읽고 쓰는 곳
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -1,0 +1,57 @@
+# STAGE 전용 경보 규칙. 로컬(DEV)에는 이 서비스들이 없어서 넣으면 항상 울린다.
+# 라벨 · annotations 규칙은 alert-rules.yml 과 같다.
+groups:
+  - name: zerodefect-stage
+    rules:
+      - alert: ConsumerAbsent
+        expr: absent(up{job="inspection-consumer"} == 1) unless on() (max(zerodefect_alert_enabled{rule="ConsumerAbsent"}) == 0)
+        for: 1m
+        labels: {severity: critical, team: infra, stage: consumer}
+        annotations:
+          title: "Consumer 전부 중단"
+          summary: "검사 Consumer 가 하나도 수집되지 않음"
+          action: "consumer 파드 상태와 로그 확인 후 재시작"
+      - alert: ModelServerAbsent
+        expr: absent(up{job="model-server"} == 1) unless on() (max(zerodefect_alert_enabled{rule="ModelServerAbsent"}) == 0)
+        for: 1m
+        labels: {severity: critical, team: infra, stage: model}
+        annotations:
+          title: "모델 서버 전부 중단"
+          summary: "모델 서버가 하나도 수집되지 않음"
+          action: "model-server 파드와 노드 상태 확인"
+      - alert: PublisherAbsent
+        expr: absent(up{job="inspection-publisher"} == 1) unless on() (max(zerodefect_alert_enabled{rule="PublisherAbsent"}) == 0)
+        for: 1m
+        labels: {severity: critical, team: infra, stage: publisher}
+        annotations:
+          title: "Publisher 전부 중단"
+          summary: "검사 Publisher 가 하나도 수집되지 않음"
+          action: "publisher 파드 상태와 로그 확인 후 재시작"
+      - alert: RabbitMQQuorumAtRisk
+        expr: (count(up{job="rabbitmq"} == 1) or vector(0)) < 2 unless on() (max(zerodefect_alert_enabled{rule="RabbitMQQuorumAtRisk"}) == 0)
+        for: 1m
+        labels: {severity: critical, team: infra, stage: queue}
+        annotations:
+          title: "RabbitMQ 과반 위험"
+          summary: "RabbitMQ 3대 중 {{ $value }}대만 동작"
+          action: "RabbitMQ 파드와 노드 확인"
+      - alert: AlertmanagerClusterDegraded
+        expr: (count(up{job="alertmanager"} == 1) or vector(0)) < 2 unless on() (max(zerodefect_alert_enabled{rule="AlertmanagerClusterDegraded"}) == 0)
+        for: 5m
+        labels: {severity: warning, team: infra, stage: platform}
+        annotations:
+          title: "Alertmanager 이중화 깨짐"
+          summary: "Alertmanager 2대 중 {{ $value }}대만 동작"
+          action: "alertmanager 파드 확인"
+      # 한 대만 죽은 경우. 전부 죽으면 위의 중단 경보가 심각으로 울리고 이 경보는 가려진다
+      - alert: ScrapeTargetDown
+        expr: up == 0 unless on() (max(zerodefect_alert_enabled{rule="ScrapeTargetDown"}) == 0)
+        for: 1m
+        labels:
+          severity: warning
+          team: infra
+          stage: '{{ if eq $labels.job "inspection-consumer" }}consumer{{ else if eq $labels.job "inspection-publisher" }}publisher{{ else if eq $labels.job "model-server" }}model{{ else if eq $labels.job "rabbitmq" }}queue{{ else if eq $labels.job "defectcatch-api" }}intake{{ else }}platform{{ end }}'
+        annotations:
+          title: "수집 대상 1대 응답 없음"
+          summary: "{{ $labels.job }} 수집 실패 ({{ $labels.instance }})"
+          action: "해당 파드 상태 확인 (배포 중이면 곧 사라짐)"

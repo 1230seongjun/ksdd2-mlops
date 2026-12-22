@@ -81,7 +81,7 @@ spec:
         runAsUser: 0
         runAsGroup: 0
         allowPrivilegeEscalation: false
-      command: [sh, -c, "cp /app/local/prometheus.yml /prometheus-config/ && cp -r /app/local/grafana/. /grafana-provisioning/ && chown 10001:10001 /work"]
+      command: [sh, -c, "cp /app/local/prometheus.yml /app/local/alert-rules.yml /app/local/alertmanager.yml /prometheus-config/ && cp -r /app/local/grafana/. /grafana-provisioning/ && chown 10001:10001 /work"]
       volumeMounts:
         - {name: prometheus-config, mountPath: /prometheus-config}
         - {name: grafana-provisioning, mountPath: /grafana-provisioning}
@@ -195,6 +195,19 @@ spec:
         - {name: prometheus-config, mountPath: /etc/prometheus/config}
         - {name: prometheus-data, mountPath: /prometheus}
 
+    # 경보 무음 · 억제. 무음은 Pod 를 다시 만들면 풀린다
+    - name: alertmanager
+      image: docker.io/prom/alertmanager:v0.35.1
+      imagePullPolicy: IfNotPresent
+      args:
+        - --config.file=/etc/alertmanager/config/alertmanager.yml
+        - --storage.path=/alertmanager
+        - --web.listen-address=127.0.0.1:9093
+        - --cluster.listen-address=
+      volumeMounts:
+        - {name: prometheus-config, mountPath: /etc/alertmanager/config}
+        - {name: alertmanager-data, mountPath: /alertmanager}
+
     - name: grafana
       image: docker.io/grafana/grafana:13.3.0
       imagePullPolicy: IfNotPresent
@@ -239,5 +252,6 @@ spec:
     - {name: grafana-data, persistentVolumeClaim: {claimName: ksdd2-grafana}}
     - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets}}
     - {name: prometheus-config, emptyDir: {}}
+    - {name: alertmanager-data, emptyDir: {}}
     - {name: grafana-provisioning, emptyDir: {}}
     - {name: train-work, emptyDir: {}}

@@ -251,6 +251,20 @@
     "주입": "Injected", "복구": "Recovered", "확인 중": "Checking", "탐지 안 됨": "Not detected", "복구 중": "Recovering", "주입 안 됨": "Not injected",
     // 재학습 대화상자
     "새 학습": "New training", "진행 중인 학습이 끝난 뒤 시작할 수 있습니다.": "Available after the running training finishes.",
+
+    // 알림 관리 (alert-admin.js)
+    "알림 관리": "Alert management", "공장 관리자": "Factory manager", "인프라 관리자": "Infrastructure manager", "지금": "Now", "경보 기준": "Alert rules", "기록": "History", "인수인계": "Handover",
+    "지금 울리는 경보를 확인하고, 잠시 끄거나 기준을 바꿉니다. 개인 알림 확인은 오른쪽 위 종에서 합니다.": "Check active alerts, mute them for a while, or change their limits. Personal notifications are under the bell at the top right.",
+    "지금 확인할 경보가 없습니다": "No alerts need attention", "검사 시스템 정상": "Inspection system is normal", "검사 시스템 상태를 확인할 수 없습니다.": "Cannot check the inspection system.",
+    "공장 업무 경보 없음": "No factory alerts", "경보 경로 정상 (Prometheus → Alertmanager → 화면)": "Alert path is working (Prometheus → Alertmanager → screen)",
+    "심각": "Critical", "경고": "Warning", "할 일": "What to do", "무음": "Mute", "무음 시작": "Start mute", "1시간 연장": "Extend 1 hour", "지금 해제": "Unmute now", "단계 상세": "Stage details",
+    "조건은 넘었지만 알림을 보내지 않습니다": "Over the limit, but not sent", "시간이 지나면 자동으로 풀립니다": "Ends automatically", "시스템 장애 때문일 수 있어 보류": "Held: may be caused by a system failure", "더 큰 경보에 가려짐": "Covered by a bigger alert",
+    "경보 추가": "Add alert", "업무 경보 추가": "Add factory alert", "시스템 경보 추가": "Add system alert", "시스템 경보 수정": "Edit system alert", "직접 추가한 경보가 없습니다": "No added alerts", "수집 준비 전": "No data source yet", "울림": "Firing", "곧 울림": "About to fire", "업무 경보 수정": "Edit factory alert", "받으면 할 일": "What to do when it fires", "경보 이름": "Alert name", "이유": "Reason", "세부 조건": "More conditions",
+    "변경 이력에 남습니다.": "Kept in the change history.", "추가": "Add", "저장": "Save", "조정": "Adjust", "기본값으로": "Use default", "이 경보 켜기": "Turn this alert on", "켜기": "Turn on", "끄기": "Turn off", "꺼짐": "Off", "기본값과 다름": "Changed from default",
+    "저장하면 울립니다": "It will fire once saved", "지금은 울리지 않습니다": "It would not fire now", "지금은 판단하지 않습니다": "Not evaluated now", "확인 불가": "Unavailable",
+    "자주 울린 경보": "Most frequent alerts", "변경 이력": "Change history", "고치거나 지울 수 없습니다": "Cannot be edited or deleted", "울린 경보가 없습니다": "No alerts fired", "변경 이력이 없습니다": "No changes yet",
+    "지난 인계": "Past handovers", "지난 인계가 없습니다": "No past handovers", "인계 보내기": "Send handover", "인수 확인": "Accept", "인수하지 않은 인계가 있습니다": "A handover is waiting to be accepted",
+    "지금 울리는 경보": "Active alerts", "근무 중 끝나는 무음": "Mutes ending this shift", "근무 중 바뀐 기준": "Limits changed this shift", "해결되지 않은 장애": "Open incidents", "없음": "None",
   };
 
   const tr = text => {
@@ -315,6 +329,8 @@
     [/^(.+) 보기$/, a => `View ${a}`],
     [/^(\d+)페이지$/, n => `Page ${n}`],
     [/^(\d+)\/(\d+)페이지$/, (a, b) => `Page ${a}/${b}`],
+    [/^지금 확인할 경보 (\d+)건$/, n => `${n} alert${n === "1" ? "" : "s"} to check now`],
+    [/^심각 (\d+)건부터 확인하세요$/, n => `Start with ${n} critical`],
     [/^총 ([\d,]+)건$/, n => `${n} total`],
     [/^현재 (\d+)건$/, n => `${n} shown`],
     [/^(.+) (\d+)장$/, (label, n) => `${tr(label)} ${n}`],

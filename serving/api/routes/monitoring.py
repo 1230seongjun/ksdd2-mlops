@@ -6,9 +6,13 @@
 import threading
 import time
 
+from typing import Annotated, Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
+import alerts
 import incidents
 import k8s_inventory
 import log_query
@@ -72,7 +76,7 @@ async def monitoring_overview(user: tuple[int, str] = Depends(require_admin)):
 
 @router.get("/monitoring/alert-rules")
 async def monitoring_alert_rules(user: tuple[int, str] = Depends(require_admin)):
-    """알림 관리 (읽기 전용): 경보 규칙 · 상태 · Alertmanager 연결. 규칙 수정 · 무음은 이 API 에 없다 (승인 전)."""
+    """경보 규칙 원본 · 상태 · Alertmanager 연결 (읽기 전용). 무음 · 기준값은 아래 /monitoring/alarms."""
     return await run_in_threadpool(_cached, "alert-rules", 15, observability.alert_rules)
 
 
@@ -129,3 +133,143 @@ async def monitoring_logs(
         return await run_in_threadpool(log_query.query, service or None, level or None, q or None, minutes, limit, until)
     except ValueError as exc:
         raise HTTPException(422, f"잘못된 필터: {exc}") from None
+
+
+# ---------------------------------------------------------------- 알림 관리 (alerts.py). team = factory(공장 관리자) | infra(인프라 관리자)
+# 지금은 관리자가 두 팀을 모두 쓴다. 역할을 나눌 때는 여기서 team 과 역할만 맞춰 보면 된다.
+Team = Literal["factory", "infra"]
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
+
+
+class RuleConfig(BaseModel):
+    metric: Literal["defect", "volume", "review", "fail", "latency", "queue", "wait", "outbox", "job_fail", "job_p95", "predict_error", "predict_p95"]   # 뒤 7개는 인프라
+    line: str = Field("all", max_length=20)
+    value: float = Field(allow_inf_nan=False)
+    window: Literal[10, 30, 60] = 30
+    hold: int = Field(0, ge=0, le=60)
+    min_count: int = Field(20, ge=1, le=1000)
+    severity: Literal["critical", "warning"] = "warning"
+    action: Reason
+
+
+class RuleBody(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    config: RuleConfig
+    reason: Reason
+
+
+class SwitchBody(BaseModel):
+    enabled: bool
+    reason: Reason
+
+
+class LimitBody(BaseModel):
+    threshold: float | None = Field(None, allow_inf_nan=False)
+    enabled: bool = True
+    reason: Reason
+
+
+class SilenceBody(BaseModel):
+    team: Team
+    target: str = Field(max_length=100, description="factory = 규칙 번호, infra = 규칙 이름")
+    minutes: int
+    reason: Reason
+
+
+class NoteBody(BaseModel):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=1000)]
+
+
+async def _alarm(fn, *args):
+    try:
+        return await run_in_threadpool(fn, *args)
+    except LookupError:
+        raise HTTPException(404, "대상을 찾을 수 없습니다. 이미 바뀌었을 수 있습니다.") from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except alerts.AlarmUnavailable:
+        raise HTTPException(503, "Alertmanager 에 연결할 수 없어 무음을 바꿀 수 없습니다.") from None
+
+
+@router.get("/monitoring/alarms")
+async def alarms(team: Team, user: tuple[int, str] = Depends(require_admin)):
+    return await _alarm(alerts.alarm_overview, team)
+
+
+@router.get("/monitoring/alarms/rules")
+async def alarm_rules(team: Team, user: tuple[int, str] = Depends(require_admin)):
+    return await _alarm(alerts.alarm_rules_view, team)
+
+
+@router.get("/monitoring/alarms/history")
+async def alarm_history(team: Team, user: tuple[int, str] = Depends(require_admin)):
+    return await _alarm(alerts.alarm_history, team)
+
+
+@router.post("/monitoring/alarms/rules/preview")
+async def alarm_rule_preview(body: RuleConfig, user: tuple[int, str] = Depends(require_admin)):
+    """저장하지 않고 지금 값으로 울리는지만 본다."""
+    return await _alarm(alerts.preview_rule, body.model_dump())
+
+
+@router.post("/monitoring/alarms/rules", status_code=201)
+async def alarm_rule_create(body: RuleBody, user: tuple[int, str] = Depends(require_admin)):
+    return {"id": await _alarm(alerts.save_rule, user[0], body.name, body.config.model_dump(), body.reason)}
+
+
+@router.put("/monitoring/alarms/rules/{rule_id}")
+async def alarm_rule_update(rule_id: int, body: RuleBody, user: tuple[int, str] = Depends(require_admin)):
+    return {"id": await _alarm(alerts.save_rule, user[0], body.name, body.config.model_dump(), body.reason, rule_id)}
+
+
+@router.post("/monitoring/alarms/rules/{rule_id}/switch")
+async def alarm_rule_switch(rule_id: int, body: SwitchBody, user: tuple[int, str] = Depends(require_admin)):
+    await _alarm(alerts.switch_rule, user[0], rule_id, body.reason, body.enabled)
+    return {"ok": True}
+
+
+@router.delete("/monitoring/alarms/rules/{rule_id}")
+async def alarm_rule_delete(rule_id: int, reason: Reason, user: tuple[int, str] = Depends(require_admin)):
+    await _alarm(alerts.switch_rule, user[0], rule_id, reason)
+    return {"ok": True}
+
+
+@router.put("/monitoring/alarms/system/{name}")
+async def alarm_limit(name: str, body: LimitBody, user: tuple[int, str] = Depends(require_admin)):
+    await _alarm(alerts.save_limit, user[0], name, body.threshold, body.enabled, body.reason)
+    return {"ok": True}
+
+
+@router.post("/monitoring/alarms/silences", status_code=201)
+async def alarm_silence(body: SilenceBody, user: tuple[int, str] = Depends(require_admin)):
+    await _alarm(alerts.create_silence, user[0], body.team, body.target, body.minutes, body.reason)
+    return {"ok": True}
+
+
+@router.post("/monitoring/alarms/silences/{silence_id}/extend")
+async def alarm_silence_extend(silence_id: str, team: Team, user: tuple[int, str] = Depends(require_admin)):
+    await _alarm(alerts.extend_silence, user[0], team, silence_id)
+    return {"ok": True}
+
+
+@router.delete("/monitoring/alarms/silences/{silence_id}")
+async def alarm_silence_end(silence_id: str, team: Team, user: tuple[int, str] = Depends(require_admin)):
+    await _alarm(alerts.end_silence, user[0], team, silence_id)
+    return {"ok": True}
+
+
+@router.get("/monitoring/alarms/handover")
+async def alarm_handover(user: tuple[int, str] = Depends(require_admin)):
+    return await _alarm(alerts.handover_view)
+
+
+@router.post("/monitoring/alarms/handover", status_code=201)
+async def alarm_handover_send(body: NoteBody, user: tuple[int, str] = Depends(require_admin)):
+    await _alarm(alerts.send_handover, user[0], body.note)
+    return {"ok": True}
+
+
+@router.post("/monitoring/alarms/handover/{handover_id}/accept")
+async def alarm_handover_accept(handover_id: int, user: tuple[int, str] = Depends(require_admin)):
+    await _alarm(alerts.accept_handover, user[0], handover_id)
+    return {"ok": True}

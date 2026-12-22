@@ -63,6 +63,11 @@ QUERIES = {
     "api_p95_seconds": 'histogram_quantile(0.95, sum by (le) (rate(zerodefect_http_request_duration_seconds_bucket{scope="api"}[5m])))',
     "api_in_progress": 'sum(zerodefect_http_in_progress{scope="api"})',
     "rabbitmq_ready": f'max(rabbitmq_queue_messages_ready{{queue="{QUEUE}"}})',
+    # 알림 관리의 지금 값. 뒤 3개는 kubelet · node-exporter 지표가 있어야 나온다 (규칙과 같은 식)
+    "pod_restarts_1h": 'max(round(max by (pod) (increase(zerodefect_pod_restarts[1h]))))',
+    "db_disk_percent": 'max(100 * kubelet_volume_stats_used_bytes{persistentvolumeclaim=~"zd-pg-.*"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim=~"zd-pg-.*"})',
+    "node_disk_percent": 'max(100 * (1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}))',
+    "node_memory_percent": 'max(100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes))',
     "rabbitmq_unacked": f'max(rabbitmq_queue_messages_unacked{{queue="{QUEUE}"}})',
 }
 VECTOR_QUERIES = {
@@ -133,15 +138,15 @@ def collect_prometheus():
         "vectors": vectors,
         "alerts": None if alerts is None else [{
             "name": a["labels"].get("alertname"), "severity": a["labels"].get("severity"),
-            "state": a.get("state"), "summary": a.get("annotations", {}).get("summary"),
+            "state": a.get("state"), **{k: a.get("annotations", {}).get(k) for k in ("summary", "title", "action")},
             "active_at": a.get("activeAt"), "labels": a.get("labels", {}), "value": a.get("value"),
-        } for a in alerts],
+        } for a in alerts if a["labels"].get("severity") != "none"],   # Watchdog(경보 경로 확인용)은 장애가 아니다
         "alert_rules": None if rules is None else sum(len(g.get("rules", [])) for g in rules),
     }
 
 
 def alert_rules():
-    """알림 관리 화면 (읽기 전용): Prometheus 경보 규칙 · 지금 상태 · Alertmanager 연결. 규칙 원본은 Git(infra/service/monitoring/alert-rules.yml)."""
+    """알림 관리 화면: Prometheus 경보 규칙 · 지금 상태 · Alertmanager 연결. 규칙 원본은 Git(infra/service/monitoring/alert-rules.yml)."""
     try:
         groups = _prom("/api/v1/rules", type="alert")["groups"]
     except Exception as exc:
@@ -153,7 +158,7 @@ def alert_rules():
             labels, ann, active = r.get("labels", {}), r.get("annotations", {}), r.get("alerts", [])
             rules.append({
                 "group": g.get("name"), "file": g.get("file"), "name": r.get("name"), "severity": labels.get("severity"), "labels": labels,
-                "expr": r.get("query"), "for_seconds": r.get("duration"), "summary": ann.get("summary"), "description": ann.get("description"),
+                "expr": r.get("query"), "for_seconds": r.get("duration"), "summary": ann.get("summary"), "description": ann.get("description"), "annotations": ann,
                 "health": r.get("health"), "last_error": r.get("lastError") or None, "state": r.get("state"),
                 "last_evaluation": r.get("lastEvaluation"), "evaluation_ms": round(r.get("evaluationTime", 0) * 1000, 2),
                 "active": [{"state": a.get("state"), "active_at": a.get("activeAt"), "labels": a.get("labels", {}), "value": a.get("value")} for a in active],
@@ -202,22 +207,22 @@ def _http_reason(exc):
 #   → Consumer 가 꺼내 Model Server 를 HTTP 로 호출 → 결과를 inference_requests(또는 재검토 대기열)에 저장, 작업 COMPLETED.
 # jobs = Prometheus scrape job, logs = Loki service 라벨 후보 (DEV: 컨테이너 이름에서 ksdd2-/tx03- 를 뗀 값 · K8s: app), alerts = alert-rules.yml 규칙 이름.
 PIPELINE_STAGES = (
-    {"id": "intake", "label": "접수 API", "jobs": ["defectcatch-api"], "logs": ["api"], "alerts": [],
+    {"id": "intake", "label": "접수 API", "jobs": ["defectcatch-api"], "logs": ["api"], "alerts": ["ApiAbsent"],
      "app": "api", "metrics": ["intake_per_min", "rejected_per_min", "window_submitted"]},
     {"id": "outbox", "label": "DB · Outbox", "jobs": [], "logs": ["db", "zd-pg"], "alerts": ["OutboxBacklog", "PipelineSnapshotDown"],
      "app": "zd-pg", "metrics": ["outbox_unpublished", "outbox_oldest_seconds", "db_snapshot_up"]},
     {"id": "publisher", "label": "Publisher", "jobs": ["inspection-publisher"], "logs": ["publisher", "inspection-publisher"],
-     "alerts": [], "app": "inspection-publisher", "metrics": ["published_per_min"]},
-    {"id": "queue", "label": "RabbitMQ", "jobs": ["rabbitmq"], "logs": ["rabbitmq"], "alerts": ["QueueBacklog"],
+     "alerts": ["PublisherAbsent"], "app": "inspection-publisher", "metrics": ["published_per_min"]},
+    {"id": "queue", "label": "RabbitMQ", "jobs": ["rabbitmq"], "logs": ["rabbitmq"], "alerts": ["QueueBacklog", "RabbitMQQuorumAtRisk"],
      "app": "rabbitmq", "metrics": ["rabbitmq_ready", "rabbitmq_unacked"]},
     {"id": "consumer", "label": "Consumer", "jobs": ["inspection-consumer"], "logs": ["consumer", "inspection-consumer"],
      "alerts": ["ConsumerAbsent", "ConsumerWaitingModel"], "app": "inspection-consumer",
      "metrics": ["throughput_per_min", "consumer_errors_per_min", "process_p95_seconds"]},
     {"id": "model", "label": "Model Server", "jobs": ["model-server"], "logs": ["model-server"],
-     "alerts": ["PredictErrorRateHigh"], "app": "model-server", "metrics": ["predict_per_min", "predict_p95_seconds", "predict_5xx_per_min",
+     "alerts": ["ModelServerAbsent", "PredictErrorRateHigh", "PredictLatencyHigh"], "app": "model-server", "metrics": ["predict_per_min", "predict_p95_seconds", "predict_5xx_per_min",
                  "infer_per_min", "infer_5xx_ratio", "infer_p95_seconds", "inference_p95_seconds", "detector_p95_seconds",
                  "classifier_p95_seconds", "infer_in_progress", "model_ready", "infer_call_fail_per_min", "infer_call_timeout_per_min"]},
-    {"id": "result", "label": "결과 저장", "jobs": [], "logs": ["db", "zd-pg"], "alerts": ["PipelineFailureRateHigh", "PipelineWaitTooLong"],
+    {"id": "result", "label": "결과 저장", "jobs": [], "logs": ["db", "zd-pg"], "alerts": ["PipelineFailureRateHigh", "PipelineWaitTooLong", "PipelineLatencyHigh"],
      "app": "zd-pg", "metrics": ["window_completed", "window_failed", "e2e_p95_seconds", "oldest_wait_seconds"]},
 )
 STAGE_BY_ID = {s["id"]: s for s in PIPELINE_STAGES}
