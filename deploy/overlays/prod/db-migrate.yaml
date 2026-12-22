@@ -1,0 +1,56 @@
+# prod DB 를 stage 와 같은 구조로 맞추는 1회 작업 (020~031). 앱을 새 버전으로 올리기 전에 먼저 적용한다.
+# - 표 · 칸을 더하기만 하고, 이미 있으면 그대로 둔다 (여러 번 돌아도 같은 결과)
+# - 앱 이미지를 올리는 PR 에서 이 파일을 지운다: 그 뒤로는 stage 처럼 publisher · api 가 시작할 때 적용한다 (Job 은 이미지를 바꿀 수 없음)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migrate
+  labels: {app: db-migrate}
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels: {app: db-migrate}
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/api
+          command:
+            - python
+            - -c
+            - |
+              from pathlib import Path
+              import db
+              with db.connect_db() as conn:
+                  conn.autocommit = True
+                  conn.execute("SET lock_timeout = '10s'")   # 검사 저장을 오래 막지 않게: 못 잡으면 실패하고 다시 시도
+                  for path in sorted(Path("/sql").glob("0[23]*.sql")):
+                      conn.execute(path.read_text(encoding="utf-8"))
+                      print("적용:", path.name, flush=True)
+          env:
+            - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
+            - {name: INFERENCE_DB_PORT, value: "5432"}
+            - {name: INFERENCE_DB_NAME, value: inference}
+            - name: INFERENCE_DB_USER
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
+            - name: INFERENCE_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: schema, mountPath: /sql, readOnly: true}
+      volumes:
+        - name: schema
+          configMap: {name: inference-schema}
