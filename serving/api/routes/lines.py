@@ -49,6 +49,19 @@ def count_line_jobs(conn) -> dict:
     return {line: (waiting, failed, oldest) for line, waiting, failed, oldest in rows}
 
 
+def count_line_job_states(conn) -> dict | None:
+    """라인별 검사 작업(inspection_jobs) 상태 건수: queued(PENDING·QUEUED) · running(RUNNING) · retry(RETRY_WAIT) · failed(최근 FAILED_HOURS).
+    완료 건수는 /lines 의 processed 를 쓴다. 비동기 검사를 안 쓰는 환경이면 None (화면은 미수집으로 표시)."""
+    if conn.execute("SELECT to_regclass('inspection_jobs')").fetchone()[0] is None:
+        return None
+    rows = conn.execute(
+        "SELECT split_part(filename, '/', 1), count(*) FILTER (WHERE status IN ('PENDING', 'QUEUED')), "
+        "       count(*) FILTER (WHERE status = 'RUNNING'), count(*) FILTER (WHERE status = 'RETRY_WAIT'), "
+        "       count(*) FILTER (WHERE status = 'FAILED' AND updated_at > now() - %s * interval '1 hour') "
+        "  FROM inspection_jobs WHERE status <> 'COMPLETED' GROUP BY 1", (FAILED_HOURS,))
+    return {line: {"queued": q, "running": r, "retry": t, "failed": f} for line, q, r, t, f in rows}
+
+
 def last_received_by_line(conn) -> dict:
     """라인별 마지막 이미지 접수 시각 (inspection_jobs.created_at, 최근 1시간. 끝난 작업 기록은 1일 뒤 정리됨). 비동기가 없으면 빈 값."""
     if conn.execute("SELECT to_regclass('inspection_jobs')").fetchone()[0] is None:
@@ -91,6 +104,7 @@ def read_lines(response: Response, user: tuple[int, str] = Depends(get_current_u
         codes = user_lines(conn, user)
         lines = line_access.list_line_summary(conn, LINE_WINDOW_MINUTES, codes)
         jobs_by_line = count_line_jobs(conn)
+        job_states = count_line_job_states(conn)
         received_by_line = last_received_by_line(conn)
         beats = heartbeats_by_line(conn)
     now = datetime.now(ZoneInfo("UTC"))
@@ -99,6 +113,8 @@ def read_lines(response: Response, user: tuple[int, str] = Depends(get_current_u
         # oldest_wait_seconds = 아직 안 끝난 작업 중 가장 오래 기다린 시간 (작업자 화면의 처리 지연)
         line["waiting"], line["failed"], line["oldest_wait_seconds"] = jobs_by_line.get(line["line"], (0, 0, None))
         line["last_received"] = received_by_line.get(line["line"])
+        # 작업 상태 건수(추가 필드). 비동기 검사가 없으면 None = 미수집 (0 으로 보이지 않게)
+        line["jobs"] = None if job_states is None else job_states.get(line["line"], {"queued": 0, "running": 0, "retry": 0, "failed": 0})
         # state (기존 필드, 값 그대로): 마지막 접수 · 마지막 완료(last_seen) 중 늦은 쪽 기준 stopped · running · silent
         activity = max((t for t in (line["last_received"], line["last_seen"]) if t), default=None)
         line["state"] = line_state(line["stopped"], activity, now)
@@ -111,7 +127,7 @@ def read_lines(response: Response, user: tuple[int, str] = Depends(get_current_u
         line["heartbeat_fresh"] = bool(at and (now - at).total_seconds() <= HEARTBEAT_FRESH_SECONDS) if at else None
         line["heartbeat_fresh_seconds"] = HEARTBEAT_FRESH_SECONDS
     response.headers["Cache-Control"] = "no-store"
-    return {"window_minutes": LINE_WINDOW_MINUTES, "role": user[1], "allowed": codes, "lines": lines}
+    return {"window_minutes": LINE_WINDOW_MINUTES, "failed_hours": FAILED_HOURS, "role": user[1], "allowed": codes, "lines": lines}
 
 
 @router.get("/lines/feed")

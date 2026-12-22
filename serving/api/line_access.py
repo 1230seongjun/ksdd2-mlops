@@ -65,13 +65,15 @@ def set_reviewer(conn, request_id, reviewer_id: int) -> None:
 
 # 확정된 기록(inference_requests)과 판정 대기(inference_review_queue)를 같은 모양으로 합친다.
 # status: normal | defect | untyped(유형 없음) | review(유형은 있으나 위치 없음)
+# anomaly_threshold: 1차 탐지 임계값 (V5 추가 열, 맨 끝에 붙여 기존 열 순서를 바꾸지 않는다)
 LINE_EVENTS = """
     SELECT r.id, split_part(r.filename, '/', 1) AS line, r.filename, r.created_at,
            r.prediction AS ai_prediction, COALESCE(r.reviewed_label, r.prediction) AS status,
            d.anomaly_score, c.defect_type AS ai_defect_type,
            CASE WHEN r.reviewed_label = 'normal' THEN NULL ELSE COALESCE(r.reviewed_defect_type, c.defect_type) END AS defect_type,
            c.regions, r.reviewed_boxes, r.review_status, r.reviewed_at, r.model_choice,
-           split_part(u.email, '@', 1) AS reviewer, false AS review_required
+           split_part(u.email, '@', 1) AS reviewer, false AS review_required,
+           d.threshold AS anomaly_threshold
       FROM inference_requests AS r
       LEFT JOIN detector_results AS d ON d.request_id = r.id
       LEFT JOIN classifier_results AS c ON c.request_id = r.id
@@ -85,7 +87,7 @@ LINE_EVENTS = """
            (q.payload->'detector'->>'anomaly_score')::double precision,
            q.payload->'classifier'->>'defect_type', q.payload->'classifier'->>'defect_type',
            q.payload->'classifier'->'regions', '[]'::jsonb, 'pending', NULL, q.payload->>'model_choice',
-           NULL, true
+           NULL, true, (q.payload->'detector'->>'threshold')::double precision
       FROM inference_review_queue AS q
      WHERE q.payload IS NOT NULL AND q.payload->>'filename' ~ %(pattern)s AND q.created_at > %(after)s
 """
