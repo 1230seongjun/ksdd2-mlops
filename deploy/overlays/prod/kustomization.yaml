@@ -7,17 +7,35 @@ resources:
   - ../../base
   - ingress.yaml
   - ksdd2-secret.sealed.yaml
-  - db-migrate.yaml   # DB 구조를 stage 와 맞추는 1회 작업. 앱 이미지를 올릴 때 지운다
+  - cluster-read.yaml
+# stage 와 같은 기능. 빠진 것: llm · gpu-trainer (GPU 서버가 stage 에만 있음)
+components:
+  - ../../features/security
+  - ../../features/async
+  - ../../features/model-server
+  - ../../features/retrain
+  - ../../features/observability
+  - ../../features/logging
+  - ../../features/chaos   # 발표용: 발표가 끝나면 이 줄을 지운다 (장애 주입 버튼과 서비스가 사라짐)
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "4786bf709a3d"
+    newTag: "cd4d47b04680"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "4786bf709a3d"
+    newTag: "cd4d47b04680"
 replicas:
   - {name: trainer, count: 0}   # GPU 서버가 prod 에 붙을 때까지 학습 서버를 끈다
 
-# 검사 사진 자동 정리: stage 와 같게 실제로 지운다
 patches:
+  # 네트워크 정책을 처음 넣을 때 모두 한 번에 적용한다. 일부만 먼저(순서 -1) 들어가면 MLflow 가 DB 에 못 붙고,
+  # 모델 서버가 MLflow 를 기다리느라 배포가 멈춘다
+  - target: {kind: NetworkPolicy}
+    patch: |-
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: all
+        annotations: {argocd.argoproj.io/sync-wave: "-1"}
+  # 검사 사진 자동 정리: stage 와 같게 실제로 지운다
   - patch: |-
       apiVersion: batch/v1
       kind: CronJob
