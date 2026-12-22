@@ -25,7 +25,7 @@ configMapGenerator:
     files: [retention/retention.py]
   - name: inference-schema
     files:
-      # 신규 구축: schema.sql → 003 → 900 (postgres.yaml) · 기존 DB 전환: 020~027 · 030 (async/publisher.yaml) · 028 (llm 피처의 api initContainer)
+      # 신규 구축: schema.sql → 003 → 900 (postgres.yaml) · 기존 DB 전환: 020~027 · 030 · 031 (async/publisher.yaml) · 028 (llm 피처의 api initContainer)
       - ../../infra/mlops/db/schema.sql
       - ../../infra/mlops/db/003_grafana_reader.sql
       - ../../infra/mlops/db/020_inspection_jobs.sql
@@ -39,5 +39,6 @@ configMapGenerator:
       - ../../infra/mlops/db/028_llm_logs.sql
       - ../../infra/mlops/db/029_retrain.sql
       - ../../infra/mlops/db/030_line_heartbeats.sql
+      - ../../infra/mlops/db/031_alarms.sql
       - db/900_owner.sql
     options: {disableNameSuffixHash: true}

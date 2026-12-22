@@ -64,7 +64,7 @@ class Store:
                 "SELECT extract(epoch FROM min(at))::float8 FROM ("
                 " SELECT at FROM incident_events WHERE incident_id = %(id)s AND kind = 'change' AND at >= to_timestamp(%(at)s)"
                 " UNION ALL"
-                " SELECT detected_at FROM incidents WHERE source <> 'chaos' AND detected_at >= to_timestamp(%(at)s)"
+                " SELECT detected_at FROM incidents WHERE source NOT IN ('chaos', 'business') AND detected_at >= to_timestamp(%(at)s)"
                 "    AND (stage = %(stage)s::text OR target->>'id' = %(target)s)) AS seen",
                 {"id": r["id"], "at": r["injected_at"], "stage": FAULTS[r["fault"]]["stage"], "target": r["target"]}).fetchone()[0]
 

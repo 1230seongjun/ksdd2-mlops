@@ -34,6 +34,10 @@ STAGE_LABEL = {s["id"]: s["label"] for s in observability.PIPELINE_STAGES}
 STATUS_LABEL = {"failed": "장애", "delayed": "지연", "unavailable": "미수집", "disconnected": "미연결", "normal": "정상"}
 SUSPECT = {   # 경보 → 흔한 원인 (규칙 기반 추정. 사실 확인은 facts · 로그로)
     "ConsumerAbsent": "Consumer 프로세스가 모두 멈춤",
+    "ModelServerAbsent": "모델 서버 파드가 모두 멈춤",
+    "PublisherAbsent": "Publisher 프로세스가 모두 멈춤",
+    "ApiAbsent": "API 파드가 모두 멈췄거나 수집 경로 문제",
+    "RabbitMQQuorumAtRisk": "RabbitMQ 파드 중지 또는 노드 문제",
     "ConsumerWaitingModel": "모델 서버 응답 지연 또는 중단",
     "OutboxBacklog": "Publisher 중단 또는 RabbitMQ 연결 문제",
     "QueueBacklog": "Consumer 처리량 부족 또는 Consumer 중단",
@@ -41,6 +45,11 @@ SUSPECT = {   # 경보 → 흔한 원인 (규칙 기반 추정. 사실 확인은
     "PipelineFailureRateHigh": "입력 이미지 문제 또는 모델 오류",
     "PipelineWaitTooLong": "처리 단계 중 하나가 멈춤 (병목 단계 확인 필요)",
     "PipelineSnapshotDown": "Publisher 의 DB 연결 문제",
+    "DBReplicaMissing": "DB 복제 파드 중지 또는 노드 문제",
+    "DBInstanceDown": "DB 파드 중지 또는 재시작 중",
+    "PodCrashLooping": "프로세스가 시작 직후 종료됨 (설정 · 메모리 부족 · 의존 서비스)",
+    "HPAMaxedOut": "처리량이 최대 파드 수로도 부족함",
+    "AlertmanagerDisconnected": "Alertmanager 중지 또는 네트워크 정책 문제",
     "ScrapeTargetDown": "프로세스 중지 · 재시작 중이거나 수집 경로(네트워크) 문제",
 }
 _state = {"last_sync": 0.0, "last_error": None, "thread": None}
@@ -99,7 +108,7 @@ def candidates(overview, inventory, filesystems, now=None):
                         "target": {"tab": "monitor", "view": "pipeline", "type": "stage", "id": stage},
                         "impact": {"stages": [s for s, x in stages.items() if x.get("impacted")] if suspect_stage == stage else []}}
             else:
-                who = labels.get("job") or labels.get("instance") or "전체"
+                who = labels.get("pod") or labels.get("hpa") or labels.get("node") or labels.get("job") or labels.get("instance") or "전체"
                 facts = [fact]
                 cand = {"fingerprint": f"alert:{a['name']}:{who}", "title": f"{a['name']} ({who})", "stage": None,
                         "target": {"tab": "monitor", "view": "infra", "type": "storage"} if "disk" in a["name"].lower()
@@ -288,10 +297,11 @@ def _rows(cur):
 
 
 def list_incidents(status=None, limit=50):
+    """시스템 장애만. 업무 경보(source = business)는 알림 관리 화면이 따로 읽는다 (alerts.py)."""
     from psycopg.rows import dict_row
     where = {"open": "status <> 'resolved'", "resolved": "status = 'resolved'"}.get(status, "true")
     with db.connect_db() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT {COLUMNS} FROM incidents WHERE {where} ORDER BY (status = 'resolved'), detected_at DESC LIMIT %s", (limit,))
+        cur.execute(f"SELECT {COLUMNS} FROM incidents WHERE source <> 'business' AND {where} ORDER BY (status = 'resolved'), detected_at DESC LIMIT %s", (limit,))
         return _rows(cur)
 
 

@@ -14,7 +14,7 @@ ENV TORCH_HOME=/opt/ksdd2/cache/torch \
 COPY serving/api/ /app/api/
 COPY model/ /app/model/
 COPY containers/app/runtime/ /app/local/
-COPY infra/service/monitoring/prometheus.yml /app/local/prometheus.yml
+COPY infra/service/monitoring/prometheus.yml infra/service/monitoring/alert-rules.yml infra/service/monitoring/alertmanager.yml /app/local/
 COPY infra/service/monitoring/grafana/ /app/local/grafana/
 
 # CPU 학습 설정 (파인튜닝 끔, coreset 후보 축소; GPU trainer 빌드 시 CPU_ONLY=0)

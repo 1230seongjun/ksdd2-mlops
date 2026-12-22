@@ -31,7 +31,7 @@ spec:
     - toEndpoints: [{matchLabels: {app: grafana}}]
       toPorts: [{ports: [{port: "3000", protocol: TCP}]}]
 ---
-# 3) api: DB, MLflow, 학습 서버, 모델 서버, LLM, 장애 주입(chaos-console), 모니터링 조회(Prometheus · Loki · 쿠버네티스 API 서버)
+# 3) api: DB, MLflow, 학습 서버, 모델 서버, LLM, 장애 주입(chaos-console), 모니터링 조회(Prometheus · Alertmanager · Loki · 쿠버네티스 API 서버)
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -55,6 +55,8 @@ spec:
       toPorts: [{ports: [{port: "8200", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: prometheus}}]
       toPorts: [{ports: [{port: "9090", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: alertmanager}}]
+      toPorts: [{ports: [{port: "9093", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: loki}}]
       toPorts: [{ports: [{port: "3100", protocol: TCP}]}]
     - toEntities: [kube-apiserver]
@@ -208,6 +210,8 @@ spec:
       toPorts: [{ports: [{port: "3100", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: alloy}}]
       toPorts: [{ports: [{port: "12345", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {app: alertmanager}}]
+      toPorts: [{ports: [{port: "9093", protocol: TCP}]}]
 ---
 # 13) 보존 기간 정리 CronJob: DB 만
 apiVersion: cilium.io/v2
@@ -280,3 +284,16 @@ spec:
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
     - toEntities: [kube-apiserver]
       toPorts: [{ports: [{port: "6443", protocol: TCP}]}]
+---
+# 18) alertmanager: 2대가 서로 무음을 복제한다. 바깥으로는 보내지 않는다
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: egress-alertmanager
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  endpointSelector:
+    matchLabels: {app: alertmanager}
+  egress:
+    - toEndpoints: [{matchLabels: {app: alertmanager}}]
+      toPorts: [{ports: [{port: "9094", protocol: TCP}, {port: "9094", protocol: UDP}]}]
