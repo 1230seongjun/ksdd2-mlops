@@ -3,6 +3,10 @@ kind: Deployment
 metadata:
   name: llm
   labels: {app: llm}
+  # 사람이 적는 설명 (작성 규칙: docs/monitoring-panel-contract.md 7장)
+  annotations:
+    zerodefect.io/description: "현장 분석 질문에 답하는 언어 모델 서버. llm-api 의 요청을 받아 답변 글을 만든다. 멈추면 LLM 답변만 안 되고 검사 · 판정은 계속된다."
+    zerodefect.io/aliases: "LLM 서버, 언어 모델, 라마"
 spec:
   replicas: 1
   revisionHistoryLimit: 3
