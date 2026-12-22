@@ -1,5 +1,5 @@
-// AI 분석 탭의 '한눈에 보기' 그림. 서버가 준 실제 값(focus.visual)만 그린다. LLM 이 만든 글 · 숫자는 쓰지 않는다
-// kind: lines(라인) · nodes(CPU · 메모리 사용률) · storage(저장 공간) · flow(검사 대기) · incident(장애) · steps(재학습) · trial(새 모델 시험) · pending(판정 대기)
+// 분석 LLM 탭의 '한눈에 보기' 그림. 서버가 준 실제 값(focus.visual)만 그린다. LLM 이 만든 글 · 숫자는 쓰지 않는다
+// kind: lines(라인) · nodes(CPU · 메모리 사용률) · storage(저장 공간) · flow(검사 대기) · incident(장애) · diagnose(에러 진단) · steps(재학습) · trial(새 모델 시험) · pending(판정 대기)
 (() => {
   const {el} = ZeroDefectUI;
   const NS = 'http://www.w3.org/2000/svg';
@@ -45,7 +45,23 @@
       sv('line', {x1: 10, x2: 90, y1: at(limit), y2: at(limit), class: 'mark'}), sv('ellipse', {cx: 50, cy: 16, rx: 40, ry: 10, class: 'case'}));
   }
 
+  // 꺼진 노드: 빠진 플러그 + 불 꺼진 부품. 값이 없으므로 0% 대신 '–'
+  const plug = () => sv('svg', {viewBox: '0 0 34 18', class: 'plug', 'aria-hidden': 'true'}, sv('path', {d: 'M0 9 H8 M8 4 h5 v10 h-5 z M13 6.5 h4 M13 11.5 h4 M34 9 H27 M27 4 h-4 v10 h4 z'}), sv('path', {d: 'M18.5 2 l2 3 M20.5 16 l-2 -3', class: 'spark'}));
+  const dead = (node, label) => { node.classList.add('dead'); node.querySelector('strong').textContent = '–'; node.querySelector('svg').setAttribute('aria-label', `${label} 값 없음`); return node; };
+  const cpuOf = (r, limit) => r.cpu == null ? dead(chip(0, limit), 'CPU') : chip(r.cpu, limit), ramOf = (r, limit) => r.memory == null ? dead(ram(0, limit), '메모리') : ram(r.memory, limit);
+
   const DRAW = {
+    // 에러 진단: 원인 후보 → 영향, 근거 원문, runbook 조치
+    diagnose({clear, checked, missing, tone, title, sub, unknown, chain, more, evidence, others, runbook}) {
+      if (clear) return [head(missing.length ? 'none' : 'ok', checked.length ? '서버에서 찾은 문제 없음' : '확인할 수 있는 값이 없음', checked.length ? `확인함: ${checked.join(' · ')}` : ''), missing.length && box('lv-v-chip', text('span', '확인하지 못함'), text('b', missing.join(' · ')))].filter(Boolean);
+      const steps = runbook && [text('h4', runbook.basic ? '기본 조치' : '조치 순서'), el('ol', {}, ...runbook.steps.map(t => text('li', t))), runbook.checked && text('small', `runbook · 마지막 확인 ${runbook.checked}`)];
+      const ask = unknown && [text('b', runbook ? '원인이 runbook에 없습니다' : 'runbook에 없는 오류입니다'), text('small', '대화창의 [외부 AI용 복사]로 로그를 복사해 Claude 등에 물어볼 수 있습니다.')];
+      return [head(tone, title, sub),
+        box('lv-v-cause', ...chain.flatMap((c, i) => [i && text('span', '→', 'to'), box(`c ${c.role}`, text('small', c.role === 'hit' ? '영향' : unknown ? '문제 위치' : '원인 후보'), text('b', c.name), text('em', c.note))]), more && text('small', `외 ${more}건`)),
+        box('lv-v-two', box('lv-v-ev', text('h4', '근거'), ...(evidence.length ? evidence.map(e => box('e', text('span', e.kind), text('code', e.text))) : [text('small', '이벤트 · 로그에서 근거를 찾지 못했습니다.')])),
+          box('lv-v-side', steps && box('lv-v-rb', ...steps), ask && box('lv-v-rb none', ...ask))),
+        others.length && box('lv-v-ev', text('h4', '따로 확인할 문제'), ...others.map(t => text('small', t)))].filter(Boolean);
+    },
     lines({rows, limit, minutes}) {
       const run = rows.filter(r => r.processed), over = run.filter(r => r.rate >= limit);
       if (rows.length === 1) {
@@ -62,6 +78,14 @@
     },
     nodes({rows, limit, basis}) {
       const over = rows.filter(r => r.cpu >= limit || r.memory >= limit), top = k => rows.reduce((a, b) => b[k] > a[k] ? b : a), one = rows.length === 1;
+      if (rows.some(r => r.state) && !(one && rows[0].state === 'up')) {   // 노드 켜짐 여부 + CPU · 메모리
+        const down = rows.filter(r => r.state === 'down'), hold = rows.filter(r => r.state === 'hold');
+        const lamp = r => box(`lv-v-lamp ${r.state}`, r.state === 'down' ? plug() : el('i', {}), box('', text('b', r.name), r.state !== 'up' && text('small', r.note)));
+        return [head(down.length ? 'bad' : over.length ? 'warn' : 'ok', one ? `${rows[0].name} ${rows[0].note}` : down.length ? `${down.every(r => r.note.startsWith('연결 끊김')) ? '연결 끊긴' : '준비 안 된'} 노드 ${down.length}대` : over.length ? `모두 켜짐 · 여유 부족 ${over.length}대` : `노드 ${rows.length}대 모두 켜짐`,
+            one ? '' : `전체 ${rows.length}대 · 켜짐 ${rows.length - down.length}대${hold.length ? ` (배치 막힘 ${hold.length}대)` : ''}`),
+          box('lv-v-parts many state', box('row', text('small', `점선 = 기준 ${limit}%`, 'key'), text('small', 'CPU'), text('small', '메모리')),
+            ...rows.map(r => box(`row${r.state === 'down' ? ' down' : ''}`, lamp(r), cpuOf(r, limit), ramOf(r, limit), r.pods && text('small', r.pods, 'gone'))))];
+      }
       return [head(over.length ? 'warn' : 'ok', one ? `${rows[0].name} ${over.length ? '여유 부족' : '여유 있음'}` : over.length ? `여유가 부족한 노드 ${over.length}개` : '모든 노드에 여유 있음',
           one ? `${basis} 대비 · 점선 = 확인 기준 ${limit}%` : `CPU 최고 ${top('cpu').name} · 메모리 최고 ${top('memory').name}`),
         box(`lv-v-parts${one ? ' one' : rows.length > 4 ? ' many' : ''}`, box('row', text('small', `점선 = 기준 ${limit}%`, 'key'), text('small', 'CPU'), text('small', '메모리')), ...rows.map(r => box('row', text('b', r.name), chip(r.cpu, limit), ram(r.memory, limit))))];

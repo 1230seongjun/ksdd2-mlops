@@ -39,10 +39,10 @@
       return wrap;
     },
     ask: (text, fn) => () => { if (window.confirm(text)) fn(); },
-    // AI 분석 탭으로 가서 이 질문을 바로 묻는다 (llm-tab.js 가 아직 안 불러와졌으면 불러온 뒤 가져간다)
+    // 분석 LLM 탭으로 가서 이 질문을 바로 묻는다 (llm-tab.js 가 아직 안 불러와졌으면 불러온 뒤 가져간다)
     explain(question) {
       const tab = document.querySelector('.console-nav [data-tab="llm"]:not([hidden])');
-      return el('button', {type: 'button', className: 'secondary rt-explain', textContent: 'AI에게 설명 듣기', hidden: !tab, onclick: () => {
+      return el('button', {type: 'button', className: 'secondary rt-explain', textContent: '분석 LLM에게 설명 듣기', hidden: !tab, onclick: () => {
         window.ZeroDefectLlmQuestion = question; tab?.click(); document.dispatchEvent(new Event('zerodefect:llm-ask'));
       }});
     },
@@ -204,7 +204,7 @@
     const d = new Date(value), day = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
     return `${{0: '오늘', 1: '내일', '-1': '어제'}[day] || `${d.getMonth() + 1}/${d.getDate()}`} ${d.toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', hour12: false})}`;
   }
-  // 요약 4칸: 운영 모델 · 새 후보 · 마지막 학습 · 다음 자동 학습 (AI 분석 탭의 패널도 같이 쓴다)
+  // 요약 4칸: 운영 모델 · 새 후보 · 마지막 학습 · 다음 자동 학습 (분석 LLM 탭의 패널도 같이 쓴다)
   function facts() {
     const a = data.aliases, det = a?.detector || {}, cls = a?.classifier || {}, last = data.runs[0];
     const cell = (anchor, label, value, note, tone = '') => {

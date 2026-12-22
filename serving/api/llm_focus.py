@@ -144,12 +144,11 @@ def _room_text(usages: list[dict], limits: dict | None) -> str | None:
 def target_usage(targets: dict[str, str], inventory: dict, usage: dict) -> dict | None:
     """질문이 가리킨 노드 · 워크로드의 CPU · 메모리 사용률 그림 값. 분모(노드 용량 · 파드 제한)가 없으면 None."""
     pick = lambda key, name: next((x for x in inventory.get(key) or [] if x["name"] == name), None)   # noqa: E731
-    if node := pick("nodes", targets.get("node")):
-        used = (usage.get("nodes") or {}).get(node["name"]) or {}
-        pairs = [(used.get("cpu_cores"), node.get("allocatable_cpu_cores")), (used.get("memory_bytes"), node.get("allocatable_memory_bytes"))]
-        name, basis = node["name"].split(".")[0], "노드 용량"
-    elif workload := pick("workloads", targets.get("workload")):
-        name, basis, limits = workload["name"], "파드 제한", workload.get("limits") or {}
+    if "node" in targets:
+        rows = [r for r in node_rows(inventory, usage, targets["node"]) if r["state"] == "down" or None not in (r["cpu"], r["memory"])]
+        return {"kind": "nodes", "limit": USAGE_WARN * 100, "basis": "노드 용량", "rows": rows} if rows else None
+    if workload := pick("workloads", targets.get("workload")):
+        name, limits = workload["name"], workload.get("limits") or {}
         names = [p["name"] for p in inventory.get("pods") or [] if _belongs(p, name) and ("pod" not in targets or p["name"] == targets["pod"])]
         usages = [u for n in names if (u := (usage.get("pods") or {}).get(n))]
         pairs = [(sum(u[key] for u in usages) if usages else None, (limits.get(limit) or 0) * len(usages))
@@ -159,7 +158,7 @@ def target_usage(targets: dict[str, str], inventory: dict, usage: dict) -> dict 
     if any(used is None or not total for used, total in pairs):
         return None
     cpu, memory = (used / total * 100 for used, total in pairs)
-    return {"kind": "nodes", "limit": USAGE_WARN * 100, "basis": basis, "rows": [{"name": name, "cpu": cpu, "memory": memory}]}
+    return {"kind": "nodes", "limit": USAGE_WARN * 100, "basis": "파드 제한", "rows": [{"name": name, "cpu": cpu, "memory": memory}]}
 
 
 def _belongs(pod: dict, workload: str) -> bool:
@@ -184,7 +183,7 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
 
     if node := pick("nodes", targets.get("node")):
         name, used = node["name"].split(".")[0], node_usage.get(node["name"]) or {}
-        state = "준비됨" if node["ready"] else "준비 안 됨"
+        state = node_state(node)
         facts.append((f"{name} 상태", " · ".join([state, *node["pressure"]]), "bad" if not node["ready"] else "warn" if node["pressure"] else "ok"))
         for label, use_key, total_key, unit, size in (("CPU", "cpu_cores", "allocatable_cpu_cores", "코어", 1),
                                                       ("메모리", "memory_bytes", "allocatable_memory_bytes", "GiB", 2**30)):
@@ -223,6 +222,33 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
         bound = pvc["phase"] == "Bound"
         facts.append((f"{pvc['name']} 볼륨", f"{'연결됨' if bound else pvc['phase']} · 크기 {pvc['capacity'] or pvc['requested']}", "ok" if bound else "warn"))
     return facts, notes
+
+
+def node_rows(inventory: dict, usage: dict, only: str | None = None) -> list[dict]:
+    """노드 그림의 줄: 켜짐 여부 + CPU · 메모리. 값을 못 읽은 노드도 빼지 않는다 (꺼진 노드가 그림에서 사라지지 않게). 문제 있는 노드가 먼저."""
+    rows, used = [], usage.get("nodes") or {}
+    for n in inventory.get("nodes") or []:
+        if only and n["name"] != only:
+            continue
+        ratio = lambda key, total: used[n["name"]][key] / n[total] * 100 if key in used.get(n["name"], {}) and n.get(total) else None   # noqa: B023, E731
+        row = {"name": n["name"].split(".")[0], "state": "up", "note": "켜짐", "cpu": ratio("cpu_cores", "allocatable_cpu_cores"), "memory": ratio("memory_bytes", "allocatable_memory_bytes")}
+        if not n["ready"]:
+            pods = sorted({p.get("app") or p["name"] for p in inventory.get("pods") or [] if p.get("node") == n["name"] and p["health"] != "succeeded"})
+            since = f" · {_minutes(n['ready_since'])}분째" if n.get("ready_since") else ""
+            row |= {"state": "down", "note": node_state(n) + since, "cpu": None, "memory": None, "pods": f"이 노드의 파드: {', '.join(pods)}" if pods else "이 노드에 있던 파드 없음"}
+        elif n.get("unschedulable"):
+            row |= {"state": "hold", "note": "켜짐 · 배치 막힘"}
+        rows.append(row)
+    return sorted(rows, key=lambda r: (("down", "hold", "up").index(r["state"]), r["name"]))
+
+
+def node_state(node: dict) -> str:
+    """kubelet 소식이 끊기면 Unknown. 전원이 꺼진 것인지 네트워크가 끊긴 것인지는 알 수 없다."""
+    return "켜짐" if node["ready"] else "준비 안 됨" if node.get("ready_status") == "False" else "연결 끊김"
+
+
+def _minutes(iso: str) -> int:
+    return max(0, round((time.time() - datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()) / 60))
 
 
 # ---------------------------------------------------------------- 원인 단서 (k8s 이벤트 · 에러 로그)
@@ -458,7 +484,7 @@ def estimate_tokens(text: str) -> int:
     return int(sum(1 if "가" <= ch <= "힣" or ch.isdigit() else 0.5 for ch in text)) + 1
 
 
-def _crop(panels: list[dict], q: str, lines: list[str]) -> list[dict]:
+def crop(panels: list[dict], q: str, lines: list[str]) -> list[dict]:
     """패널마다 질문에 필요한 조각(parts)만 고른다. 조각 이름은 docs/monitoring-panel-contract.md 2.3"""
     for p in panels:
         if p["key"] == "production-process":
@@ -478,7 +504,7 @@ def focus(question: str, *, admin: bool, topic: str | None = None, inventory: di
     inventory: monitoring.inventory() 결과 (관리자 질문만). 실제 이름과 맞춰 대상을 고른다."""
     if topic:   # 화면 버튼: 주제가 이미 정해졌다
         panels = [{"key": k, "selection": dict(s)} for k, s in TOPIC_PANELS[topic]]
-        return {"panels": _crop(panels, "라인", []), "topics": [topic], "line": None, "lines": [], "matched": [], "targets": {}}
+        return {"panels": crop(panels, "라인", []), "topics": [topic], "line": None, "lines": [], "matched": [], "targets": {}}
     q = question.lower()
     line, lines = line_of(q), lines_of(q)
     targets, words = targets_of(question, inventory) if admin and inventory else ({}, [])
@@ -517,4 +543,4 @@ def focus(question: str, *, admin: bool, topic: str | None = None, inventory: di
     matched += [w for w in words if w not in matched]
     if not topics:
         topics = list(ALL_TOPICS) if admin else ["lines"]
-    return {"panels": _crop(panels, question.lower(), lines), "topics": topics, "line": line, "lines": lines, "matched": matched, "targets": targets}
+    return {"panels": crop(panels, question.lower(), lines), "topics": topics, "line": line, "lines": lines, "matched": matched, "targets": targets}

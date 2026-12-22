@@ -82,7 +82,7 @@ const panels = ZeroDefectPanels.match(question);
 
 ### 2.3 필요한 조각만 보여 주기 (`parts`)
 
-AI 분석 탭은 질문과 관계있는 조각만 보여 준다. 패널은 받은 이름의 조각만 그리고 나머지는 숨긴다. 모르는 이름은 무시한다. 모니터링 탭은 `parts` 를 넘기지 않으므로 그대로 전체가 보인다.
+분석 LLM 탭은 질문과 관계있는 조각만 보여 준다. 패널은 받은 이름의 조각만 그리고 나머지는 숨긴다. 모르는 이름은 무시한다. 모니터링 탭은 `parts` 를 넘기지 않으므로 그대로 전체가 보인다.
 
 | key | 조각 | 보이는 것 |
 |---|---|---|
@@ -93,8 +93,8 @@ AI 분석 탭은 질문과 관계있는 조각만 보여 준다. 패널은 받�
 | `infra-incidents` | `facts` | 장애 제목 · 관측 사실 · 원인 추정 |
 
 - 빌려준 실제 요소(`lend`)는 지우지 않고 `data-off` 로 숨겼다가 `unmount()` 때 되돌린다.
-- AI 분석 탭의 화면은 보기 전용이다 (`inert`). 누르는 기능은 원래 탭에서 쓴다.
-- 조각 이름을 바꾸면 `llm_focus.py` 의 `_crop` 도 고친다.
+- 분석 LLM 탭의 화면은 보기 전용이다 (`inert`). 누르는 기능은 원래 탭에서 쓴다.
+- 조각 이름을 바꾸면 `llm_focus.py` 의 `crop` 도 고친다.
 
 ## 3. 이동 대상 (모니터링 탭에서 열기)
 
@@ -126,6 +126,8 @@ data: {"panels": [{"key": "infra-overview", "selection": {"area": "node", "node"
 - `panels[].key` 를 `ZeroDefectPanels.get(key)` 로 찾고, `selection` 을 `render` 의 `context.selection` 으로 넘긴다.
 - `panels[].parts` 는 `context.parts` 로 넘긴다 (2.3).
 - `visual` 은 '한눈에 보기' 창의 그림 값이다. 서버가 실제 값으로 만들고 `llm-visual.js` 가 `kind` 에 맞게 그린다 (LLM 이 만들지 않는다). 값을 못 읽었으면 `null` 이고 표만 보여 준다.
+- 에러를 물으면 `visual.kind` 가 `diagnose` 다 (`serving/api/llm_diagnose.py`). 원인 후보 · 영향 · 근거 · `runbook.json` 의 조치를 담는다. runbook 에 원인 항목이 없으면 `unknown: true` 이고 이름은 '신규 오류' 다.
+- `report` 는 [외부 AI용 복사] 글 `{"text", "hidden"}` 이다 (`hidden` = 가린 곳 수). 사람이 미리 보고 직접 복사하며, 서버가 밖으로 보내거나 기록하지 않는다.
 - `facts[].mark` 는 답변 글의 번호와 같다 (요청에 `"cite": true` 일 때 LLM 이 문장 끝에 붙인다).
 - `facts[].anchors` 는 그 값이 있는 자리(`data-anchor`) 후보다. 앞에서부터 화면에 실제로 있는 것 하나에 번호를 띄우고, 없으면 글로만 보여 준다. `hint` 는 값의 뜻 · 기준이다.
 - `source`: `collected` · `missing`. `missing` 은 정상이 아니라 확인할 수 없는 값이다.
