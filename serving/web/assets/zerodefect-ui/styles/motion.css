@@ -2,33 +2,14 @@
    기법 선택 (상호작용마다 하나씩, 측정 근거는 serving/web/DESIGN.md):
    - CSS 전환: 호버 · 누름 · 스위치 · 팝오버 · 대화상자 (상태가 속성 하나로 결정되는 것)
    - JS(motion.js, WAAPI): 사이드바 접기(FLIP) · 화면 전환 순차 등장 · 목록 삽입(FLIP) · 상세 내용 교체 · 값 변화 강조
-   - 유리 효과는 내용이 실제로 밑을 지나가는 머리말 · 팝오버 · 토스트에만. 사이드바 · 대화상자 배경막은 흐림 없이 반투명만
+   - 유리 효과는 떠 있는 층(프로필 메뉴 · 알림 · 라인 팝오버 · 토스트)에만. 화면 틀 · 카드 · 컨트롤은 불투명
    - 움직임은 transform · opacity · clip-path 만 (레이아웃 속성 애니메이션 없음)
    - prefers-reduced-motion 에서는 모든 전환을 끄고, prefers-reduced-transparency 에서는 불투명 표면 */
 
-/* ---------------------------------------------------------------- 배경: 고정 메시 층 (스크롤 시 다시 그리지 않음) */
-body { background: var(--app-base); }
-body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--app-bg); }
-
-/* ---------------------------------------------------------------- 머리말: 유리 + 스크롤하면 경계선 · 그림자가 생긴다 */
-.console-header { z-index: var(--z-header); background: var(--glass-surface); border-bottom-color: transparent; }
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .console-header { -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4); backdrop-filter: blur(var(--glass-blur)) saturate(1.4); }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .console-header { background: var(--surface); } }
-@supports (animation-timeline: scroll()) {
-  .console-header { animation: zd-header-lift linear both; animation-timeline: scroll(root block); animation-range: 0 56px; }
-  @keyframes zd-header-lift {
-    from { border-bottom-color: transparent; box-shadow: none; }
-    to { border-bottom-color: var(--glass-border); box-shadow: 0 1px 0 var(--glass-border), 0 8px 24px -16px rgb(16 24 40 / .25); }
-  }
-}
-@supports not (animation-timeline: scroll()) { .console-header { border-bottom-color: var(--glass-border); } }
-/* 사이드바 밑으로는 내용이 지나가지 않는다 → 흐림 없이 반투명 표면만 (흐림 비용 제거) */
-.console-sidebar { z-index: var(--z-sidebar); background: var(--sidebar-surface); border-right-color: var(--glass-border); }
-@media (prefers-reduced-transparency: reduce) {
-  .console-header, .console-sidebar { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
-}
+/* ---------------------------------------------------------------- 화면 틀: 불투명 표면 + 경계선 (일반 · 야간 같은 구조, 색만 토큰으로 바뀐다) */
+body { background: var(--app-bg); }
+.console-header { z-index: var(--z-header); background: var(--surface); border-bottom-color: var(--line); }
+.console-sidebar { z-index: var(--z-sidebar); background: var(--surface); border-right-color: var(--line); }
 
 /* ---------------------------------------------------------------- 사이드바 접기: 열은 즉시 바뀌고(레이아웃 1회) console-shell.js 가 FLIP 으로 이어 준다 */
 .console-nav .nav-text { transition: opacity var(--motion-interaction) var(--ease-change); }
@@ -64,7 +45,7 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 .theme-switch-option { color: var(--muted); font-size: var(--fs-caption); transition: color var(--motion-interaction) var(--ease-change); }
 #theme-toggle[aria-checked="false"] .theme-switch-option[data-mode="day"],
 #theme-toggle[aria-checked="true"] .theme-switch-option[data-mode="night"] { color: var(--ink); font-weight: 600; }
-.theme-switch-track { position: relative; width: 34px; height: 20px; flex: none; border-radius: 999px; background: var(--line); box-shadow: inset 0 1px 2px rgb(16 24 40 / .12); transition: background-color var(--motion-component) var(--ease-change); }
+.theme-switch-track { position: relative; width: 34px; height: 20px; flex: none; border-radius: var(--radius-badge); background: var(--line); box-shadow: inset 0 1px 2px rgb(16 24 40 / .12); transition: background-color var(--motion-component) var(--ease-change); }
 .theme-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .1); transition: transform var(--motion-spring) var(--ease-spring), width var(--motion-fast) var(--ease-change); }
 #theme-toggle:active .theme-switch-track::after { width: 19px; }
 #theme-toggle[aria-checked="true"] .theme-switch-track { background: var(--primary-fill); }
@@ -148,5 +129,4 @@ dialog[open] { box-shadow: var(--shadow-overlay); }
   :is(.console-nav.tabs button, .header-actions button, button.primary, button.secondary, .ii-thumb, .ii-queue-item, .ii-line-card):active:not(:disabled) { transform: none; }
   .console-nav.tabs button:hover .nav-icon, .ii-thumb:hover .ii-thumb-img img { transform: none; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
-  .console-header { animation: none !important; border-bottom-color: var(--glass-border); }
 }

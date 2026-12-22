@@ -90,13 +90,14 @@ window.ZeroDefectMonitorPanels = (() => {
       const oldest = pend.map(p => p.oldest_at).filter(Boolean).sort()[0];
       const running = ls.filter(l => l.state === 'running').length, beat = ls.filter(l => l.heartbeat_fresh).length;
       const beatKnown = ls.some(l => 'heartbeat_at' in l);
-      const cell = (anchor, label, value, sub, tone = '') => h('div', {className: 'mp-kpi', 'data-anchor': anchor, 'data-tone': tone},
-        h('span', {className: 'mp-kpi-label', textContent: label}), h('strong', {textContent: value}), h('small', {textContent: sub}));
+      // compact: 생산라인 화면 제목 줄용 짧은 보조 문구 (전체 설명은 title). 다른 화면은 기존 문구 그대로
+      const cell = (anchor, label, value, sub, tone = '', short = sub) => h('div', {className: 'mp-kpi', 'data-anchor': anchor, 'data-tone': tone, title: `${label} · ${sub}`},
+        h('span', {className: 'mp-kpi-label', textContent: label}), h('strong', {textContent: value}), h('small', {textContent: o.compact ? short : sub}));
       return h('div', {className: 'mp-kpis'},
-        cell('kpi.processed', `검사 · ${w}분`, lines ? `${processed}건` : '—', lines ? `불량 ${defects}건 · 정상·판정 대기 포함` : STATE_TEXT[o._state]),
-        cell('kpi.defect-rate', `불량률 · ${w}분`, lines ? (processed ? pct(defects, processed) : '처리 없음') : '—', '확정 불량 ÷ 수신 전체 (판정 대기 포함)', defects ? 'fault' : ''),
-        cell('kpi.pending', '판정 대기 · 24시간', lines ? `${reviews}건` : '—', oldest ? `최장 대기 ${fmtAgo((Date.now() - Date.parse(oldest)) / 1000)} (전체 대기 기준)` : '미분류 + 재검토', reviews ? 'warn' : ''),
-        cell('kpi.intake', '수신 · 상태 보고', lines ? `${running} / ${ls.length}` : '—', beatKnown ? `상태 보고 ${beat}/${ls.length} · 90초 이내` : '상태 보고 미수집', running ? 'ok' : ''));
+        cell('kpi.processed', `검사 · ${w}분`, lines ? `${processed}건` : '—', lines ? `불량 ${defects}건 · 정상·판정 대기 포함` : STATE_TEXT[o._state], '', lines ? `불량 ${defects}건` : STATE_TEXT[o._state]),
+        cell('kpi.defect-rate', `불량률 · ${w}분`, lines ? (processed ? pct(defects, processed) : '처리 없음') : '—', '확정 불량 ÷ 수신 전체 (판정 대기 포함)', defects ? 'fault' : '', '불량 ÷ 수신 전체'),
+        cell('kpi.pending', '판정 대기 · 24시간', lines ? `${reviews}건` : '—', oldest ? `최장 대기 ${fmtAgo((Date.now() - Date.parse(oldest)) / 1000)} (전체 대기 기준)` : '미분류 + 재검토', reviews ? 'warn' : '', oldest ? `최장 ${fmtAgo((Date.now() - Date.parse(oldest)) / 1000)}` : '미분류 + 재검토'),
+        cell('kpi.intake', o.compact ? `최근 수신 라인 · ${w}분` : '수신 · 상태 보고', lines ? `${running} / ${ls.length}` : '—', beatKnown ? `상태 보고 ${beat}/${ls.length} · 90초 이내` : '상태 보고 미수집', running ? 'ok' : '', beatKnown ? `상태 보고 ${beat}/${ls.length} · 90초` : '상태 보고 미수집'));
     },
     items({lines, metrics}, o, src) {
       const ls = scopeLines(lines, o.line), w = lines?.window_minutes ?? 10, sum = k => ls.reduce((n, l) => n + (l[k] || 0), 0);
@@ -514,7 +515,7 @@ window.ZeroDefectMonitorPanels = (() => {
           const t = svgEl('text', {x: 18, y: 24, 'text-anchor': 'middle'}); t.textContent = x.st === 'ok' ? i + 1 : SYM[x.st]; sv2.append(t); b.append(sv2); return b; })),
         h('small', {className: `st-${worst(xs.map(x => x.st))}`, textContent: `${xs.filter(x => x.st === 'ok').length}/${xs.length}`})));
       const right = h('div', {className: 'mp-area-col'},
-        h('div', {className: 'mp-area-head', 'data-anchor': part ? `area.${area}` : null}, h('h5', {textContent: name}), h('span', {className: `mp-badge st-${area === 'all' ? all : M[area].st}`, textContent: area === 'all' ? `${SYM[all]} ${all === 'neutral' ? '확인 필요' : ST_TEXT[all]}` : `${SYM[M[area].st]} ${ST_TEXT[M[area].st]}`}),
+        h('div', {className: 'mp-area-head', 'data-anchor': part ? `area.${area}` : null}, h('h5', {'aria-level': '3', textContent: name}), h('span', {className: `mp-badge st-${area === 'all' ? all : M[area].st}`, textContent: area === 'all' ? `${SYM[all]} ${all === 'neutral' ? '확인 필요' : ST_TEXT[all]}` : `${SYM[M[area].st]} ${ST_TEXT[M[area].st]}`}),
           o.onDetail && area !== 'all' ? h('button', {type: 'button', className: 'mp-link', textContent: '상세 열기 →', onclick: () => o.onDetail(area)}) : ''),
         area === 'all' && minorMissing.length ? h('p', {className: 'mp-note mp-minor', 'data-anchor': 'area.minor-missing'}, `비핵심 미수집: ${minorMissing.map(([, n]) => n).join(' · ')} — 전체 판단에 넣지 않음 (영역을 눌러 사유 확인)`) : '',
         h('dl', {className: 'mp-facts'}, ...facts.map(f => h('div', {'data-src': f.src, 'data-anchor': `fact.${area}.${f.label}`},
@@ -560,7 +561,7 @@ window.ZeroDefectMonitorPanels = (() => {
         'aria-pressed': String(String(x.id) === String(o.incident)), textContent: `#${x.id} ${x.title}`, onclick: () => o._set({incident: String(x.id)})})));
       if (!i) return h('div', {}, pickBar, h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state]}));
       const t = v => v ? new Date(v).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '—';
-      const listOf = (anchor, title, xs, cls) => h('div', {className: `mp-ev ${cls}`, 'data-anchor': anchor}, h('h6', {textContent: `${title} ${xs?.length || 0}`}),
+      const listOf = (anchor, title, xs, cls) => h('div', {className: `mp-ev ${cls}`, 'data-anchor': anchor}, h('h6', {'aria-level': '4', textContent: `${title} ${xs?.length || 0}`}),
         xs?.length ? h('ul', {}, ...xs.map(x => h('li', {textContent: x}))) : h('p', {className: 'mp-note', textContent: '없음'}));
       const st = i.status === 'resolved' ? 'ok' : i.severity === 'critical' ? 'fault' : 'warn';
       const evs = (i.events || []).slice().sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -580,7 +581,7 @@ window.ZeroDefectMonitorPanels = (() => {
             ...[['시작', i.started_at, 'fault'], ['감지', i.detected_at, 'warn'], ['확인', i.acknowledged_at, 'neutral'], ['조건 해소', i.resolved_at, 'ok']].filter(x => x[1]).map(([k, at, s2]) => ({at, node: h('li', {className: `st-${s2}`}, h('time', {textContent: t(at)}), h('b', {textContent: k}))}))
               .concat(evs.map(e => ({at: e.at, node: h('li', {className: 'st-neutral'}, h('time', {textContent: t(e.at)}), h('b', {textContent: EVENT_KO[e.kind] || e.kind}), h('small', {textContent: evText(e), title: JSON.stringify(e.detail || {})}))})))
               .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map(x => x.node)),
-          h('div', {className: 'mp-recover', 'data-anchor': 'incident.recovery'}, h('h6', {textContent: '정상화 확인 (지금 값)'}),
+          h('div', {className: 'mp-recover', 'data-anchor': 'incident.recovery'}, h('h6', {'aria-level': '4', textContent: '정상화 확인 (지금 값)'}),
             h('p', {className: 'mp-note', textContent: '조건 해소 · Pod 재생성만으로 정상화로 보지 않는다. 처리량 · Queue · 실패율이 돌아왔는지 같이 본다.'}),
             h('dl', {className: 'mp-facts'}, ...[['접수 · 완료 (건/분)', kp ? `${n0(kp.intake_per_min)} · ${n0(kp.throughput_per_min)}` : null], ['Queue Ready', kp ? `${n0(kp.queue_ready)}건` : null],
               ['처리 실패율', kp?.failure_rate != null ? pct(kp.failure_rate, 1) : null], ['E2E p95', kp?.e2e_p95_seconds != null ? `${kp.e2e_p95_seconds.toFixed(1)}초` : null], ['요청 ID 대조', null]]
@@ -605,7 +606,7 @@ window.ZeroDefectMonitorPanels = (() => {
     let drawn = null, opts = {line: 'all', trendMinutes: 60, ...options}, subs = [], visible = false, alive = true, lastSig = '', drawnW = 0;
     const root = h('section', {className: 'mp-panel', 'data-panel': key, 'aria-labelledby': `${id}-t`});
     const status = h('small', {className: 'mp-status', role: 'status'});
-    const head = h('div', {className: 'mp-head'}, h('h4', {id: `${id}-t`, textContent: options.title || def.title}), status);
+    const head = h('div', {className: 'mp-head'}, h('h4', {'aria-level': '2', id: `${id}-t`, textContent: options.title || def.title}), status);
     const tools = h('div', {className: 'mp-tools'});
     const body = h('div', {className: 'mp-body'});
     if (key === 'production.quality-trend') {

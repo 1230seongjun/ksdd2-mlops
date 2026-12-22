@@ -170,7 +170,7 @@
 </details>
 <div id="inspection-left">
 <section class="inspection-list-panel" aria-label="검사 이미지 목록">
-<input type="hidden" id="type-filter" value="all"/><h3 class="list-title">검사 이미지 목록</h3><div aria-label="결과 분류" class="categories" id="category-tabs"></div><select id="category-select" aria-label="검사 결과 유형"></select><p class="hint" id="list-empty">선택한 이미지가 없습니다.</p><div class="list" id="list"></div></section></div></section>
+<input type="hidden" id="type-filter" value="all"/><h3 class="list-title" aria-level="2">검사 이미지 목록</h3><div aria-label="결과 분류" class="categories" id="category-tabs"></div><select id="category-select" aria-label="검사 결과 유형"></select><p class="hint" id="list-empty">선택한 이미지가 없습니다.</p><div class="list" id="list"></div></section></div></section>
 <div id="inspection-center"><section class="card image-panel"><h2>이미지 상세</h2><div id="counts" class="inspection-stats" aria-label="검사 현황"></div><p class="hint" id="viewer-empty">
             표시할 이미지 없음
           </p><div class="viewer" hidden="" id="viewer">
@@ -302,7 +302,7 @@
 <nav id="history-pagination" aria-label="검사 이력 페이지" hidden></nav>
 </div>
 <section id="history-detail" aria-labelledby="history-detail-title" tabindex="-1">
-  <h3 id="history-detail-title">검사 상세</h3>
+  <h3 id="history-detail-title" aria-level="2">검사 상세</h3>
   <p id="history-detail-selection" role="status">검사 기록의 행을 선택하세요.</p>
   <div id="history-detail-data" hidden></div>
 </section>
@@ -406,6 +406,20 @@
   <iframe class="monitor-dashboard" id="monitor-dashboard"
     data-src="/grafana/d/pipeline-dashboard?refresh=30s&amp;kiosk" title="Grafana 시계열 분석 대시보드"></iframe>
 </div>
+<dialog id="line-settings-dialog" class="acc-dialog acc-dialog-wide" aria-labelledby="line-settings-title">
+<div class="acc-dialog-head"><div><h2 id="line-settings-title">라인 설정</h2><p class="hint">라인 등록 · 이름 변경 · 정지 · 재개 · 활성 상태를 관리합니다. 작업자 배정은 계정 관리의 [라인 배정]에서 바꿉니다.</p></div><button class="secondary" type="button" data-close>닫기</button></div>
+<section class="line-manage" hidden id="panel-lines" aria-labelledby="lines-title">
+  <div class="ii-bar"><h3 id="lines-title">등록 생산라인</h3><button class="secondary" id="lm-refresh" type="button">새로고침</button></div>
+  <form class="row lm-form" id="lm-form">
+    <label>라인 코드 <input name="code" required pattern="line-[0-9]{1,3}" placeholder="line-2" aria-describedby="lm-code-hint"></label>
+    <label>표시 이름 <input name="name" required maxlength="50" placeholder="Line-2"></label>
+    <button class="primary" type="submit">라인 등록 · 이름 변경</button>
+    <small class="hint" id="lm-code-hint">코드는 라인 시뮬레이터 파일명 앞부분(line-N/)과 같아야 합니다.</small>
+  </form>
+  <p class="hint" id="lm-status" role="status"></p>
+  <div class="lm-grid" id="lm-lines"></div>
+</section>
+</dialog>
 </section>
 <section id="panel-automation" hidden aria-labelledby="console-page-title"><p>운영 자동화 화면을 불러오는 중입니다.</p></section>
 <section id="panel-llm" class="lv" hidden aria-labelledby="console-page-title">
@@ -436,7 +450,7 @@
   <p id="training-feedback" class="status" role="status"></p>
   <div class="training-top-grid">
     <section class="card" aria-labelledby="training-models-title">
-      <div class="ii-bar"><h3 id="training-models-title">운영 · 후보 모델</h3><span id="training-models-status" class="hint" role="status"></span></div>
+      <div class="ii-bar"><h3 id="training-models-title" aria-level="2">운영 · 후보 모델</h3><span id="training-models-status" class="hint" role="status"></span></div>
       <div id="training-models"></div>
       <p class="hint">등록 → @challenger(후보) · @champion 승격은 MLflow에서 관리자 수동 처리 · 모델 서버는 30초마다 운영 모델 확인·교체</p>
     </section>
@@ -455,13 +469,13 @@
   </div>
   <div class="training-secondary training-results">
     <section class="card training-detail" aria-labelledby="training-detail-title">
-      <h3 id="training-detail-title">모델 성능 비교</h3>
+      <h3 id="training-detail-title" aria-level="2">모델 성능 비교</h3>
       <p id="training-detail">선택한 작업이 없습니다.</p>
       <button id="training-retry" type="button" class="secondary" hidden>같은 설정으로 다시 실행</button>
       <div id="training-compare"></div>
     </section>
     <section class="card" aria-labelledby="training-history-title">
-      <h3 id="training-history-title">학습 이력</h3>
+      <h3 id="training-history-title" aria-level="2">학습 이력</h3>
       <p id="training-empty" class="status">학습 이력을 불러오는 중입니다.</p>
       <div class="training-scroll">
         <table class="training-table">
@@ -481,7 +495,7 @@
   </div>
   <div class="training-secondary" id="training-insight">
     <section class="card" aria-labelledby="training-data-title">
-      <div class="ii-bar"><h3 id="training-data-title">학습 대상 데이터</h3><span id="training-data-status" class="hint" role="status"></span></div>
+      <div class="ii-bar"><h3 id="training-data-title" aria-level="2">학습 대상 데이터</h3><span id="training-data-status" class="hint" role="status"></span></div>
       <div id="training-data"></div>
     </section>
   </div>
@@ -517,8 +531,8 @@
 </div>
 
 <div id="account-subpanel-accounts" class="card">
-<div class="acc-head"><h3>계정 목록</h3>
-<div class="acc-actions"><button class="secondary" id="open-line-settings" type="button" aria-haspopup="dialog">라인 설정</button><button class="primary" id="open-invite" type="button" aria-haspopup="dialog">계정 발급</button></div></div>
+<div class="acc-head"><h3 aria-level="2">계정 목록</h3>
+<div class="acc-actions"><button class="primary" id="open-invite" type="button" aria-haspopup="dialog">계정 발급</button></div></div>
 <form class="acc-filter" id="account-filter" role="search" aria-label="계정 검색">
   <label>검색 <input id="account-search" type="search" placeholder="이메일 · 라인" autocomplete="off"></label>
   <label>역할 <select id="account-role-filter"><option value="">전체</option><option value="worker">작업자</option><option value="admin">관리자</option></select></label>
@@ -588,20 +602,6 @@
 </div>
 </section>
 </div>
-</dialog>
-<dialog id="line-settings-dialog" class="acc-dialog acc-dialog-wide" aria-labelledby="line-settings-title">
-<div class="acc-dialog-head"><div><h2 id="line-settings-title">라인 설정</h2><p class="hint">라인 등록 · 이름 변경 · 정지 · 재개 · 활성 상태를 관리합니다. 작업자 배정은 계정 관리의 [라인 배정]에서 바꿉니다.</p></div><button class="secondary" type="button" data-close>닫기</button></div>
-<section class="line-manage" hidden id="panel-lines" aria-labelledby="lines-title">
-  <div class="ii-bar"><h3 id="lines-title">등록 생산라인</h3><button class="secondary" id="lm-refresh" type="button">새로고침</button></div>
-  <form class="row lm-form" id="lm-form">
-    <label>라인 코드 <input name="code" required pattern="line-[0-9]{1,3}" placeholder="line-2" aria-describedby="lm-code-hint"></label>
-    <label>표시 이름 <input name="name" required maxlength="50" placeholder="Line-2"></label>
-    <button class="primary" type="submit">라인 등록 · 이름 변경</button>
-    <small class="hint" id="lm-code-hint">코드는 라인 시뮬레이터 파일명 앞부분(line-N/)과 같아야 합니다.</small>
-  </form>
-  <p class="hint" id="lm-status" role="status"></p>
-  <div class="lm-grid" id="lm-lines"></div>
-</section>
 </dialog>
 <dialog id="assign-dialog" class="acc-dialog" aria-labelledby="assign-title">
 <div class="acc-dialog-head"><div><h2 id="assign-title">생산라인 배정</h2><p class="hint" id="assign-user"></p></div><button class="secondary" type="button" data-close>닫기</button></div>

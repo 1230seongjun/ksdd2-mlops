@@ -175,7 +175,7 @@
     const back = el('button', {type: 'button', className: 'secondary', textContent: '이전 모델로 되돌리기', disabled: !!v.live});
     back.onclick = ask('운영 모델을 @previous 로 되돌릴까요? 모든 모델 서버가 30초 안에 바뀝니다.', () => send('/api/retrain/rollback', 'POST', null, '이전 모델로 되돌렸습니다.', message));
     root.replaceChildren(el('section', {className: 'card rt-pipe'},
-      el('div', {className: 'ii-bar'}, el('h3', {textContent: '모델 배포'}), v.live ? badge(v.waiting ? '반영 대기' : '시험 중', v.waiting ? 'normal' : 'review') : '', kit.explain('새 모델 운영에 반영해도 돼?')),
+      el('div', {className: 'ii-bar'}, el('h3', {ariaLevel: '2', textContent: '모델 배포'}), v.live ? badge(v.waiting ? '반영 대기' : '시험 중', v.waiting ? 'normal' : 'review') : '', kit.explain('새 모델 운영에 반영해도 돼?')),
       el('p', {className: 'rt-status', textContent: status(v)}),
       el('div', {className: 'rt-flow-head'}, el('span', {textContent: '새 모델은 시험 서버 1대에서 먼저 검사하고, 운영 서버와 비교한 뒤 사람이 반영합니다'}),
         el('small', {textContent: '움직이는 점 = 지금 진행 중인 구간'})),

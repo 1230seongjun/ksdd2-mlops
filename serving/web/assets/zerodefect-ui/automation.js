@@ -15,7 +15,7 @@
   const box = (...items) => h('div', 'card', ...items);
   const row = (k, v) => h('div', 'op-row op-item', k, h('b', '', v));
   const note = text => h('p', 'op-note', text);
-  const title = text => h('h3', '', text);
+  const title = text => { const n = h('h3', '', text); n.setAttribute('aria-level', '2'); return n; };
   const status = ready => h('span', 'op-pill '+(ready ? 'op-ok' : 'op-error'), ready ? '● Ready' : '● NotReady');
   let tab = 0, selected, nodes, updated, error, busy, generation = 0;
   const logs = [], checked = new Set();

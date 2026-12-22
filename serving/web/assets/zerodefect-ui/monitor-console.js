@@ -190,10 +190,12 @@
   // ------------------------------------------------------------------ 작업자: 배정 라인 현황 (처리량 · 정상/불량률 · 검토 대기 · 처리 지연 · 라인 상태)
   const LINE_STATE = {stopped: ['정지', ''], running: ['가동 중', 'normal'], silent: ['수신 없음', 'untyped']};
   const waited = v => v == null ? '대기 없음' : secs(v);
+  let wmLoaded = false;
   const wm = ZeroDefectQuery.poll({interval: () => 10000,
     read: signal => Promise.all(['/api/lines', '/api/lines/reviews'].map(url => ZeroDefectQuery.json(url, {signal}))),
-    failure(e) { $('wm-updated').textContent = failed(e); },
+    failure(e) { $('wm-updated').textContent = failed(e); if (!wmLoaded) $('wm-lines').replaceChildren(el('p', {className: 'hint', textContent: '배정 라인 현황을 불러오지 못했습니다. 자동으로 다시 조회합니다.'})); },
     success([summary, {records}]) {
+      wmLoaded = true;
       $('wm-updated').textContent = `최근 ${summary.window_minutes}분 기준 · ${time(Date.now())} 갱신 · 10초`;
       $('wm-lines').replaceChildren(!summary.lines.length ? el('p', {className: 'hint', textContent: summary.allowed?.length === 0
         ? '배정된 라인이 없습니다. 관리자에게 라인 배정을 요청하세요.' : '최근 하루 동안 신호를 보낸 라인이 없습니다.'})
@@ -208,6 +210,7 @@
         : [el('li', {className: 'hint', textContent: '검토 대기 검사가 없습니다.'})]));
     }});
   $('wm-refresh').addEventListener('click', () => wm.refresh());
+  $('wm-lines').replaceChildren(el('p', {className: 'hint', role: 'status', textContent: '배정 라인 현황을 불러오는 중입니다.'}));
   whenVisible($('worker-monitor'), [wm]);
 
   // ------------------------------------------------------------------ 시계열 분석: 단일 Grafana 대시보드 (session.js 가 보기를 열 때만 src 를 붙이고 떠나면 뗀다)

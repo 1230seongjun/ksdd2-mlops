@@ -43,6 +43,7 @@ FastAPI가 로그인·모델 선택·이미지 추론·검사 이력·재검토�
 | `POST /api/predict` | 로그인 후 이미지 검사 |
 | `GET /api/inference/history` | 작업자 본인·관리자 전체 이력, 50건 단위 |
 | `GET /api/inference/history/workers` | 관리자용 이력 조회 계정 목록 |
+| `GET /api/inference/{request_id}/trace` | 검사 한 건의 저장된 단계 기록(접수·큐·처리·탐지·분류·판정). 본인·관리자만. 작업 기록이 정리된 검사는 `job: null` |
 | `PUT /api/inference/{request_id}/review` | 본인 재검토 건 최종 확정·취소 |
 | `GET /api/health`, `GET /api/ready` | 프로세스·기본 탐지 모델 상태 |
 | `GET /api/metrics` | 요청 상태·지연·저장 결과 지표 |

@@ -385,7 +385,7 @@
             logTitle.textContent = "로그";
             current.textContent = error.message;
             renderProgress(null, "학습 상태를 불러오지 못했습니다.");
-            empty.textContent = "학습 이력을 불러오지 못했습니다.";
+            empty.textContent = "학습 이력을 불러오지 못했습니다. 3초마다 다시 조회합니다.";
             updateButtons();
           } finally {
             if (!control.signal.aborted && visible) timer = setTimeout(refresh, 3000);
@@ -532,12 +532,11 @@
       let pendingView = null;
       function navigate(target) {
         if (!target || typeof target !== "object" || !NAV_TYPES.has(target.type)) return false;
-        // 생산라인 관리는 계정 관리의 라인 설정으로 합쳤다. 저장된 target {tab:"lines"} (불량률 알림 등)은 그 대화상자로 연다
+        // 생산라인 관리는 생산라인 모니터링의 라인 설정(관리자)이다. 저장된 target {tab:"lines"} (불량률 알림 등)은 그 대화상자로 연다
         if (target.tab === "lines") {
-          const accounts = tabs.find(button => button.dataset.tab === "invite");
-          if (!accounts || accounts.hidden || !canOpenTab("invite")) return false;
-          showTab("invite");
-          openAccountDialog(document.getElementById("line-settings-dialog"), accounts);
+          if (currentRole !== "admin" || !canOpenTab("monitor")) return false;
+          showTab("monitor", "line");
+          openAccountDialog(document.getElementById("line-settings-dialog"), tabs.find(button => button.dataset.monitorView === "line"));
           return true;
         }
         const tab = tabs.find(button => button.dataset.tab === target.tab);
@@ -678,10 +677,11 @@
       // 계정 관리 대화상자 (계정 발급 · 라인 설정 · 라인 배정 · 사용자 상세).
       // 연 버튼으로 포커스를 돌려주고, 계정 화면을 떠나거나 로그아웃 · 역할 변경 시 닫는다. 배경 클릭으로는 닫지 않는다 (입력 보호)
       const accountPanel = document.getElementById("panel-invite");
-      const accountDialogs = [...accountPanel.querySelectorAll("dialog")];
+      const lineDialog = document.getElementById("line-settings-dialog");   // 생산라인 모니터링 화면에 있다 (여는 버튼은 noc.js)
+      const accountDialogs = [...accountPanel.querySelectorAll("dialog"), lineDialog];
       const dialogOpeners = new WeakMap();
       function openAccountDialog(dialog, opener) {
-        if (!dialog || currentRole !== "admin" || accountPanel.hidden) return;
+        if (!dialog || currentRole !== "admin" || (dialog === lineDialog ? monitorPanel : accountPanel).hidden) return;
         dialogOpeners.set(dialog, opener || document.activeElement);
         if (!dialog.open) dialog.showModal();
         dialog.dispatchEvent(new Event("account-dialog-open"));
@@ -704,13 +704,13 @@
           else focusAccountKey(opener?.dataset?.focusKey);
         });
       }
-      new MutationObserver(() => { if (accountPanel.hidden) closeAccountDialogs(); })
+      new MutationObserver(() => { for (const dialog of accountDialogs) if (dialog !== lineDialog && accountPanel.hidden && dialog.open) dialog.close(); })
         .observe(accountPanel, { attributes: true, attributeFilter: ["hidden"] });
+      new MutationObserver(() => { if (monitorPanel.hidden && lineDialog.open) lineDialog.close(); })
+        .observe(monitorPanel, { attributes: true, attributeFilter: ["hidden"] });
       window.ZeroDefectAccounts = { open: openAccountDialog };
       document.getElementById("open-invite").addEventListener("click", event =>
         openAccountDialog(document.getElementById("invite-dialog"), event.currentTarget));
-      document.getElementById("open-line-settings").addEventListener("click", event =>
-        openAccountDialog(document.getElementById("line-settings-dialog"), event.currentTarget));
       document.getElementById("invite-dialog").addEventListener("account-dialog-open", () => {
         setIssueMethod("direct");
       });
@@ -1122,8 +1122,13 @@
 
         } catch (error) {
           if (generation === accountGeneration) {
-            accountStatus.textContent = error.message;
-            invitationStatus.textContent = error.message;
+            accountStatus.textContent = `계정 목록을 불러오지 못했습니다 · ${error.message}`;
+            invitationStatus.textContent = `발급 내역을 불러오지 못했습니다 · ${error.message}`;
+            for (const node of [accountStatus, invitationStatus]) {
+              const retry = Object.assign(document.createElement("button"), { type: "button", className: "secondary", textContent: "다시 시도" });
+              retry.addEventListener("click", () => loadAccountManagement());
+              node.append(" ", retry);
+            }
           }
         } finally {
           if (generation === accountGeneration) {

@@ -51,7 +51,7 @@
     // 다른 화면에 띄우는 패널: 같은 조회 결과로 새로 그린다. draw(data) → 넣을 요소 목록
     panel(host, key, title, draw) {
       const state = el('small', {className: 'mp-status'}), body = el('div', {className: 'mp-body rt-pipe'});
-      const root = el('section', {className: 'mp-panel'}, el('div', {className: 'mp-head'}, el('h4', {textContent: title}), state), body);
+      const root = el('section', {className: 'mp-panel'}, el('div', {className: 'mp-head'}, el('h4', {ariaLevel: '3', textContent: title}), state), body);
       root.dataset.panel = key; host.append(root);
       let drawn = false, done;
       const first = new Promise(resolve => { done = resolve; });
@@ -253,7 +253,7 @@
       () => send('/api/retrain/runs', 'POST', {kind: 'weekly'}, '학습을 시작합니다. 잠시 뒤 위 그림에 표시됩니다.', trainMessage));
     const head = directJob ? '[새 학습] 으로 시작한 학습' : run ? `${kindName(run, KIND)} #${run.id} · ${when(run.created_at)}` : '아직 재학습 기록이 없습니다';
     trainRoot.replaceChildren(
-      el('div', {className: 'ii-bar'}, el('h3', {id: 'rt-pipe-title', textContent: '재학습'}),
+      el('div', {className: 'ii-bar'}, el('h3', {id: 'rt-pipe-title', ariaLevel: '2', textContent: '재학습'}),
         data.last_error ? badge(`실행기 오류: ${data.last_error}`, 'defect') : badge(data.scheduler ? '자동 학습 켜짐' : '자동 학습 꺼짐', data.scheduler ? 'normal' : ''),
         kit.explain('재학습 어디까지 됐어?')),
       facts(),
@@ -262,7 +262,7 @@
       trainFlow(view),
       run?.message && !directJob ? el('p', {className: 'hint', textContent: run.message}) : '',
       el('div', {className: 'rt-actions'}, direct, go), trainMessage,
-      el('section', {}, el('h4', {textContent: '최근 학습 (줄을 누르면 위 그림에 표시)'}), recentRuns()),
+      el('section', {}, el('h4', {ariaLevel: '3', textContent: '최근 학습 (줄을 누르면 위 그림에 표시)'}), recentRuns()),
       el('details', {className: 'rt-log'}, el('summary', {textContent: '자동 학습 일정'}), ...data.schedules.map(scheduleRow)));
     // 예전 안내 문구(승격은 MLflow 에서 수동)를 이 화면 기준으로 바꾼다
     const hint = panel.querySelector('.tr-head .hint');
