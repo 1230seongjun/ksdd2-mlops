@@ -7,6 +7,8 @@
 """
 import logging
 import re
+import time
+from datetime import datetime
 from functools import lru_cache
 
 log = logging.getLogger("llm.focus")
@@ -17,7 +19,7 @@ RULES = (
     ("quality-trend", "lines", r"불량"),
     ("review-queue", "lines", r"판정|재검토|미분류|검토\s*대기"),
     ("pipeline", "risk", r"큐|queue|대기열|처리\s*대기|지연|느려|느림|처리량|병목|적체"),
-    ("node-resources", "resources", r"메모리|cpu|노드|node|자원|리소스|worker|워커|gpu"),
+    ("node-resources", "resources", r"메모리|cpu|노드|node|자원|리소스|worker|워커|gpu|서버"),
     ("storage", "resources", r"저장|디스크|disk|용량|스토리지|pvc?\b|볼륨"),
     ("pods", "resources", PODS),
     ("incidents", "risk", r"장애|고장|복구|incident"),
@@ -116,11 +118,28 @@ def _usage_text(usages: list[dict]) -> str | None:
     return f"CPU {sum(u['cpu_cores'] for u in usages):.2f}코어 · 메모리 {sum(u['memory_bytes'] for u in usages) / 2**30:.1f}GiB"
 
 
+def _room_text(usages: list[dict], limits: dict | None) -> str | None:
+    """파드 제한(limits)까지 남은 양. LLM 이 직접 빼고 나누면 틀리기 쉬워 여기서 계산한다. 제한이 없으면 None."""
+    cpu, memory = ((limits or {}).get(k) or 0 for k in ("cpu", "memory"))
+    if not usages or not cpu or not memory:
+        return None
+    cpu, memory = cpu * len(usages), memory * len(usages)
+    used_cpu, used_memory = sum(u["cpu_cores"] for u in usages), sum(u["memory_bytes"] for u in usages)
+    return (f"CPU {max(0, cpu - used_cpu):.2f}코어 남음 (제한 {cpu:g}코어의 {used_cpu / cpu * 100:.0f}% 사용) · "
+            f"메모리 {max(0, memory - used_memory) / 2**30:.1f}GiB 남음 (제한 {memory / 2**30:.1f}GiB의 {used_memory / memory * 100:.0f}% 사용)")
+
+
 def _belongs(pod: dict, workload: str) -> bool:
     """파드의 주인이 그 워크로드인지. Deployment 의 파드는 ReplicaSet('이름-해시')이 주인이다."""
     owner = pod.get("owner") or {}
     name = owner.get("name") or ""
     return (name.rsplit("-", 1)[0] if owner.get("kind") == "ReplicaSet" else name) == workload
+
+
+def _last_exits(pods: list[dict]) -> list[str]:
+    """다시 시작한 컨테이너가 직전에 끝난 이유 (OOMKilled · Error 등)."""
+    return [f"{p['name']} 직전 종료 이유: {c['last_terminated_reason']} (재시작 {c['restarts']}회)"
+            for p in pods for c in p.get("containers") or [] if c.get("last_terminated_reason") and c["restarts"]][:3]
 
 
 def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple[list[tuple], list[str]]:
@@ -134,9 +153,10 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
         name, used = node["name"].split(".")[0], node_usage.get(node["name"]) or {}
         state = "준비됨" if node["ready"] else "준비 안 됨"
         facts.append((f"{name} 상태", " · ".join([state, *node["pressure"]]), "bad" if not node["ready"] else "warn" if node["pressure"] else "ok"))
-        for label, use_key, total_key in (("CPU", "cpu_cores", "allocatable_cpu_cores"), ("메모리", "memory_bytes", "allocatable_memory_bytes")):
+        for label, use_key, total_key, unit, size in (("CPU", "cpu_cores", "allocatable_cpu_cores", "코어", 1),
+                                                      ("메모리", "memory_bytes", "allocatable_memory_bytes", "GiB", 2**30)):
             ratio = used[use_key] / node[total_key] if use_key in used and node.get(total_key) else None
-            facts.append((f"{name} {label}", None if ratio is None else f"{ratio * 100:.0f}% 사용", "warn" if ratio is not None and ratio >= USAGE_WARN else "ok"))
+            facts.append((f"{name} {label}", None if ratio is None else f"{ratio * 100:.0f}% 사용 · {max(0, node[total_key] - used[use_key]) / size:.1f}{unit} 남음", "warn" if ratio is not None and ratio >= USAGE_WARN else "ok"))
         if node.get("unschedulable"):
             notes.append(f"{name}: 새 파드 배치가 막혀 있음")
 
@@ -145,6 +165,7 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
         facts.append((f"{pod['name']} 상태", HEALTH_LABEL.get(health, health) + (f" ({pod['reason']})" if pod.get("reason") else ""),
                       "ok" if health in ("running", "succeeded") else "bad" if health in ("crashloop", "failed") else "warn"))
         facts.append((f"{pod['name']} 재시작", f"누적 {pod['restarts']}회", "ok"))
+        notes += _last_exits([pod])
         if health == "running":
             facts.append((f"{pod['name']} 사용량", _usage_text([pod_usage[pod["name"]]] if pod["name"] in pod_usage else []), "ok"))
     elif workload := pick("workloads", targets.get("workload")):
@@ -155,9 +176,13 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
             # 끝난 파드(노드 재시작 뒤 남은 기록 등)는 지금 상태가 아니므로 뺀다
             pods = [p for p in inventory.get("pods") or [] if _belongs(p, name) and p["health"] not in ("succeeded", "failed")]
             facts.append((f"{name} 재시작", f"누적 {sum(p['restarts'] for p in pods)}회" if pods_known else None, "ok"))
-            facts.append((f"{name} 사용량", _usage_text([pod_usage[p["name"]] for p in pods if p["name"] in pod_usage]), "ok"))
+            usages = [pod_usage[p["name"]] for p in pods if p["name"] in pod_usage]
+            facts.append((f"{name} 사용량", _usage_text(usages), "ok"))
+            if room := _room_text(usages, workload.get("limits")):
+                facts.append((f"{name} 여유", room, "ok"))
             notes += [f"{p['name']}: {HEALTH_LABEL.get(p['health'], p['health'])}" + (f" ({p['reason']})" if p.get("reason") else "")
                       for p in pods if p["health"] != "running"][:3]
+            notes += _last_exits(pods)
             if nodes := sorted({p["node"].split(".")[0] for p in pods if p.get("node")}):
                 notes.append(f"{name} 실행 노드: {', '.join(nodes)}")
 
@@ -167,6 +192,71 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
     return facts, notes
 
 
+# ---------------------------------------------------------------- 원인 단서 (k8s 이벤트 · 에러 로그)
+CAUSE = re.compile(r"왜|이유|원인|때문|에러|오류|로그|error|log|문제")
+LOG_MINUTES, LOG_LINES, EVENT_LINES, CLUE_LENGTH = 15, 5, 3, 120
+EVENT_SECONDS = 3600
+STAMP = re.compile(r"^\W*\d{4}[-/]\d\d[-/]\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?\W*")
+# 로그에만 섞여 나올 수 있는 개인정보 · 인증값 (주소 · password= 형태는 부르는 쪽의 hide 가 가린다)
+LOG_HIDDEN = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|(?:bearer|basic)\s+\S+|[\"'](?:password|passwd|token|secret|authorization|cookie)[\"']\s*:\s*[\"'][^\"']*[\"']"
+                        r"|[A-Za-z0-9_\-+/=]{32,}", re.IGNORECASE)
+
+
+def wants_cause(question: str) -> bool:
+    return CAUSE.search(question.lower()) is not None
+
+
+def _about(kind: str, name: str, targets: dict[str, str]) -> bool:
+    """이벤트의 대상이 질문의 대상인지. 이미 지워진 파드도 이름 꼴(이름-해시-해시 · 이름-번호)로 알아본다."""
+    if kind == "Node":
+        return name == targets.get("node")
+    if kind == "PersistentVolumeClaim":
+        return name == targets.get("pvc")
+    if kind == "Pod" and "pod" in targets:
+        return name == targets["pod"]
+    if not (workload := targets.get("workload")):
+        return False
+    rest = name[len(workload):] if name.startswith(workload) else None
+    if kind == "Pod":
+        return rest is not None and re.fullmatch(r"-[a-z0-9]{6,10}-[a-z0-9]{5}|-\d+", rest) is not None
+    if kind == "ReplicaSet":
+        return rest is not None and re.fullmatch(r"-[a-z0-9]{6,10}", rest) is not None
+    return name == workload
+
+
+def _clue(text: str, hide) -> str:
+    return " ".join(LOG_HIDDEN.sub("[가림]", hide(STAMP.sub("", text))).split())[:CLUE_LENGTH]
+
+
+def event_clues(targets: dict[str, str], inventory: dict, hide, now: float | None = None) -> list[str]:
+    """대상에 최근 1시간 안에 생긴 k8s 경고 이벤트 (최근 것부터)."""
+    now, out = now or time.time(), []
+    for e in inventory.get("events") or []:
+        kind, _, name = (e.get("object") or "").partition("/")
+        if e.get("type") != "Warning" or not e.get("last_seen") or not _about(kind, name, targets):
+            continue
+        age = now - datetime.fromisoformat(e["last_seen"].replace("Z", "+00:00")).timestamp()
+        if age <= EVENT_SECONDS:
+            out.append(f"이벤트 {max(0, age) / 60:.0f}분 전 {e.get('reason')} ×{e.get('count') or 1}: {_clue(e.get('message') or '', hide)}")
+    return out[:EVENT_LINES]
+
+
+def log_clues(result: dict, hide) -> list[str]:
+    """log_query.query() 결과 → 에러 로그 줄. 숫자만 다른 같은 줄은 하나로 합친다. 못 읽은 것과 없는 것을 구분한다."""
+    if result.get("status") != "ok":
+        return ["에러 로그: 조회 불가 (있는지 없는지 확인할 수 없음)"]
+    groups: dict[str, list] = {}
+    for entry in result["entries"]:
+        text = _clue(entry["line"], hide)
+        groups.setdefault(re.sub(r"\d+", "#", text), [text, 0])[1] += 1
+    return [f"에러 로그 ×{n}: {text}" for text, n in list(groups.values())[:LOG_LINES]] or [f"에러 로그: 최근 {LOG_MINUTES}분 동안 없음"]
+
+
+def estimate_tokens(text: str) -> int:
+    """LLM 입력 길이를 넉넉하게 어림한다 (한글 · 숫자 1, 나머지 0.5). 정확한 값은 LLM 서버만 안다."""
+    return int(sum(1 if "가" <= ch <= "힣" or ch.isdigit() else 0.5 for ch in text)) + 1
+
+
 def focus(question: str, *, admin: bool, topic: str | None = None, inventory: dict | None = None) -> dict:
     """{"panels": [{"key", "selection"}], "topics": [...], "line": 코드 | None, "matched": [질문에서 맞은 말], "targets": {종류: 이름}}
     inventory: monitoring.inventory() 결과 (관리자 질문만). 실제 이름과 맞춰 대상을 고른다."""
@@ -174,6 +264,9 @@ def focus(question: str, *, admin: bool, topic: str | None = None, inventory: di
         return {"panels": [{"key": k, "selection": {}} for k in TOPIC_PANELS[topic]], "topics": [topic], "line": None, "matched": [], "targets": {}}
     q = question.lower()
     line = line_of(q)
+    targets, words = targets_of(question, inventory) if admin and inventory else ({}, [])
+    for word in words:   # '모델 서버' 의 '서버' 처럼 이름에 든 말은 키워드로 다시 세지 않는다
+        q = q.replace(word, " ")
     panels, topics, matched = [], [], []
     if line:
         panels.append({"key": "line-status", "selection": {"line": line}})
@@ -187,7 +280,6 @@ def focus(question: str, *, admin: bool, topic: str | None = None, inventory: di
         matched.append(m.group(0))
         if subject not in topics:
             topics.append(subject)
-    targets, words = targets_of(question, inventory) if admin and inventory else ({}, [])
     for kind, name in targets.items():
         key = TARGET_PANELS[kind]
         panel = next((p for p in panels if p["key"] == key), None)
