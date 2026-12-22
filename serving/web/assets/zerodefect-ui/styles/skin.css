@@ -159,10 +159,15 @@ tbody tr:hover { background: var(--surface-hover); }
 /* 판정 알약 · 원본 미리보기가 잘리지 않게 열 폭 조정 (표는 가로 스크롤 유지) */
 #history-table { min-width: 48rem; }
 #history-table th:nth-child(4), #history-table th:nth-child(5) { width: 4.9rem; }
-#history-table th:nth-child(7) { width: 6.6rem; }
-#history-layout:has(#history-detail-data:not([hidden])) .hr-thumb-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#history-layout:has(#history-detail-data:not([hidden])) #history-table th:nth-child(7) { width: 4.2rem; }
-#history-rows .hr-thumb { display: inline-grid; place-items: center; width: 44px; height: 28px; margin-right: 6px; vertical-align: middle; overflow: hidden; border-radius: 6px; background: var(--viewer-bg); }
+/* 파일명 칸: [선택] [미리보기] [파일명] [원본 상태] 한 줄. 파일명만 말줄임(전체는 title · 상세), 상태 배지는 줄지 않음 */
+#history-rows .hr-file { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#history-rows .hr-file .hr-pick { flex: none; margin: 0; }
+#history-rows .hr-file .history-view-button { flex: 1 1 auto; min-width: 0; width: auto; }
+#history-rows .hr-thumb-label { flex: none; padding: 1px 6px; border-radius: 999px; font-size: calc(11px * var(--text-scale, 1)); color: var(--muted); background: var(--surface-subtle); border: 1px solid var(--line); }
+#history-rows .hr-thumb-label[data-state="present"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; padding: 0; border: 0; }
+#history-rows .hr-thumb-label[data-state="train"] { color: var(--blue-ink); background: var(--blue-soft); border-color: var(--blue-border); }
+#history-layout:has(#history-detail-data:not([hidden])) .hr-thumb-label:not([data-state="absent"]):not([data-state="failed"]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; padding: 0; border: 0; }
+#history-rows .hr-thumb { display: inline-grid; flex: none; place-items: center; width: 44px; height: 28px; margin-right: 0; vertical-align: middle; overflow: hidden; border-radius: 6px; background: var(--viewer-bg); }
 #history-rows .hr-thumb img { width: 100%; height: 100%; object-fit: cover; }
 #history-rows .hr-thumb[data-phase="absent"], #history-rows .hr-thumb[data-phase="failed"] { color: var(--muted); font-size: 10px; border: 1px dashed var(--input-line); background: var(--surface-subtle); }
 #history-rows .badge { font-size: calc(12px * var(--text-scale, 1)); }

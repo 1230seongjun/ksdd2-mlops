@@ -4,15 +4,19 @@
   const toggle = document.getElementById('toggle-sidebar');
   const header = document.querySelector('.console-header');
   const pages = {
-    inspect: ['품질 검사', '이미지 검사', '생산라인 검사 결과를 확인하고 판정이 필요한 이미지를 처리합니다. 수동 검사는 상단 버튼으로 엽니다.'],
-    history: ['품질 검사', '검사 이력', '검사 결과와 작업자 최종 판단을 조회하고 조건별로 확인합니다.'],
-    monitor: ['운영', '모니터링', '생산 공정 · 비동기 검사 · 실행 인프라 · 모델 운영 상태를 한 화면에서 모니터링합니다.'],
-    training: ['운영', '재학습', '운영 · 후보 모델, 학습 진행, 성능 비교와 실행 이력을 확인합니다. 학습은 [새 학습]에서 시작합니다.'],
+    inspect: ['공정 관리', '이미지 검사', '생산라인 검사 결과를 확인하고 판정이 필요한 이미지를 처리합니다. 수동 검사는 상단 버튼으로 엽니다.'],
+    history: ['공정 관리', '검사 이력', '검사 결과와 작업자 최종 판단을 조회하고 조건별로 확인합니다.'],
+    monitor: ['공정 관리', '생산라인 모니터링', '배정된 생산라인의 수신 · 검사 · 판정 대기 현황을 확인합니다.'],
+    'monitor-line': ['공정 관리', '생산라인 모니터링', '라인별 수신 · 검사 공정 · 정상 · 불량 · 판정 대기와 품질 추세를 확인합니다. 공정도는 논리적 검사 흐름입니다.'],
+    'monitor-infra': ['인프라 운영', '인프라 모니터링', '비동기 검사 파이프라인 · 실행 인프라 · 모델 운영 · 장애와 처리 성능을 확인합니다.'],
+    training: ['인프라 운영', '재학습', '운영 · 후보 모델, 학습 진행, 성능 비교와 실행 이력을 확인합니다. 학습은 [새 학습]에서 시작합니다.'],
     invite: ['관리', '계정 관리', '사용자 권한 · 계정 상태 · 생산라인 배정을 관리합니다. 계정 발급과 라인 설정은 오른쪽 위 버튼으로 엽니다.'],
   };
   const storageKey = 'zerodefect.sidebar-collapsed';
-  let collapsed = matchMedia('(min-width: 561px) and (max-width: 850px)').matches;
-  try { const saved = localStorage.getItem(storageKey); if (saved !== null) collapsed = saved === 'true'; } catch { /* Storage is optional. */ }
+  // 기본값: 좁은 화면(브라우저 확대 포함, 561~1024px)은 접힌 메뉴. 사용자가 직접 접거나 펼친 선택(localStorage)이 있으면 그것을 따른다
+  const narrowQuery = matchMedia('(min-width: 561px) and (max-width: 1024px)');
+  let collapsed = narrowQuery.matches, userChoice = false;
+  try { const saved = localStorage.getItem(storageKey); if (saved !== null) { collapsed = saved === 'true'; userChoice = true; } } catch { /* Storage is optional. */ }
   function applySidebar() {
     shell.classList.toggle('sidebar-collapsed', collapsed);
     toggle.setAttribute('aria-expanded', String(!collapsed));
@@ -35,18 +39,20 @@
         M.stagger(sidebar.querySelectorAll('.sidebar-section-label, .nav-text, .sidebar-footer'), {step: 14, max: 14, distance: 0, duration: 260, delay: 90});
       }
     } else applySidebar();
+    userChoice = true;
     try { localStorage.setItem(storageKey, String(collapsed)); } catch { /* Current view still works. */ }
   });
   let lastTab = null;
+  const navTab = button => button.dataset.monitorView ? `monitor-${button.dataset.monitorView}` : button.dataset.tab;
   function updatePage() {
     const active = shell.querySelector('.console-nav button[aria-pressed="true"]');
     placeIndicator();
     // 실제로 화면이 바뀐 경우에만 닫는다 (같은 값 재설정 · 권한별 메뉴 표시 갱신으로 열린 팝오버가 닫히지 않게)
-    const tab = active ? active.dataset.tab : '';
+    const tab = active ? navTab(active) : '';
     const changed = tab !== lastTab && lastTab !== null && tab;
     if (tab !== lastTab) { if (lastTab !== null) closePopovers(); lastTab = tab; }
-    if (!active || !pages[active.dataset.tab]) return;
-    const [group, title, note] = pages[active.dataset.tab];
+    if (!active || !pages[navTab(active)]) return;
+    const [group, title, note] = pages[navTab(active)];
     document.getElementById('console-breadcrumb').textContent = `${group} / ${title}`;
     document.getElementById('console-page-title').textContent = title;
     document.getElementById('console-page-note').textContent = note;
@@ -118,8 +124,8 @@
   const svg = (paths, cls) => `<svg aria-hidden="true" class="${cls}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" viewBox="0 0 24 24">${paths}</svg>`;
   // 메뉴 묶음 머리 아이콘 (Feather/Lucide 형태, MIT · ISC): 품질 검사 = layers, 운영 = monitor, 관리 = settings
   const GROUP_ICONS = {
-    '품질 검사': '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
-    '운영': '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    '공정 관리': '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+    '인프라 운영': '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
     '관리': '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   };
   for (const label of nav.querySelectorAll('.sidebar-section-label')) {
@@ -160,6 +166,25 @@
   decorateProfile();
 
   applySidebar();
+  // 창 크기 · 브라우저 확대가 바뀌어 좁은 폭에 들어가거나 벗어나면 기본값을 다시 적용 (사용자가 직접 고른 경우는 유지)
+  // --console-header-height 를 실제 머리글 높이로 맞춘다 (토큰 60px 은 기본값, 실제는 64px 이상이고 글자 확대 · 줄바꿈으로 달라짐).
+  // 사이드바 · 이력 상세 · 표 머리글 고정 위치가 이 값을 쓴다
+  const topBar = document.querySelector('.console-header');
+  // 대상 환경 표시: 조회 전용 STAGE 프록시(infra/local/stage-proxy.conf.template)만 /env.json 을 준다. DEV 는 404 → 표시 없음
+  fetch('/env.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).then(env => {
+    if (!env?.target || !topBar) return;
+    document.documentElement.dataset.env = env.target;
+    const badge = document.createElement('span');
+    badge.className = 'console-env'; badge.setAttribute('role', 'status');
+    badge.textContent = env.label || env.target.toUpperCase();
+    badge.title = `${env.label || env.target} · 이 화면의 API 는 ${env.target.toUpperCase()} 로 전달됩니다${env.read_only ? ' (조회만 허용, 상태 변경 요청은 프록시가 차단)' : ''}. DEV 로 돌아가려면 localhost:8080 으로 접속`;
+    topBar.querySelector('.console-home')?.after(badge);
+  }).catch(() => {});
+  if (topBar && 'ResizeObserver' in window) new ResizeObserver(([e]) => {
+    const h = Math.round(e.borderBoxSize?.[0]?.blockSize ?? topBar.getBoundingClientRect().height);
+    if (h) document.documentElement.style.setProperty('--console-header-height', h + 'px');
+  }).observe(topBar);
+  narrowQuery.addEventListener('change', e => { if (userChoice) return; collapsed = e.matches; applySidebar(); });
   updateSession();
   placeIndicator(false);
   updatePageIcon();

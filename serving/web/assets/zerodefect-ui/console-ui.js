@@ -14,7 +14,7 @@ window.ZeroDefectUI = (() => {
   const secs = (v, na = NA) => v == null ? na : v < 1 ? `${Math.round(v * 1000)}ms` : v < 120 ? `${num(v)}초` : v < 7200 ? `${num(v / 60)}분` : `${num(v / 3600)}시간`;
   const pct = (v, d = 1, na = NA) => v == null ? na : `${num(v * 100, d)}%`;
   const age = s => s == null ? '—' : s < 3600 ? `${Math.floor(s / 60)}분` : s < 86400 ? `${Math.floor(s / 3600)}시간` : `${Math.floor(s / 86400)}일`;
-  const time = v => v ? new Date(v).toLocaleTimeString('ko-KR', {hour12: false}) : '—';
+  const time = v => v ? new Date(v).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : '—';
   const when = v => v ? new Date(v).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'medium'}) : '—';
   const failed = e => `조회 실패 (${e.status === 403 ? '권한 없음' : e.status ? 'HTTP ' + e.status : '연결 오류'})`;
 

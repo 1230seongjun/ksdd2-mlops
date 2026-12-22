@@ -142,12 +142,12 @@
     };
     const all = state.lines, sum = f => all.reduce((n, l) => n + (l[f] || 0), 0);
     const allBadge = el('span', {className: 'badge', textContent: `${all.length}개`}); allBadge.dataset.tone = 'review';
-    const rows = [row('all', '전체 허용 라인', allBadge, `검사 ${sum('processed')} · 불량 ${sum('defects')} · 판정 대기 ${pendingCount('all')}`)];
+    const rows = [row('all', '전체 허용 라인', allBadge, `검사 ${sum('processed')} · 불량 ${sum('defects')} · 판정 대기(7일) ${pendingCount('all')}`)];
     for (const l of matches) {
       const [label, tone] = l.stopped ? LINE_STATE.stopped : LINE_STATE[l.state] || (l.last_seen ? LINE_STATE.running : LINE_STATE.silent);   // 상태 판정은 서버 (/api/lines state)
       const b = el('span', {className: 'badge', textContent: label});
       b.dataset.tone = tone;
-      rows.push(row(l.line, l.name, b, `검사 ${l.processed} · 불량 ${l.defects} · 판정 대기 ${pendingCount(l.line)} · ${(l.last_received || l.last_seen) ? `마지막 수신 ${time(l.last_received || l.last_seen)}` : '수신 기록 없음'}${PROC_STATE[l.processing_state] ? ` · ${PROC_STATE[l.processing_state][0]}` : ''}${l.failed ? ` · 실패 ${l.failed}` : ''}`));
+      rows.push(row(l.line, l.name, b, `검사 ${l.processed} · 불량 ${l.defects} · 판정 대기(7일) ${pendingCount(l.line)} · ${(l.last_received || l.last_seen) ? `마지막 수신 ${time(l.last_received || l.last_seen)}` : '수신 기록 없음'}${PROC_STATE[l.processing_state] ? ` · ${PROC_STATE[l.processing_state][0]}` : ''}${l.failed ? ` · 실패 ${l.failed}` : ''}`));
     }
     $('lines').replaceChildren(...rows);
     if (!state.lines.length) $('lines').append(el('p', {className: 'hint', textContent: state.role === 'admin'
@@ -490,12 +490,12 @@
       if (!state.records.some(r => r.id === id)) { state.selected = null; window.ZeroDefectNav?.go({tab: 'history', type: 'inspection', id, filename}); return; }
     }
     state.lastSuccess = at; state.loaded = true; state.failing = false; syncHistoryLines(); render(true); renderImpact();
-    $('sum-updated').textContent = at.toLocaleTimeString('ko-KR', {hour12: false});
+    $('sum-updated').textContent = at.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false});
     $('status').textContent = '3초 간격 자동 갱신';
   }, failure: error => {
     if (!state.loaded) { state.loaded = true; render(); }   // 첫 조회 실패: 스켈레톤 대신 빈 상태 + 아래 오류 문구
     state.failing = true; renderImpact();   // 이전 데이터 · 선택 · 작성 중 판정은 지우지 않는다
-    $('status').textContent = `조회 실패 (${error.kind === 'http' ? error.status : error.name}) · ${state.lastSuccess ? '이전 데이터 표시 · ' + state.lastSuccess.toLocaleTimeString('ko-KR', {hour12: false}) : '성공한 조회 없음'} · 자동 재시도`;
+    $('status').textContent = `조회 실패 (${error.kind === 'http' ? error.status : error.name}) · ${state.lastSuccess ? '이전 데이터 표시 · ' + state.lastSuccess.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : '성공한 조회 없음'} · 자동 재시도`;
   }});
 
   $('toggle').onclick = () => { state.live = !state.live; sync(); render(); };
@@ -539,7 +539,7 @@
   // 관리자만 모니터링 바로가기를 보고, 작업자에게는 업무 영향 문장만 보인다. 배너는 선택 · 작성 중 판정 · 박스 등 작업 상태를 건드리지 않는다.
   const impactState = {prev: null, recover: null, demo: null, hideTimer: 0, key: ''};
   function realImpact() {
-    const at = state.lastSuccess ? state.lastSuccess.toLocaleTimeString('ko-KR', {hour12: false}) : null;
+    const at = state.lastSuccess ? state.lastSuccess.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : null;
     if (state.failing) return {kind: 'conn', level: state.lastSuccess ? 'warn' : 'fault', title: '검사 화면 갱신 실패',
       text: state.lastSuccess ? `${at} 기준 데이터를 표시 중입니다. 작업 중인 판정은 유지되며 자동으로 다시 연결합니다.` : '검사 기록을 불러오지 못했습니다. 자동으로 다시 시도합니다.'};
     const ls = state.lines || [];
@@ -553,7 +553,7 @@
     const active = ls.filter(l => !l.stopped && l.state !== 'stopped');
     const last = Math.max(0, ...active.map(l => l.last_seen ? Date.parse(l.last_seen) : 0));
     if (active.length && active.every(l => l.state === 'silent') && (!last || Date.now() - last > 120000))
-      return {kind: 'proc', level: 'info', title: '새 이미지 수신 없음', text: `모든 라인에서 새 이미지가 들어오지 않습니다${last ? ` (최근 수신 ${new Date(last).toLocaleTimeString('ko-KR', {hour12: false})})` : ''}.`};
+      return {kind: 'proc', level: 'info', title: '새 이미지 수신 없음', text: `모든 라인에서 새 이미지가 들어오지 않습니다${last ? ` (최근 수신 ${new Date(last).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false})})` : ''}.`};
     return null;
   }
   function renderImpact() {
