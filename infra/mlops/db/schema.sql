@@ -291,4 +291,15 @@ CREATE TABLE model_rollouts (
 CREATE UNIQUE INDEX uq_model_rollouts_canary ON model_rollouts ((true)) WHERE status = 'canary';
 CREATE INDEX idx_model_rollouts_recent ON model_rollouts (started_at DESC);
 
+-- 라인 시뮬레이터 상태 보고 (030_line_heartbeats.sql). 라인당 최신 1행 (UPSERT)
+-- 프로세스 실행 여부 · 입력 방식은 시뮬레이터만 알기 때문에 시뮬레이터가 보고하고 API 는 저장 · 전달만 한다
+CREATE TABLE line_heartbeats (
+    line            text PRIMARY KEY,
+    reported_at     timestamptz NOT NULL DEFAULT now(),
+    configured_mode text CHECK (configured_mode IN ('auto', 'direct', 'hybrid')),
+    effective_mode  text NOT NULL CHECK (effective_mode IN ('auto', 'direct', 'hybrid')),
+    started_at      timestamptz,
+    reporter_id     bigint REFERENCES users(id) ON DELETE SET NULL
+);
+
 COMMIT;
