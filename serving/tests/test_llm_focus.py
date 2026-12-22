@@ -14,10 +14,22 @@ def keys(result):
 
 
 def test_line_codes_are_normalized():
-    for q in ("line-01 불량률 어때?", "라인 1 상태", "1번 라인 알려줘", "L-1 확인"):
+    for q in ("line-01 불량률 어때?", "라인 1 상태", "1번 라인 알려줘", "L-1 확인", "L1 상태", "1라인 어때", "라인1번 어때"):
         assert llm_focus.line_of(q) == "line-1", q
     assert llm_focus.line_of("line-12") == "line-12"
-    assert llm_focus.line_of("메모리 사용량") is None
+    for q in ("메모리 사용량", "라인 5개 다 괜찮아?", "line-01, line-02 비교해줘", "zd-l1 상태"):
+        assert llm_focus.line_of(q) is None, q
+    assert llm_focus.line_of("line-01 불량률, 1번 라인 맞지?") == "line-1"
+
+
+def test_line_words_and_counts_open_production_panels():
+    for q in ("line 상태 어때?", "line-01, line-02 비교해줘", "라인 5개 다 괜찮아?"):
+        result = llm_focus.focus(q, admin=True)
+        assert (result["panels"], result["topics"]) == ([{"key": "production-process", "selection": {}}], ["lines"]), q
+    result = llm_focus.focus("최종 정상개수 보여줘", admin=True)
+    assert (keys(result), result["topics"]) == (["production-kpi"], ["lines"])
+    assert "production-process" not in keys(llm_focus.focus("line 파드 어때?", admin=True))
+    assert "production-process" not in keys(llm_focus.focus("pipeline 지연 있어?", admin=True))
 
 
 def test_line_question_selects_line_panels_and_topic():
