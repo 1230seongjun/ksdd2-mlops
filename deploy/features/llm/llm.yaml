@@ -26,7 +26,8 @@ spec:
           effect: NoSchedule
       containers:
         - name: llm
-          image: ghcr.io/ggml-org/llama.cpp:server-cuda
+          # server-cuda b13449 (2026-12-22 stage 에서 돌던 이미지로 고정)
+          image: ghcr.io/ggml-org/llama.cpp@sha256:f332d5c5c4e4372fdd5c9fa44e8de2f8fc26a238e0ac6129c4d1080a8cfeccc4
           imagePullPolicy: IfNotPresent
           args:
             - "-m"
