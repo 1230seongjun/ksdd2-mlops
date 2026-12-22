@@ -628,6 +628,19 @@
         return data;
       }
 
+      const small = text => Object.assign(document.createElement("small"), { className: "hint", textContent: text });
+      const stack = (...children) => {
+        const node = document.createElement("div");
+        node.className = "acc-cell";
+        node.append(...children);
+        return node;
+      };
+      const issueState = (tone, text) => {
+        const badge = Object.assign(document.createElement("span"), { className: "badge", textContent: text });
+        badge.dataset.tone = tone;
+        return badge;
+      };
+
       function addAccountRow(container, values) {
         const row = document.createElement("tr");
 
@@ -699,7 +712,7 @@
       document.getElementById("open-line-settings").addEventListener("click", event =>
         openAccountDialog(document.getElementById("line-settings-dialog"), event.currentTarget));
       document.getElementById("invite-dialog").addEventListener("account-dialog-open", () => {
-        if (!inviteForm.hidden) document.getElementById("invite-email").focus();
+        setIssueMethod("direct");
       });
 
       function resetAccountManagement() {
@@ -717,7 +730,7 @@
         accountStatus.textContent = "";
         invitationStatus.textContent = "";
         inviteForm.reset();
-        document.getElementById("invite-status").textContent = "";
+        clearIssueResult();
         passwordForm.reset();
         passwordStatus.textContent = "";
         if (passwordDialog.open) passwordDialog.close();
@@ -772,6 +785,149 @@
         if (!user.is_active) button.title = "비활성 계정은 배정을 바꿀 수 없습니다.";
         return button;
       };
+      // 임시 비밀번호 발급 (POST /api/auth/users/{id}/temporary-password). 평문은 대화상자에만 잠깐 두고 닫으면 지운다
+      const tempDialog = document.getElementById("temp-password-dialog");
+      const tempValue = document.getElementById("temp-password-value");
+      const tempStatus = document.getElementById("temp-password-status");
+      tempDialog.addEventListener("close", () => { tempValue.value = ""; tempStatus.textContent = ""; });
+      document.getElementById("temp-password-copy").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(tempValue.value);
+          tempStatus.textContent = "복사했습니다.";
+        } catch {
+          tempValue.select();
+          tempStatus.textContent = "자동 복사를 할 수 없습니다. 선택된 글자를 직접 복사하세요.";
+        }
+      });
+      // 계정 발급 대화상자: 직접 발급(임시 비밀번호) | 초대 링크. 결과는 성공했을 때만 입력 칸 자리에 보이고, 닫으면 지운다
+      const issueForm = document.getElementById("issue-form");
+      const issueResult = document.getElementById("issue-result");
+      const issueSecret = document.getElementById("issue-secret");
+      const issueMethods = [...document.querySelectorAll("#issue-methods [data-method]")];
+      let issueMethod = "direct";
+      function clearIssueResult() {
+        issueSecret.value = "";
+        for (const id of ["issue-status", "invite-status", "issue-copy-status", "issue-result-note"]) document.getElementById(id).textContent = "";
+        document.getElementById("issue-result-facts").replaceChildren();
+        issueResult.hidden = true;
+        issueForm.hidden = issueMethod !== "direct";
+        inviteForm.hidden = issueMethod !== "invite";
+      }
+      function setIssueMethod(method) {
+        issueMethod = method;
+        for (const button of issueMethods) button.setAttribute("aria-pressed", String(button.dataset.method === method));
+        clearIssueResult();
+        if (method === "direct") loadIssueLines();
+        document.getElementById(method === "direct" ? "issue-email" : "invite-email").focus();
+      }
+      for (const button of issueMethods) button.addEventListener("click", () => setIssueMethod(button.dataset.method));
+      document.getElementById("issue-again").addEventListener("click", () => setIssueMethod(issueMethod));
+      document.getElementById("invite-dialog").addEventListener("close", () => { issueForm.reset(); inviteForm.reset(); clearIssueResult(); });
+      async function loadIssueLines() {
+        const box = document.getElementById("issue-lines"), hint = document.getElementById("issue-lines-hint"), generation = accountGeneration;
+        const kept = new Set([...box.querySelectorAll("input:checked")].map(input => input.value));
+        try {
+          const { lines } = await accountRequest("/api/lines/registry");
+          if (generation !== accountGeneration) return;
+          const active = lines.filter(line => line.is_active);
+          box.replaceChildren(...active.map(line => {
+            const label = document.createElement("label"), input = document.createElement("input");
+            label.className = "checkline";
+            Object.assign(input, { type: "checkbox", name: "lines", value: line.code, checked: kept.has(line.code) });
+            label.append(input, line.name);
+            return label;
+          }));
+          hint.textContent = active.length ? "선택하지 않으면 미배정 상태로 만들어지며, 나중에 계정 목록에서 배정할 수 있습니다." : "등록된 활성 라인이 없습니다. 라인 설정에서 먼저 등록하세요.";
+        } catch (error) {
+          if (generation === accountGeneration) hint.textContent = `라인 목록을 불러오지 못했습니다: ${error.message}`;
+        }
+      }
+      function showIssueResult({ title, facts, label, secret, note }) {
+        document.getElementById("issue-result-title").textContent = title;
+        document.getElementById("issue-result-facts").replaceChildren(...facts.flatMap(([name, value]) => {
+          const dt = document.createElement("dt"), dd = document.createElement("dd");
+          dt.textContent = name; dd.textContent = value;
+          return [dt, dd];
+        }));
+        document.getElementById("issue-secret-label").textContent = label;
+        issueSecret.value = secret;
+        document.getElementById("issue-result-note").textContent = note;
+        issueForm.hidden = inviteForm.hidden = true;
+        issueResult.hidden = false;
+        issueResult.focus();
+      }
+      document.getElementById("issue-copy").addEventListener("click", async () => {
+        const status = document.getElementById("issue-copy-status");
+        try {
+          await navigator.clipboard.writeText(issueSecret.value);
+          status.textContent = "복사했습니다.";
+        } catch {
+          issueSecret.select();
+          status.textContent = "자동 복사를 할 수 없습니다. 선택된 글자를 직접 복사하세요.";
+        }
+      });
+      issueForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const button = issueForm.querySelector('button[type="submit"]'), status = document.getElementById("issue-status"), generation = accountGeneration;
+        const dialog = document.getElementById("invite-dialog");
+        button.disabled = true;
+        status.textContent = "";
+        try {
+          const issued = await accountRequest("/api/auth/users", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: issueForm.elements.email.value.trim(), lines: [...issueForm.querySelectorAll('input[name="lines"]:checked')].map(input => input.value) }),
+          });
+          if (generation !== accountGeneration || currentRole !== "admin") return;
+          await loadAccountManagement();
+          if (!dialog.open) {   // 응답 전에 닫은 경우: 계정은 만들어졌으므로 목록에서 다시 발급하게 안내한다
+            accountStatus.textContent = `${issued.email} 계정이 만들어졌습니다. 임시 비밀번호는 목록에서 다시 발급하세요.`;
+            return;
+          }
+          issueForm.reset();
+          showIssueResult({
+            title: "계정을 만들었습니다", label: "임시 비밀번호", secret: issued.temporary_password,
+            facts: [["이메일", issued.email], ["생산라인", issued.lines.join(", ") || "미배정"], ["로그인 기한", accountDate(issued.expires_at)]],
+            note: "지금만 볼 수 있습니다. 닫으면 다시 볼 수 없으며, 잃어버리면 계정 목록에서 새로 발급하세요.",
+          });
+        } catch (error) {
+          if (generation === accountGeneration) status.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+      async function issueTempPassword(user, generation, opener) {
+        if (generation !== accountGeneration || currentRole !== "admin") return;
+        if (!window.confirm(document.documentElement.lang === "en"
+          ? `Issue a temporary password for ${user.email}? The current password stops working and all sessions are signed out.`
+          : `${user.email} 계정에 임시 비밀번호를 발급하시겠습니까?\n지금 비밀번호는 바로 쓸 수 없게 되고 로그인된 기기는 모두 로그아웃됩니다.`)) return;
+        try {
+          const issued = await accountRequest(`/api/auth/users/${user.id}/temporary-password`, { method: "POST" });
+          if (generation !== accountGeneration || currentRole !== "admin") return;
+          document.getElementById("temp-password-user").textContent = user.email;
+          tempValue.value = issued.temporary_password;
+          document.getElementById("temp-password-note").textContent =
+            `지금만 볼 수 있습니다. 닫으면 다시 볼 수 없고 새로 발급해야 합니다. ${accountDate(issued.expires_at)}까지 로그인할 수 있으며, 첫 로그인 때 새 비밀번호로 바꿔야 합니다.`;
+          openAccountDialog(tempDialog, opener);
+          tempValue.select();
+          await loadAccountManagement();
+        } catch (error) {
+          if (generation === accountGeneration) accountStatus.textContent = error.message;
+        }
+      }
+      const tempPasswordButton = (user, generation, place) => {
+        const button = accountAction("임시 비밀번호", () => issueTempPassword(user, generation, button));
+        button.dataset.focusKey = `${place}-temp-${user.id}`;
+        button.setAttribute("aria-haspopup", "dialog");
+        if (!user.is_active || user.is_service) {
+          button.disabled = true;
+          button.title = user.is_service ? "자동화 서비스 계정은 배포 설정에서 비밀번호를 바꿉니다." : "비활성 계정에는 발급할 수 없습니다.";
+        }
+        return button;
+      };
+      const passwordState = user => user.is_service ? "자동화 서비스 계정 (배포 설정에서 관리)"
+        : !user.must_change_password ? "본인이 정한 비밀번호"
+        : Date.parse(user.temp_password_expires_at) <= Date.now() ? "임시 비밀번호 만료 (재발급 필요)"
+        : `임시 비밀번호 · 변경 대기 (${accountDate(user.temp_password_expires_at)}까지)`;
       const accountActionButton = (user, generation, place) => {
         const button = accountAction(user.is_active ? "비활성화" : "활성화", () => toggleAccount(user, generation));
         button.dataset.focusKey = `${place}-status-${user.id}`;
@@ -789,6 +945,7 @@
           ["권한", ACCOUNT_RIGHTS[user.role] || "-"],
           ["배정 생산라인", accountLines(user)],
           ["계정 상태", user.is_active ? "활성" : "비활성 (로그인 불가)"],
+          ["비밀번호", passwordState(user)],
           ["유효 로그인 세션", Number.isInteger(user.active_sessions) ? `${user.active_sessions}개 · 로그인이 만료되지 않은 브라우저·기기` : "—"],
           ["마지막 로그인", user.last_login_at ? accountDate(user.last_login_at) : "기록 없음"],
           ["초대", ACCOUNT_INVITES[user.invitation_status] ?? "초대 없음"],
@@ -802,7 +959,7 @@
           return [term, data];
         }));
         const actions = document.getElementById("user-detail-actions");
-        if (worker) actions.replaceChildren(assignButton(user, "detail"), accountActionButton(user, generation, "detail"));
+        if (worker) actions.replaceChildren(assignButton(user, "detail"), tempPasswordButton(user, generation, "detail"), accountActionButton(user, generation, "detail"));
         else {
           const note = document.createElement("p");
           note.className = "hint";
@@ -826,18 +983,6 @@
           return true;
         });
         accountRows.replaceChildren();
-        const small = text => {
-          const node = document.createElement("small");
-          node.className = "hint";
-          node.textContent = text;
-          return node;
-        };
-        const stack = (...children) => {
-          const node = document.createElement("div");
-          node.className = "acc-cell";
-          node.append(...children);
-          return node;
-        };
         for (const user of shown) {
           const worker = user.role === "worker";
           const identity = document.createElement("button");
@@ -861,13 +1006,13 @@
           if (worker && !user.lines.length) { lines.className = "badge"; lines.dataset.tone = "untyped"; }
           const manage = document.createElement("div");
           manage.className = "acc-manage";
-          if (worker) manage.append(assignButton(user, "row"), accountActionButton(user, generation, "row"));
+          if (worker) manage.append(assignButton(user, "row"), tempPasswordButton(user, generation, "row"), accountActionButton(user, generation, "row"));
           else manage.append(small("변경 불가"));
           addAccountRow(accountRows, [
             identity,
             worker ? "작업자" : "관리자",
             lines,
-            stack(status, small(ACCOUNT_INVITES[user.invitation_status] ?? "초대 없음")),
+            stack(status, small(user.is_service || user.must_change_password ? passwordState(user) : ACCOUNT_INVITES[user.invitation_status] ?? "초대 없음")),
             stack(document.createTextNode(`유효 ${Number.isInteger(user.active_sessions) ? user.active_sessions : "—"}`),
               small(user.last_login_at ? `마지막 ${accountDate(user.last_login_at)}` : "로그인 기록 없음")),
             manage,
@@ -926,6 +1071,7 @@
             expired: "만료됨",
           };
 
+          const history = [];
           for (const invitation of invitations) {
             const action = invitation.status === "pending"
               ? accountAction("초대 취소", async () => {
@@ -941,8 +1087,7 @@
                       `/api/auth/invitations/${invitation.id}/revoke`,
                       { method: "PATCH" }
                     );
-                    document.getElementById("invite-link").value = "";
-                    document.getElementById("invite-status").textContent = "";
+                    clearIssueResult();   // 취소한 링크가 화면에 남지 않게
                     await loadAccountManagement();
                   } catch (error) {
                     if (generation === accountGeneration) {
@@ -950,18 +1095,30 @@
                     }
                   }
                 })
-              : "-";
+              : "—";
 
-            addAccountRow(invitationRows, [
-              invitation.email,
-              invitation.created_by,
-              accountDate(invitation.expires_at),
-              invitationLabels[invitation.status] || invitation.status,
-              action,
-            ]);
+            history.push({
+              at: Date.parse(invitation.used_at || invitation.revoked_at || invitation.expires_at),
+              cells: [stack(document.createTextNode(invitation.email), small(`발급 ${invitation.created_by}`)), "초대 링크",
+                stack(issueState(invitation.status === "used" ? "normal" : invitation.status === "pending" ? "untyped" : "", invitationLabels[invitation.status] || invitation.status),
+                  small(invitation.status === "used" ? accountDate(invitation.used_at) : invitation.status === "revoked" ? accountDate(invitation.revoked_at) : `만료 ${accountDate(invitation.expires_at)}`)), action],
+            });
           }
-
-          invitationStatus.textContent = `전체 초대 ${invitations.length}건`;
+          // 직접 발급 내역은 따로 저장하지 않는다: 초대 없이 만든 작업자 계정과 그 계정의 현재 비밀번호 상태로 보여 준다 (비밀번호 자체는 어디에도 없음)
+          const direct = users.filter(user => user.role === "worker" && !user.is_service && !user.invitation_status);
+          for (const user of direct) {
+            const expired = user.must_change_password && Date.parse(user.temp_password_expires_at) <= Date.now();
+            history.push({
+              at: Date.parse(user.created_at),
+              cells: [stack(document.createTextNode(user.email), small(accountLines(user))), "직접 발급",
+                stack(issueState(!user.must_change_password ? "normal" : expired ? "" : "untyped", !user.must_change_password ? "사용 중" : expired ? "임시 비밀번호 만료" : "비밀번호 변경 대기"),
+                  small(user.must_change_password && !expired ? `만료 ${accountDate(user.temp_password_expires_at)}` : `생성 ${accountDate(user.created_at)}`)),
+                user.must_change_password ? tempPasswordButton(user, generation, "issue") : "—"],
+            });
+          }
+          for (const entry of history.sort((x, y) => y.at - x.at)) addAccountRow(invitationRows, entry.cells);
+          if (!history.length) addAccountRow(invitationRows, ["발급 내역이 없습니다.", "", "", ""]);
+          invitationStatus.textContent = `초대 ${invitations.length}건 · 직접 발급 ${direct.length}건`;
 
         } catch (error) {
           if (generation === accountGeneration) {
@@ -980,15 +1137,25 @@
       window.addEventListener("account-assignments-changed", loadAccountManagement);
 
       // 비밀번호 변경
-      passwordButton.addEventListener("click", () => {
-        if (!currentRole) return;
+      // required = 임시 비밀번호로 로그인한 상태. 취소 대신 로그아웃만 되고 Esc 로 닫히지 않는다 (다른 API 는 서버가 403 으로 막는다)
+      let passwordRequired = false;
+      const passwordCancel = document.getElementById("cancel-password-change");
+      function openPasswordDialog(required) {
+        passwordRequired = required;
         passwordForm.reset();
         passwordStatus.textContent = "";
-        passwordDialog.showModal();
+        document.getElementById("password-change-required").hidden = !required;
+        passwordCancel.textContent = required ? "로그아웃" : "취소";
+        if (!passwordDialog.open) passwordDialog.showModal();
+      }
+      passwordButton.addEventListener("click", () => { if (currentRole) openPasswordDialog(false); });
+      passwordCancel.addEventListener("click", () => {
+        if (passwordRequired) document.getElementById("logout-button").click();
+        else passwordDialog.close();
       });
-
-      document.getElementById("cancel-password-change")
-        .addEventListener("click", () => passwordDialog.close());
+      passwordDialog.addEventListener("cancel", event => { if (passwordRequired) event.preventDefault(); });
+      // Chrome 은 Esc 를 연달아 누르면 cancel 없이 닫는다 → 변경이 필요한 동안에는 다시 연다
+      passwordDialog.addEventListener("close", () => { if (passwordRequired) setTimeout(() => { if (passwordRequired) openPasswordDialog(true); }, 0); });
 
       passwordDialog.addEventListener("close", () => {
         passwordForm.reset();
@@ -1020,6 +1187,7 @@
             }),
           });
 
+          passwordRequired = false;
           passwordForm.reset();
           passwordDialog.close();
           await refreshSession();
@@ -1105,8 +1273,15 @@
 
       async function refreshSession() {
         const response = await fetch("/api/auth/me");
+        const user = response.ok ? await response.json() : null;
+        if (user?.must_change_password) {
+          showSignedOut();
+          form.hidden = true;
+          registerForm.hidden = true;
+          openPasswordDialog(true);
+          return;
+        }
         if (response.ok) {
-          const user = await response.json();
           const accountName = document.getElementById("account-name");
           const account = user.account_name || user.email || "";
           accountName.textContent = account.split("@", 1)[0];
@@ -1143,7 +1318,6 @@
           showTab(asAdmin ? "monitor" : "inspect", "line");
           if (entryRole === "admin" && user.role !== "admin") window.ZeroDefectToast?.show({level: "warning", title: "관리자 권한 없음", text: "이 계정은 작업자 계정이라 작업자 화면으로 들어왔습니다."});
           entryRole = null;   // 첫 화면: 관리자 = 통합 운영 관제, 작업자 = 실시간 이미지 검사
-          inviteForm.hidden = user.role !== "admin";
           form.hidden = true;
           registerForm.hidden = true;
           screen.style.removeProperty("display");
@@ -1153,6 +1327,12 @@
         if (response.status !== 401) {
           throw new Error("로그인 상태를 확인할 수 없습니다.");
         }
+        showSignedOut();
+      }
+
+      // 로그인 전 화면으로 되돌린다 (로그아웃 · 세션 만료 · 비밀번호 변경 전)
+      function showSignedOut() {
+        passwordRequired = false;
         const accountName = document.getElementById("account-name");
         currentRole = null;
         currentAccount = null;
@@ -1227,30 +1407,30 @@
       inviteForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         const button = inviteForm.querySelector('button[type="submit"]');
-        const link = document.getElementById("invite-link");
         const status = document.getElementById("invite-status");
+        const generation = accountGeneration, email = inviteForm.elements.email.value.trim();
         button.disabled = true;
-        link.value = "";
         status.textContent = "";
 
         try {
-          const response = await fetch("/api/auth/invitations", {
+          const { invite_token } = await accountRequest("/api/auth/invitations", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email: inviteForm.elements.email.value.trim() }),
+            body: JSON.stringify({ email }),
           });
-          if (response.status !== 201) {
-            throw new Error(`초대 발급 실패 (${response.status})`);
-          }
-
-          const { invite_token } = await response.json();
+          if (generation !== accountGeneration || currentRole !== "admin") return;
           const url = new URL(window.location.pathname, window.location.origin);
           url.hash = new URLSearchParams({ invite: invite_token }).toString();
-          link.value = url.href;
-          status.textContent = "초대 링크가 발급됐습니다.";
           await loadAccountManagement();
+          if (!document.getElementById("invite-dialog").open) return;
+          inviteForm.reset();
+          showIssueResult({
+            title: "초대 링크를 만들었습니다", label: "초대 링크", secret: url.href,
+            facts: [["이메일", email], ["유효 기간", "24시간 · 한 번만 사용"]],
+            note: "지금만 볼 수 있습니다. 작업자에게 전달하고, 가입한 뒤 계정 목록에서 생산라인을 배정하세요.",
+          });
         } catch (error) {
-          status.textContent = error.message;
+          if (generation === accountGeneration) status.textContent = error.message;
         } finally {
           button.disabled = false;
         }

@@ -435,11 +435,48 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .zd-confirm-body p { margin:0 0 var(--space-2); color:var(--ink); overflow-wrap:anywhere; }
 .zd-confirm-body p + p { color:var(--muted); }
 .acc-detail { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:var(--space-2) var(--space-4); }
+.acc-secret { box-sizing:border-box; width:100%; margin:0; font-family:ui-monospace, Consolas, monospace; font-size: var(--fs-section); letter-spacing:.04em; }
+#temp-password-dialog > :is(label, p) { margin:0; }
 .acc-detail dt { color:var(--muted); }
 .acc-detail dd { margin:0; overflow-wrap:anywhere; }
 #user-detail-actions { margin-top:0; padding-top:var(--space-3); border-top:1px solid var(--line); justify-content:flex-start; }
 #user-detail-actions .hint { margin:0; }
-#panel-invite #invite-dialog .account-invitation-grid { display:grid; grid-template-columns:minmax(0, 1fr); gap:var(--space-3); margin:var(--space-4); }
+/* 계정 발급: 왼쪽 = 발급 방법 · 입력 · 결과, 오른쪽 = 발급 내역. 카드를 겹치지 않고 세로 구분선만 쓴다. 좁으면 위아래로 쌓는다 */
+.issue-layout { display:grid; grid-template-columns:minmax(0, 1fr); gap:var(--space-5); }
+.issue-main, .issue-history { min-width:0; }
+.issue-main { display:grid; align-content:start; gap:var(--space-4); }
+.issue-methods { display:grid; grid-template-columns:1fr 1fr; }
+.issue-methods button { min-height:var(--control-height); }
+.issue-methods button[aria-pressed="false"] { color:var(--muted); }
+.issue-form:not([hidden]), .issue-result:not([hidden]) { display:grid; gap:var(--space-2); justify-items:stretch; padding:0; margin:0; border:0; background:none; box-shadow:none; width:auto; max-width:none; }
+.issue-form > :is(p, label), .issue-result > :is(h3, p, label, dl) { margin:0; }
+.issue-form > label, .issue-result > label { margin-top:var(--space-2); color:var(--ink); font-weight:600; font-size:var(--fs-label); }
+.issue-form input[type="email"] { width:100%; margin:0; }
+.issue-form fieldset { padding:0; border:0; margin-top:var(--space-2); }
+.issue-form legend { padding:0; margin-bottom:var(--space-2); font-size:var(--fs-label); }
+.issue-form > button { margin:var(--space-2) 0 0; }
+.issue-lines { display:grid; grid-template-columns:repeat(auto-fill, minmax(112px, 1fr)); gap:var(--space-2); max-height:176px; overflow:auto; }
+.issue-lines .checkline { gap:var(--space-2); min-height:var(--control-height); margin:0; padding:0 var(--space-3); border:1px solid var(--line); border-radius:var(--radius-sm); cursor:pointer; }
+.issue-lines .checkline:has(input:checked) { border-color:var(--blue); background:var(--blue-soft); }
+.issue-lines input { width:auto; margin:0; }
+.form-error { color:var(--defect-ink); }
+.form-error:empty, #issue-copy-status:empty { display:none; }
+.issue-result h3 { color:var(--normal-ink); }
+.issue-result:focus { outline:none; }
+.issue-secret { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:var(--space-2); }
+.issue-secret button, .issue-result > button { margin:0; }
+.issue-result > button { justify-self:start; }
+.issue-history-head { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:var(--space-1) var(--space-3); margin-bottom:var(--space-2); }
+.issue-history-head > * { margin:0; }
+.issue-table { max-height:min(420px, 56dvh); overflow:auto; }
+.issue-table thead th { position:sticky; top:0; z-index:1; white-space:nowrap; }
+.issue-table td { vertical-align:top; overflow-wrap:anywhere; }
+.issue-table td:nth-child(2), .issue-table .badge { white-space:nowrap; }
+.issue-table button { width:auto; margin:0; white-space:nowrap; }
+@container accdialog (min-width:760px) {
+  .issue-layout { grid-template-columns:minmax(300px, 5fr) minmax(0, 8fr); gap:var(--space-6); }
+  .issue-history { padding-left:var(--space-6); border-left:1px solid var(--line); }
+}
 #line-settings-dialog .line-manage { display:grid; gap:var(--space-3); }
 #line-settings-dialog #lm-status { margin:0; }
 @container accdialog (max-width:480px) { .acc-detail { grid-template-columns:minmax(0, 1fr); } .acc-detail dd { margin-bottom:var(--space-2); } }

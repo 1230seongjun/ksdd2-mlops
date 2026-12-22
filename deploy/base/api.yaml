@@ -55,6 +55,8 @@ spec:
             - {name: GPU_TRAINING_URL, value: "http://trainer:8100"}
             - name: GPU_TRAINING_TOKEN
               valueFrom: {secretKeyRef: {name: ksdd2-secret, key: training-token}}
+            - name: SERVICE_ACCOUNT_EMAILS   # 임시 비밀번호 발급에서 제외할 자동화 계정 (쉼표 구분). 라인 시뮬레이터
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: line-email}}
             - {name: INFERENCE_IMAGE_STORE, value: local}
             - {name: INFERENCE_IMAGE_DIR, value: /data/inference}
             - name: ADMIN_EMAIL

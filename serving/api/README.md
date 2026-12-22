@@ -37,6 +37,7 @@ FastAPI가 로그인·모델 선택·이미지 추론·검사 이력·재검토�
 | `GET /api/auth/me`, `POST /api/auth/logout` | 현재 계정 조회·세션 종료 |
 | `POST /api/auth/invitations` | 관리자만 초대 발급 |
 | `POST /api/auth/register` | 초대로 작업자 가입 |
+| `POST /api/auth/users` | 관리자만 작업자 직접 발급(이메일·라인). 임시 비밀번호는 이 응답에 한 번만 나오고 이력·로그에 남기지 않음. 첫 로그인에서 변경 전까지 다른 API는 403 |
 | `GET /api/models/versions`, `GET /api/models` | 모델 버전·선택지·준비 상태 |
 | `POST /api/models/{model_choice}/prepare` | 로그인 후 Registry 조합 사전 로드 |
 | `POST /api/predict` | 로그인 후 이미지 검사 |
