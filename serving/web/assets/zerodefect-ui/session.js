@@ -29,7 +29,7 @@
       // 예전 장애 기록의 '토폴로지' 보기는 인프라 패널이다 (DB 에 저장된 target 호환)
       const monitorViewOf = name => monitorViews.find(view => view.name === (name === "topology" ? "infra" : name));
       // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
-      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "monitor-panels.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"], alerts: ["alert-admin.js"] };
+      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "monitor-panels.js", "infra-view.js", "ops-console.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"], alerts: ["alert-admin.js"] };
       LAZY.automation = ["automation.js"];
       LAZY.llm = [...LAZY.monitor, ...LAZY.training, "model-deploy.js", "llm-visual.js", "llm-tab.js"];   // 분석 LLM: 모니터링 · 재학습의 그림을 그대로 띄운다
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
@@ -1204,11 +1204,11 @@
         }
       });
 
-      // 모니터링은 사이드바 메뉴 2개(생산라인 · 인프라)가 같은 panel-monitor 를 쓰고 data-monitor-view 로 보기를 고른다
+      // 모니터링은 사이드바 메뉴 3개(생산라인 · 인프라 · OPS 통합 관제)가 같은 panel-monitor 를 쓰고 data-monitor-view 로 보기를 고른다
       let monitorView = "line";
       function showTab(name, view) {
         if (!canOpenTab(name)) return;
-        if (name === "monitor" && view) monitorView = view === "infra" && currentRole === "admin" ? "infra" : "line";   // 보기 없이 오면(알림 이동 등) 지금 보기 유지
+        if (name === "monitor" && view) monitorView = ["infra", "ops"].includes(view) && currentRole === "admin" ? view : "line";   // 보기 없이 오면(알림 이동 등) 지금 보기 유지
         for (const button of tabs) {
           const active = button.dataset.tab === name && (!button.dataset.monitorView || button.dataset.monitorView === monitorView);
           document.getElementById(`panel-${button.dataset.tab}`).hidden = button.dataset.tab !== name;
@@ -1316,7 +1316,7 @@
             training.reset();
             resetMonitoring();
           }
-          for (const button of tabs) button.hidden = !canOpenTab(button.dataset.tab) || (button.dataset.monitorView === "infra" && user.role !== "admin");
+          for (const button of tabs) button.hidden = !canOpenTab(button.dataset.tab) || (["infra", "ops"].includes(button.dataset.monitorView) && user.role !== "admin");
           document.getElementById("history-title").textContent = user.role === "admin" ? "전체 검사 이력" : "내 검사 이력";
           // 첫 화면: 관리자로 들어오면 생산라인 모니터링, 작업자로 들어오면 이미지 검사. 작업자 계정이 관리자를 고르면 작업자 화면 + 안내
           const asAdmin = user.role === "admin" && entryRole !== "worker";

@@ -36,6 +36,12 @@ window.ZeroDefectMonitorPanels = (() => {
     k8s: {url: () => '/api/monitoring/kubernetes', interval: 15000},
     models: {url: () => '/api/models', interval: 30000},
     alertRules: {url: () => '/api/monitoring/alert-rules', interval: 30000},
+    resilience: {url: () => '/api/monitoring/resilience', interval: 15000},
+    // OPS 통합 관제 (재학습 · 승격 · 자동화). worker04 는 Kubernetes 환경에서만 있는 API 라 아닌 곳에서는 부르지 않는다
+    retrain: {url: () => '/api/retrain/overview', interval: 30000},
+    training: {url: () => '/api/training/overview', interval: 60000},
+    trainingJobs: {url: () => '/api/training/jobs', interval: 30000},
+    automation: {url: o => o.k8s ? '/api/automation/worker04' : null, interval: 30000},
   };
   const feeds = new Map();
   function feed(kind, opts) { return feedUrl(SOURCES[kind].url(opts), SOURCES[kind].interval); }
@@ -430,27 +436,28 @@ window.ZeroDefectMonitorPanels = (() => {
     },
   };
   PANELS['infra.system-resources'] = {
-    title: '시스템 리소스 · 수집 범위', needs: ['resources', 'overview'], admin: true,
+    title: '시스템 리소스', needs: ['resources', 'overview'], admin: true,
     draw(root, d, o) {
       const r = d.resources, fs = r?.storage?.filesystem;
       const files = fs?.status === 'ok' ? fs.filesystems || [] : [];
       const net = r?.pod_network, interfaces = net?.status === 'ok' ? (net.interfaces || []).filter(i => i.scope === 'external') : [];
       const knownNet = interfaces.length && interfaces.every(i => i.rx_bps != null && i.tx_bps != null);
       const row = (name,value,note) => h('div',{},h('dt',{textContent:name}),h('dd',{textContent:value ?? '미수집'}),note ? h('small',{textContent:note}) : '');
-      const block = (title, key, ...rows) => h('section',{className:'noc-resource-block'}, h('div',{className:'noc-panel-head'},h('h5',{textContent:title}),
+      const block = (title, key, ...rows) => h('section',{className:'noc-resource-block'}, h('div',{className:'noc-panel-head'},h('h5', {'aria-level': '3', textContent:title}),
         h('button',{type:'button',className:'noc-link',textContent:'상세 ↗',onclick:()=>o.onDetail?.(key)})),h('dl',{},...rows));
       return h('div',{className:'noc-system-resources'},
-        h('p',{className:'noc-note',textContent:'호스트 지표 미연동 · WSL2 Linux와 Windows 전체 자원은 다릅니다. 아래 파일시스템·네트워크는 API 컨테이너/Pod 범위입니다.'}),
+        h('p',{className:'noc-note',textContent:'호스트 지표 미연동 · 저장소와 네트워크는 API 컨테이너 기준'}),
         h('div',{className:'noc-resource-grid'},
-          block('CPU','nodes',row('호스트 사용률',null,'Node Exporter → DEV API 미연동'),row('Load Average',null,'CPU 사용률과 다른 실행/대기 부하')),
-          block('Memory','nodes',row('사용률 · Available',null,'호스트 total/available 분모 미제공'),row('Swap · Memory PSI',null,'현재 API 미제공')),
-          block('Storage','storage',...(files.length ? files.map(f=>row(f.mounts?.join(', ') || '파일시스템',f.used_ratio == null ? null : pct(f.used_ratio,1),`${bytes(f.used_bytes)} / ${bytes(f.total_bytes)} · API 마운트`)) : [row('파일시스템',null,fs?.reason)]),row('Disk I/O · I/O PSI',null,'후보 수집과 DEV API 연동은 별도')),
-          block('Network','network',row('수신 / 송신',knownNet ? `${bps(interfaces.reduce((s,i)=>s+i.rx_bps,0))} / ${bps(interfaces.reduce((s,i)=>s+i.tx_bps,0))}` : null,'Pod 외부 interface 합계 · 공유 network namespace'),row('오류 · Drop',null,'현재 API 미제공'))),
-        h('p',{className:'noc-note',textContent:d.overview?.environment === 'dev-podman' ? 'Kubernetes: DEV에서는 해당 없음 · Node / Pod / HPA / PVC 값을 만들지 않습니다.' : 'Kubernetes 객체 상태는 실제 연결된 API 수집 범위에서만 상세 확인합니다.'}),
-        h('details',{className:'noc-collection-gap'},h('summary',{textContent:'세부 수집 범위 · 후속 연동 항목'}),
-          h('dl',{},row('컨테이너',null,'cgroup CPU/Memory·제한·Restart·마지막 OOM·실행 상태: 후보 수집 검증과 DEV API 연동은 별도. 프로세스 RSS를 컨테이너 Memory로 표시하지 않음.'),
-            row('PostgreSQL 엔진',null,'연결 수/포화도·Lock·Transaction·DB 크기: 격리 Exporter만 검증됨. 기존 Publisher DB snapshot 성공과 다른 지표.'),
-            row('배포 이미지 ID · Digest',null,'현재 DEV API에 실행 이미지 metadata가 없음. 소스 HEAD나 후보 태그를 실행 버전으로 표시하지 않음.'))));
+          block('CPU','nodes',row('호스트 사용률',null),row('평균 부하',null)),
+          block('메모리','nodes',row('호스트 사용률',null),row('Swap · 압박 지표',null)),
+          block('저장소','storage',...(files.length ? files.map(f=>row(f.mounts?.join(', ') || '파일시스템',f.used_ratio == null ? null : pct(f.used_ratio,1),`${bytes(f.used_bytes)} / ${bytes(f.total_bytes)} 사용`)) : [row('파일시스템',null,fs?.reason)]),row('디스크 입출력',null)),
+          block('네트워크','network',row('수신 / 송신',knownNet ? `${bps(interfaces.reduce((s,i)=>s+i.rx_bps,0))} / ${bps(interfaces.reduce((s,i)=>s+i.tx_bps,0))}` : null,'외부 인터페이스 합계'),row('오류 · 유실',null))),
+        h('details',{className:'noc-collection-gap'},h('summary',{textContent:'미수집 사유 · 수집 범위'}),
+          h('dl',{},row('CPU · 메모리 · 디스크 입출력',null,'호스트 지표(Node Exporter)가 이 API에 연결되지 않음. WSL2 Linux와 Windows 전체 자원은 서로 다른 값.'),
+            row('Kubernetes',d.overview?.environment === 'dev-podman' ? '해당 없음' : '상세에서 확인',d.overview?.environment === 'dev-podman' ? 'DEV는 Podman이라 Node · Pod · HPA · PVC 객체가 없음.' : '연결된 API 수집 범위에서만 표시.'),
+            row('컨테이너',null,'컨테이너별 CPU · 메모리 · 재시작 · OOM. 프로세스 메모리(RSS)로 대신 표시하지 않음.'),
+            row('PostgreSQL 엔진',null,'연결 수 · Lock · 트랜잭션 · DB 크기. 파이프라인의 DB 조회 성공과 다른 지표.'),
+            row('배포 이미지 ID · Digest',null,'실행 중인 이미지 정보를 API가 제공하지 않음. 소스 버전으로 대신 표시하지 않음.'))));
     },
   };
   PANELS['infra.overview'] = {
@@ -494,7 +501,7 @@ window.ZeroDefectMonitorPanels = (() => {
       oct.addEventListener('click', e => { const k = e.target.closest?.('[data-area]')?.dataset.area; if (k === 'all') o._set({area: 'all'}); else if (k) pickArea(k); });
       const legend = h('p', {className: 'mp-legend', 'aria-hidden': 'true'}, ...['ok', 'warn', 'fault', 'neutral', 'off', 'na', 'stale'].map(k => h('span', {className: `st-${k}`}, h('b', {textContent: SYM[k]}), ST_TEXT[k])));
       const left = h('div', {className: 'mp-oct-col'}, oct, legend,
-        h('p', {className: 'mp-note', textContent: `${envText}. STAGE · PROD: 저장소 Argo CD 설정 기준 같은 클러스터(kubernetes.default.svc)의 stage · prod namespace — 실제 최신 상태는 이 화면(DEV)에서 확인하지 않음. DEV Podman 값과 Kubernetes 객체 값을 섞지 않는다.`}));
+        h('p', {className: 'mp-note', textContent: `${envText} · 이 환경만 표시`, title: 'STAGE · PROD 상태는 각 환경의 화면에서 확인합니다 (Argo CD 기준 같은 클러스터의 stage · prod namespace)'}));
       // 오른쪽: 선택 영역의 판단 근거(값 · 출처 · 미수집). 전체일 때는 정상이 아닌 영역만 (팔각형과 같은 내용을 반복하지 않음)
       const name = area === 'all' ? '전체 실행 환경' : areaName(area);
       const notOk = AREAS.filter(([k]) => M[k].st !== 'ok' && M[k].st !== 'na' && (CORE.has(k) || M[k].st !== 'neutral'));
@@ -517,10 +524,10 @@ window.ZeroDefectMonitorPanels = (() => {
       const right = h('div', {className: 'mp-area-col'},
         h('div', {className: 'mp-area-head', 'data-anchor': part ? `area.${area}` : null}, h('h5', {'aria-level': '3', textContent: name}), h('span', {className: `mp-badge st-${area === 'all' ? all : M[area].st}`, textContent: area === 'all' ? `${SYM[all]} ${all === 'neutral' ? '확인 필요' : ST_TEXT[all]}` : `${SYM[M[area].st]} ${ST_TEXT[M[area].st]}`}),
           o.onDetail && area !== 'all' ? h('button', {type: 'button', className: 'mp-link', textContent: '상세 열기 →', onclick: () => o.onDetail(area)}) : ''),
-        area === 'all' && minorMissing.length ? h('p', {className: 'mp-note mp-minor', 'data-anchor': 'area.minor-missing'}, `비핵심 미수집: ${minorMissing.map(([, n]) => n).join(' · ')} — 전체 판단에 넣지 않음 (영역을 눌러 사유 확인)`) : '',
+        area === 'all' && minorMissing.length ? h('p', {className: 'mp-note mp-minor', 'data-anchor': 'area.minor-missing'}, `미수집: ${minorMissing.map(([, n]) => n).join(' · ')} · 전체 판단에서 제외`) : '',
         h('dl', {className: 'mp-facts'}, ...facts.map(f => h('div', {'data-src': f.src, 'data-anchor': `fact.${area}.${f.label}`},
           h('dt', {textContent: f.label}), h('dd', {textContent: f.value}), h('small', {textContent: [f.src === 'missing' ? '미수집' : '', f.note].filter(Boolean).join(' · ')})))),
-        insts.length ? h('div', {className: 'mp-insts'}, h('p', {className: 'mp-sub', textContent: `실행 인스턴스 · ${insts[0].kind === 'Pod' ? 'Kubernetes Pod' : 'Prometheus 수집 대상 기준 (K8s 미연결: Pod · 노드 배치 미수집)'}`}), ...hexRows,
+        insts.length ? h('div', {className: 'mp-insts'}, h('p', {className: 'mp-sub', textContent: `실행 인스턴스 · ${insts[0].kind === 'Pod' ? 'Kubernetes Pod' : 'Prometheus 수집 대상 (Pod 배치 미수집)'}`}), ...hexRows,
           pick ? h('div', {className: 'mp-inst-detail', role: 'status'}, h('b', {textContent: pick.id}), ...pick.lines.map(t => h('span', {textContent: t}))) : '')
           : part || ['incident', 'net', 'deploy'].includes(area) ? '' : h('p', {className: 'mp-note', textContent: '이 영역의 실행 인스턴스 수집 근거 없음'}));
       return part ? right : h('div', {className: 'mp-infra'}, left, right);
@@ -547,7 +554,8 @@ window.ZeroDefectMonitorPanels = (() => {
       const active = list.find(x => x.status !== 'resolved');
       const links = h('p', {className: 'mp-inc-links'},
         h('a', {className: 'mp-link', href: '/grafana/d/pipeline-dashboard', target: '_blank', rel: 'noopener', textContent: 'Grafana 파이프라인 ↗'}),
-        h('a', {className: 'mp-link', href: '/grafana/d/service-logs', target: '_blank', rel: 'noopener', textContent: '서비스 로그 ↗'}),
+        // 로그 데이터 소스(Loki)는 Podman 환경의 Grafana 에만 등록되어 있다 (noc.js toolsFor 와 같은 조건)
+        d.overview?.environment && d.overview.environment !== 'kubernetes' ? h('a', {className: 'mp-link', href: '/grafana/d/service-logs', target: '_blank', rel: 'noopener', textContent: '서비스 로그 ↗'}) : '',
         o.links !== false && document.querySelector('[data-tab="alerts"]:not([hidden])') ? h('button', {type: 'button', className: 'mp-link', textContent: '알림 관리 →', onclick: () => document.querySelector('[data-tab="alerts"]:not([hidden])')?.click()}) : '');
       if (!o.incident && active) { queueMicrotask(() => o._set({incident: String(active.id)})); return h('p', {className: 'mp-empty', textContent: '불러오는 중'}); }
       if (!o.incident) {
@@ -627,7 +635,7 @@ window.ZeroDefectMonitorPanels = (() => {
       if (sig === lastSig) return; lastSig = sig;
       // 다시 그려도 키보드 위치를 잃지 않게: 같은 영역 · 위치 표시 · 글자의 버튼으로 초점을 돌려준다
       const a = document.activeElement, had = a && body.contains(a) ? (a.dataset.area ? `[data-area="${CSS.escape(a.dataset.area)}"]` : a.dataset.anchor ? `[data-anchor="${CSS.escape(a.dataset.anchor)}"]` : null) : null, hadText = a && body.contains(a) ? a.textContent : null;
-      body.replaceChildren(def.draw(body, d, {...opts, _state: st, _set: update})); drawnW = body.clientWidth;
+      body.replaceChildren(def.draw(body, d, {...opts, _state: st, _set: update, _states: Object.fromEntries(subs.map(s => [s.kind, stateOf(s.sub.f)])), _at: Object.fromEntries(subs.map(s => [s.kind, s.sub.f.at])), _errors: Object.fromEntries(subs.map(s => [s.kind, s.sub.f.state === 'failed' ? s.sub.f.error : null]))})); drawnW = body.clientWidth;
       drawn = {d, subs: subs.map(s => ({kind: s.kind, f: s.sub.f, st: stateOf(s.sub.f)}))};   // 스냅샷 = 화면에 그린 값 (화면 밖으로 나가 구독을 끊어도 유지)
       if (had || hadText) (had && body.querySelector(`:is(button, [role="button"])${had}`) || [...body.querySelectorAll('button')].find(b => b.textContent === hadText))?.focus({preventScroll: true});
       if (opts.highlight) anchor(opts.highlight)?.setAttribute('data-highlight', 'true');
@@ -737,5 +745,8 @@ window.ZeroDefectMonitorPanels = (() => {
   }
   // 패널 밖 화면(공정도 단계 지표 등)이 같은 스냅샷을 쓰도록 조회만 구독한다: {off(), data(), state()}
   function watch(kind, opts, fn) { const s = subscribe(kind, opts, () => fn(s.f.data, stateOf(s.f))); return {off: s.off, data: () => s.f.data, state: () => stateOf(s.f)}; }
-  return {render, watch, poll, openHistory, keys: () => Object.keys(PANELS), _feeds: () => [...feeds.values()].map(f => ({url: f.url, subscribers: f.subs.size}))};
+  // 관제 화면 전용 패널 추가 (infra-view.js · ops-console.js). keys() · 패널 등록부(LLM 계약)에는 넣지 않는다
+  const own = new Set();
+  const register = (key, def) => { if (PANELS[key]) throw new Error(`이미 있는 패널: ${key}`); PANELS[key] = {admin: true, items: () => ({}), snapshot: () => ({}), ...def}; own.add(key); };
+  return {render, watch, poll, openHistory, register, kit: {h, k8sOn, bytes, bps, fmtAgo, fmtTime, STAGE_ST, STATE_TEXT}, keys: () => Object.keys(PANELS).filter(k => !own.has(k)), _feeds: () => [...feeds.values()].map(f => ({url: f.url, subscribers: f.subs.size}))};
 })();

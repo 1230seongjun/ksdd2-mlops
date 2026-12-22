@@ -938,8 +938,81 @@ body:has(.la-open:not([hidden])) .noc { padding-inline-end: 72px; }
 .noc-alert-detail { margin-top: 8px; }
 @media (max-width: 760px) { .mp-panel[data-panel="infra.alert-health"] { grid-template-columns: minmax(0, 1fr); } .mp-panel[data-panel="infra.alert-health"] > .mp-body { grid-column: 1; } }
 
+/* ---------- 인프라 6구역 (infra-view.js) ---------- */
+.iv-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); scroll-margin-top: calc(var(--console-header-height, 64px) + 12px); }
+.iv-tabs button { width: auto; min-height: 36px; margin: 0 0 -1px; padding: 6px 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--muted); font-size: var(--fs-body); font-weight: 600; }
+.iv-tabs button:hover { color: var(--ink); }
+.iv-tabs button[aria-selected="true"] { border-bottom-color: var(--blue); color: var(--blue-ink); }
+.iv-area { display: grid; gap: 12px; min-width: 0; }
+.iv-area[hidden] { display: none; }
+.iv-area > * { min-width: 0; }
+.iv-scroll { overflow-x: auto; }
+.iv-scroll + .iv-scroll { margin-top: 14px; }
+.iv-table { width: 100%; border-collapse: collapse; font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+.iv-table th, .iv-table td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; min-width: 76px; }
+.iv-table thead th { color: var(--muted); font-size: var(--fs-caption); font-weight: 600; white-space: nowrap; }
+#panel-monitor .iv-table tbody th { background: none; color: var(--ink); font-weight: 600; }
+.iv-table tbody tr:last-child > * { border-bottom: 0; }
+.iv-two { display: grid; gap: 1px; } .iv-two b { font-weight: 600; } .iv-two small { color: var(--muted); font-size: var(--fs-caption); } .iv-two.bad b { color: var(--defect-ink); }
+.iv-issues, .iv-flow, .ops-lines, .ops-core, .ops-facts, .ops-events { margin: 0; padding: 0; list-style: none; }
+.iv-issues li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.iv-issues li:first-child { padding-top: 0; border-top: 0; }
+.iv-issue-main { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; } .iv-issue-main span { font-size: var(--fs-label); }
+.iv-issue-main small, .iv-issue-meta { color: var(--muted); font-size: var(--fs-caption); }
+.iv-clear { margin: 0; } .iv-clear small { color: var(--muted); font-size: var(--fs-caption); }
+.iv-flow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.iv-flow li { display: grid; align-content: start; gap: 3px; min-width: 0; padding: 4px 12px; border-inline-start: 1px solid var(--line); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.iv-flow li:first-child { padding-inline-start: 0; border-inline-start: 0; }
+.iv-flow b { display: flex; align-items: center; gap: 6px; font-size: var(--fs-label); } .iv-flow b > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tone, var(--muted)); }
+.iv-flow span { font-size: var(--fs-label); } .iv-flow small { color: var(--tone, var(--muted)); font-size: var(--fs-caption); font-weight: 600; }
+.iv-comps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 0 28px; }
+.iv-comps section { display: grid; align-content: start; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); }
+.iv-comp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .iv-comp-head h5 { margin: 0; font-size: var(--fs-body); }
+.iv-comps dl { display: grid; gap: 3px; margin: 0; } .iv-comps dl > div { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-label); }
+.iv-comps dt { color: var(--muted); } .iv-comps dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; } .iv-comps dd.na { color: var(--muted); font-weight: 400; }
+.iv-comps section > small { color: var(--muted); font-size: var(--fs-caption); }
+@container mp (max-width: 760px) { .iv-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 0; } .iv-flow li { padding-inline-start: 0; border: 0; } .iv-issues li { grid-template-columns: auto minmax(0, 1fr) auto; } .iv-issue-meta { grid-column: 2; } }
+
+/* ---------- OPS 통합 관제 (ops-console.js): 멀리서 읽는 큰 글자, 적은 항목 ---------- */
+.ops { gap: 16px; }
+.ops-tools { display: flex; justify-content: flex-end; } .ops-tools button { width: auto; margin: 0; }
+.ops-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.ops-w2 { grid-column: span 2; } .ops-w3 { grid-column: 1 / -1; } .ops-grid > * { display: grid; min-width: 0; }
+.ops .mp-panel { align-content: start; padding: 18px 22px; } .ops .mp-head h4 { font-size: var(--fs-title); } .ops :is(.noc-note, .mp-status) { font-size: var(--fs-label); }
+.ops .mp-panel[data-panel="ops.status"] .mp-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ops-top { display: grid; grid-template-columns: minmax(260px, auto) minmax(0, 1fr); align-items: center; gap: 20px 40px; }
+.ops-state { display: grid; justify-items: start; gap: 4px; } .ops-state > span, .ops-kpi > span { color: var(--muted); font-size: var(--fs-body); }
+.ops-state strong { display: flex; align-items: center; gap: 14px; color: var(--tone, var(--ink)); font-size: clamp(2rem, 3.2vw, 3.4rem); line-height: 1.15; } .ops-state strong > i { flex: none; width: .5em; height: .5em; border-radius: 50%; background: currentColor; }
+.ops-state small, .ops-kpi small { color: var(--muted); font-size: var(--fs-body); } .ops-state button { width: auto; margin-top: 8px; }
+.ops-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 20px; }
+.ops-kpi:is([data-state="warn"], [data-state="fault"]) strong { color: var(--tone); }
+.ops-kpi { display: grid; align-content: start; gap: 2px; min-width: 0; } .ops-kpi strong { color: var(--ink); font-size: clamp(1.5rem, 2vw, 2.2rem); font-variant-numeric: tabular-nums; line-height: 1.25; overflow-wrap: anywhere; }
+.ops .iv-issues li { padding: 12px 0; font-size: var(--fs-section); } .ops .iv-issue-main span { font-size: var(--fs-body); } .ops .iv-clear { font-size: var(--fs-section); }
+.ops .iv-flow b, .ops .iv-flow span { font-size: var(--fs-section); } .ops .iv-flow small { font-size: var(--fs-body); }
+.ops-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 24px; }
+.ops-lines li { display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 2px 12px; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.ops-lines b { font-size: var(--fs-section); } .ops-lines .noc-pill { margin-right: auto; } .ops-lines span:nth-of-type(2) { flex-basis: 100%; } .ops-lines small:empty { display: none; } .ops-lines .bad { color: var(--defect-ink); font-size: var(--fs-label); }
+.ops-core { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 24px; } .ops-core + .ops-core { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ops-core li { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: var(--fs-body); } .ops :is(.ops-core, .ops-events, .ops-facts) i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--tone, var(--muted)); } .ops-core span { margin-left: auto; color: var(--tone, var(--muted)); font-weight: 600; }
+.ops-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; } .ops-charts > .noc-note { grid-column: 1 / -1; } .ops-chart svg { width: 100%; height: auto; }
+.ops-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 24px; } .ops-facts li { display: grid; align-content: start; gap: 2px; } .ops-facts span { color: var(--muted); font-size: var(--fs-label); } .ops-facts b { display: flex; align-items: center; gap: 8px; font-size: var(--fs-section); } .ops-facts small { color: var(--muted); font-size: var(--fs-label); }
+.ops-gaps { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } .ops-gaps b { font-size: var(--fs-body); } .ops-gaps [data-state="neutral"] b { color: var(--muted); font-weight: 400; }
+.ops-events li { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; font-size: var(--fs-body); } .ops-events span { min-width: 0; overflow-wrap: anywhere; } .ops-events time { margin-left: auto; flex: none; color: var(--muted); font-size: var(--fs-label); }
+@container workspace (max-width: 980px) { .ops-grid { grid-template-columns: minmax(0, 1fr); } .ops-w2 { grid-column: auto; } .ops-top { grid-template-columns: minmax(0, 1fr); } .ops-charts { grid-template-columns: minmax(0, 1fr); } }
+:root[data-ops-full] :is(.console-sidebar, .console-header, .la-open) { display: none !important; }
+:root[data-ops-full] .console-shell { grid-template-columns: minmax(0, 1fr) !important; } :root[data-ops-full] .console-shell > * { grid-column: 1 !important; }
+:root[data-ops-full] body:has(.la-open) .noc { padding-inline-end: 0; }
+
 /* 중첩 small 의 브라우저 기본 축소(.83em)로 12px 아래로 내려가던 글자 */
 :is(.noc-updated, .mp-hexrow, .mp-inc, .mp-inc-none, .noc-cell, .noc-line, .mp-panel, .acc-summary, .acc-table, .ii-keyval, .lm-summary) small { font-size: var(--fs-caption); }
 
+.iv-flow + .noc-note, .iv-scroll + .noc-note, .iv-comps + .noc-note { margin-top: 10px; }
 .noc-proc .noc-panel-head > .noc-ctx { margin: 0; }
+.ops-stack { display: grid; gap: inherit; align-content: start; }
+.ops .iv-flow + .noc-note:last-child { display: none; }
 .noc-line-select { padding-inline: 12px; }
+/* 전체 화면: 1920x1080 한 화면에 들어오도록 여백만 줄인다 (글자 크기는 유지) */
+:root[data-ops-full] .console-page-heading { display: none; }
+:root[data-ops-full] .ops, :root[data-ops-full] .ops-grid { gap: 10px; } :root[data-ops-full] .ops .mp-panel { gap: 6px; padding: 12px 20px; }
+:root[data-ops-full] .ops-tools { position: fixed; right: 16px; top: 12px; z-index: 5; opacity: .25; } :root[data-ops-full] .ops-tools:is(:hover, :focus-within) { opacity: 1; }
+:root[data-ops-full] .console-workspace { padding-block: 10px; }
