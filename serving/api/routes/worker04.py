@@ -1,0 +1,66 @@
+"""One short-lived recovery session armed by the operator on zd-control."""
+import json
+from pathlib import Path
+import ssl
+import time
+from urllib import request, error
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from deps import require_admin
+
+router = APIRouter(prefix="/automation/worker04", dependencies=[Depends(require_admin)])
+SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+BASE = "https://kubernetes.default.svc/api/v1/"
+CM = "namespaces/stage/configmaps/zd-worker04-session"
+NODE = "zd-worker-04.novalocal"
+
+
+def in_stage():
+    return (SA / "namespace").is_file() and (SA / "namespace").read_text().strip() == "stage"
+
+
+def kube(path, patch=None):
+    try:
+        req = request.Request(BASE + path, method="PATCH" if patch else "GET",
+                              data=json.dumps(patch).encode() if patch else None,
+                              headers={"Authorization": "Bearer " + (SA / "token").read_text().strip(),
+                                       "Content-Type": "application/merge-patch+json"})
+        with request.urlopen(req, timeout=4, context=ssl.create_default_context(cafile=str(SA / "ca.crt"))) as resp:
+            return json.load(resp)
+    except error.HTTPError as exc:
+        if exc.code == 409:
+            raise HTTPException(409, "다른 요청이 먼저 처리됐습니다.") from exc
+        raise HTTPException(503, "복구 세션 또는 접근 권한을 확인하세요.") from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "Kubernetes API 연결 실패") from exc
+
+
+def public(cm):
+    d = cm["data"]
+    if d["state"] in ("armed", "pending", "running") and int(d["until"]) <= time.time():
+        return {"state": "expired", "message": "세션 만료 · 실제 노드 상태를 확인하세요."}
+    return {k: d.get(k, "") for k in ("state", "message", "actor", "at", "seconds", "session")}
+
+
+@router.get("")
+def status(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return public(kube(CM))
+
+
+@router.post("/{action}", status_code=202)
+def start(action: str, request: Request, user=Depends(require_admin)):
+    if action not in ("inspect", "recover") or request.headers.get("origin") != "https://stage.zerodefect.bond":
+        raise HTTPException(403, "허용되지 않은 요청입니다.")
+    cm = kube(CM)
+    if public(cm)["state"] != "armed" or request.headers.get("x-zd-session") != cm["data"]["session"]:
+        raise HTTPException(409, "세션이 변경되었거나 이미 사용 중입니다.")
+    node = kube("nodes/" + NODE)
+    ready = next((x for x in node["status"]["conditions"] if x["type"] == "Ready"), {})
+    if action == "recover" and ready.get("status") not in ("False", "Unknown"):
+        raise HTTPException(409, "현재 NotReady 상태가 아닙니다.")
+    now = int(time.time())
+    return public(kube(CM, {"metadata": {"resourceVersion": cm["metadata"]["resourceVersion"]},
+                            "data": {"state": "pending", "message": "요청 접수", "action": action,
+                                     "actor": str(user[0]), "at": str(now), "until": str(now + 20),
+                                     "uid": node["metadata"]["uid"], "transition": ready.get("lastTransitionTime", "")}}))

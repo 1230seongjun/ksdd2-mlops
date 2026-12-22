@@ -42,6 +42,11 @@ if os.getenv("ZD_LOCAL_DEMO") == "1" and "KUBERNETES_SERVICE_HOST" not in os.env
     from routes import runner_demo
     app.include_router(runner_demo.router)
 
+if os.getenv("KUBERNETES_SERVICE_HOST"):
+    from routes import worker04
+    if worker04.in_stage():
+        app.include_router(worker04.router)
+
 alerts.register(app, get_current_user, call_training_gpu)
 # TX27: 경보 · 이벤트 → 장애 기록 동기화 (INCIDENT_SYNC_SECONDS, 0 이면 끔). 모니터링 API 의 인벤토리 캐시를 같이 쓴다.
 incidents.start_background(monitoring.inventory)
