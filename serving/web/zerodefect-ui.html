@@ -411,16 +411,18 @@
 <section id="panel-llm" class="lv" hidden aria-labelledby="console-page-title">
   <section class="lv-pane" aria-label="관련 화면">
     <div class="lv-head"><h2><span id="lv-title">지금 상황</span><small id="lv-from"></small></h2>
-      <div class="lv-tools"><button id="lv-zoom" class="secondary" type="button" hidden>확대 · 추가 설명</button><button id="lv-open" class="secondary" type="button" hidden>원래 탭에서 열기</button></div></div>
+      <div class="lv-tools"><button id="lv-zoom" class="secondary" type="button" hidden>한눈에 보기</button><button id="lv-open" class="secondary" type="button" hidden>원래 탭에서 열기</button></div></div>
     <div class="lv-view" id="lv-view"><div class="lv-panels" id="lv-panels"><div class="lv-marks" id="lv-marks" aria-hidden="true"></div></div></div>
   </section>
   <aside class="lv-chat" aria-label="질문하기">
-    <div class="lv-head"><h2>질문하기<small>번호를 누르면 왼쪽 화면의 그 자리를 보여 줍니다</small></h2></div>
+    <div class="lv-head"><h2><span id="lv-ctitle">질문하기</span><small id="lv-csub">번호를 누르면 그 자리를 보여 줍니다</small></h2>
+      <div class="lv-tools"><button id="lv-hist-open" class="secondary" type="button" aria-expanded="false" aria-controls="lv-hist">대화 기록</button></div></div>
     <div class="lv-log" id="lv-log" role="log" aria-label="대화 내용" tabindex="0"></div>
+    <div class="lv-hist" id="lv-hist" hidden></div>
     <form class="lv-form" id="lv-form"><input name="q" type="text" maxlength="300" placeholder="예: 1번 라인 어때?" aria-label="질문" autocomplete="off"><button class="primary" type="submit">보내기</button></form>
   </aside>
-  <aside class="lv-detail" id="lv-detail" role="dialog" aria-label="추가 설명">
-    <div class="lv-head" id="lv-drag" title="잡아서 옮기기 · 두 번 누르면 제자리로"><h3>추가 설명<small id="lv-dtitle"></small></h3>
+  <aside class="lv-detail" id="lv-detail" role="dialog" aria-label="한눈에 보기">
+    <div class="lv-head" id="lv-drag" title="잡아서 옮기기 · 두 번 누르면 제자리로"><h3>한눈에 보기<small id="lv-dtitle"></small></h3>
       <div class="lv-tools"><button id="lv-close" class="secondary" type="button">닫기</button></div></div>
     <div class="lv-dbody" id="lv-dbody"></div>
   </aside>

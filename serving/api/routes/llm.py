@@ -47,6 +47,7 @@ LLM_DEADLINE = min(LLM_TIMEOUT, 50)   # 다시 쓰기까지 합친 시간. nginx
 LLM_STREAM_LIMIT = 180              # 스트리밍 답변 전체 상한(초). 조각 사이 간격은 LLM_DEADLINE 으로 따로 막는다
 TELEMETRY_STALE_SECONDS = 30
 USAGE_LIMIT = 0.8                    # CPU · 메모리 · 저장 공간 확인 필요 기준 (관제 화면의 저장 공간 기준과 같음)
+LOG_ROWS = 50                        # 대화 기록 화면이 한 번에 읽는 질문 수
 NO_STANDARD = {"검사 합계", "판정 대기", "접수 / 처리"}   # 정상 · 비정상을 가르는 기준이 없는 값: LLM 에 '정상'이라고 주지 않는다
 MAX_PROMPT_LINES = 20                # LLM 컨텍스트(4096 토큰)를 넘지 않게
 
@@ -139,6 +140,10 @@ RANK = {"ok": 0, "unknown": 1, "warn": 2, "bad": 3}
 LEVEL_LABEL = {"ok": "정상", "unknown": "수집 불가", "warn": "확인 필요", "bad": "위험"}
 LINE_STATE = {"running": "수신 중", "silent": "수신 없음", "stopped": "정지"}
 LINE_STATES = ("running", "stopped", "silent")      # 달라진 점 비교용 번호
+INCIDENT_STAGES = (("접수", ("intake", "outbox")), ("대기열", ("publisher", "queue")), ("검사 처리", ("consumer", "model")), ("결과 저장", ("result",)))
+# 패널 → 같이 보여 줄 그림 (llm-visual.js). 값을 못 읽었으면 그림 없이 표로 보여 준다
+PANEL_VISUAL = {"production-process": "lines", "production-kpi": "lines", "production-quality-trend": "lines", "production-pending": "pending",
+                "infra-pipeline": "flow", "infra-incidents": "incident", "infra-overview": "nodes", "model-deploy": "trial", "retrain-flow": "steps"}
 PROCESSING_STATES = ("ok", "delayed", "stalled")
 PROCESSING_LABEL = ("원활", "지연", "멈춤 의심")
 
@@ -251,7 +256,27 @@ def _lines_summary(user: tuple[int, str], line: str | None, topic: str = "lines"
                    f"{code}.processing": PROCESSING_STATES.index("ok" if row["processing_state"] == "idle" else row["processing_state"])}
         if row["processed"] >= alerts.DEFECT_MIN_COUNT:   # 몇 건 안 되는 검사의 비율은 크게 흔들려 비교하지 않는다
             values[f"{code}.defect_rate"] = row["defects"] / row["processed"] * 100
-    return _summary(topic, title, facts, notes, count=trouble, values=values)
+    names = [{"line": r["line"], "name": _line_label(r["line"])} for r in rows]
+    visuals = {
+        "lines": {"kind": "lines", "limit": alerts.DEFECT_RATE * 100, "minutes": LINE_WINDOW_MINUTES, "rows": [
+            {**n, "state": r["state"], "processed": r["processed"], "defects": r["defects"], "pending": r["reviews"],
+             "rate": r["defects"] / r["processed"] * 100 if r["processed"] else None} for n, r in zip(names, rows)]},
+        "pending": {"kind": "pending", "rows": [{**n, "count": r["reviews"]} for n, r in zip(names, rows)]}}
+    return {**_summary(topic, title, facts, notes, count=trouble, values=values), "visuals": visuals}
+
+
+def _incident_visual(opened: list[dict]) -> dict[str, Any]:
+    """진행 중 장애 그림: 가장 심각한 것 하나와 영향받은 단계."""
+    if not opened:
+        return {"kind": "incident", "count": 0}
+    first = next((i for i in opened if i["severity"] == "critical"), opened[0])
+    started = first["started_at"]
+    started = datetime.fromisoformat(started) if isinstance(started, str) else started
+    hit = {*((first.get("impact") or {}).get("stages") or []), first.get("stage")}
+    stages = [{"label": label, "hit": bool(hit & set(ids))} for label, ids in INCIDENT_STAGES]
+    return {"kind": "incident", "count": len(opened), "severity": first["severity"], "title": first["title"],
+            "minutes": round((datetime.now(timezone.utc) - started).total_seconds() / 60),
+            "stages": stages if any(s["hit"] for s in stages) else [], "others": [i["title"] for i in opened if i is not first][:3]}
 
 
 def _pipeline_risk(user: tuple[int, str], line: str | None) -> dict[str, Any]:
@@ -317,6 +342,9 @@ def _pipeline_risk(user: tuple[int, str], line: str | None) -> dict[str, Any]:
     # 버튼 배지: 장애 수. 장애로 기록되지 않았어도 위험이면 1
     body["stage"] = suspect["id"] if suspect else "queue"   # 파이프라인 그림에서 눌러 둘 단계
     body["count"] = max(len(opened or []), int(body["level"] in ("warn", "bad")))
+    body["visuals"] = {**rows["visuals"], **({} if opened is None else {"incident": _incident_visual(opened)})} if "visuals" in rows else {}
+    if None not in (queue, intake, done):
+        body["visuals"]["flow"] = {"kind": "flow", "intake": intake, "done": done, "queue": queue, "limit": observability.QUEUE_LIMIT}
     return body
 
 
@@ -336,15 +364,17 @@ def _resources_summary() -> dict[str, Any]:
     if nodes:
         ready = sum(n["ready"] for n in nodes)
         pressure = [f"{n['name']} {', '.join(n['pressure'])}" for n in nodes if n["pressure"]]
-        facts.append(_fact("노드", f"{ready} / {len(nodes)} 준비됨", "bad" if ready < len(nodes) else "warn" if pressure else "ok", ["area.node"]))
+        facts.append(_fact("노드", f"{ready} / {len(nodes)} 준비됨", "bad" if ready < len(nodes) else "warn" if pressure else "ok", ["fact.node.Ready 노드", "area.node"]))
         notes += [f"준비되지 않은 노드: {n['name']}" for n in nodes if not n["ready"]] + [f"노드 자원 압박: {p}" for p in pressure]
     else:
         facts.append(_fact("노드", None))
 
-    used = usage.get("nodes") or {}
+    used, by_node = usage.get("nodes") or {}, {}
     for label, use_key, total_key in (("CPU", "cpu_cores", "allocatable_cpu_cores"), ("메모리", "memory_bytes", "allocatable_memory_bytes")):
         ratios = {n["name"]: _ratio(used.get(n["name"], {}).get(use_key), n[total_key]) for n in nodes or []}
         ratios = {name: value for name, value in ratios.items() if value is not None}
+        for name, value in ratios.items():
+            by_node.setdefault(name, {})["cpu" if label == "CPU" else "memory"] = value * 100
         values["cpu" if label == "CPU" else "memory"] = max(ratios.values()) * 100 if ratios else None
         if not ratios:
             facts.append(_fact(label, None))
@@ -353,7 +383,7 @@ def _resources_summary() -> dict[str, Any]:
         total = sum(used[n["name"]][use_key] for n in measured) / sum(n[total_key] for n in measured)
         top = max(ratios, key=ratios.get)
         facts.append(_fact(label, f"평균 {total * 100:.0f}% · 최고 {ratios[top] * 100:.0f}%", "warn" if ratios[top] >= USAGE_LIMIT else "ok",
-                           ["area.node"], f"확인 기준: 한 노드라도 {USAGE_LIMIT * 100:.0f}% 이상"))
+                           [f"fact.node.{label} 사용량", "area.node"], f"확인 기준: 한 노드라도 {USAGE_LIMIT * 100:.0f}% 이상"))
         notes.append(f"{label} 사용률이 가장 높은 노드: {top} {ratios[top] * 100:.0f}%")
 
     values["pods"] = None
@@ -380,7 +410,12 @@ def _resources_summary() -> dict[str, Any]:
                            ["area.store"], f"확인 기준 {USAGE_LIMIT * 100:.0f}% 이상"))
     else:
         facts.append(_fact("저장 공간", None))
-    return _summary("resources", "서버 자원", facts, notes, values=values)
+    visuals = {}
+    if rows := [{"name": name.split(".")[0], **v} for name, v in by_node.items() if len(v) == 2]:
+        visuals["nodes"] = {"kind": "nodes", "limit": USAGE_LIMIT * 100, "basis": "노드 용량", "rows": rows}
+    if ratios:
+        visuals["storage"] = {"kind": "storage", "limit": USAGE_LIMIT * 100, "ratio": values["storage"]}
+    return {**_summary("resources", "서버 자원", facts, notes, values=values), "visuals": visuals}
 
 
 def _training_summary() -> dict[str, Any]:
@@ -396,7 +431,7 @@ def _training_summary() -> dict[str, Any]:
             if trial:   # 기준을 통과한 뒤에는 저장된 결과를 쓴다 (화면과 같은 값)
                 live = (trial["result"], []) if retrain_canary.passed(trial) else retrain_canary.compare(conn, trial)
         found, notes, title = llm_focus.training_facts(runs, rollouts, live, schedules, now)
-        return _summary("training", title, [_fact(*f) for f in found], notes)
+        return {**_summary("training", title, [_fact(*f) for f in found], notes), "visuals": llm_focus.training_visuals(runs, rollouts, live, now)}
     except psycopg.errors.UndefinedTable:
         return _summary("training", "재학습 일정 기능이 꺼진 환경", [_fact("재학습", None)], ["이 환경에는 재학습 기록이 없다."])
     except Exception as exc:
@@ -421,7 +456,10 @@ def _add_target(bodies: list[dict[str, Any]], targets: dict[str, str], inventory
     body = next((b for b in bodies if b["topic"] == "resources"), None)
     if not targets or body is None:
         return "ok"
-    found, notes = llm_focus.target_facts(targets, inventory, monitoring._cached("usage", 15, k8s_inventory.collect_usage))
+    usage = monitoring._cached("usage", 15, k8s_inventory.collect_usage)
+    found, notes = llm_focus.target_facts(targets, inventory, usage)
+    # 대상의 그림을 못 만들면 클러스터 전체 그림도 띄우지 않는다 (대상의 값으로 읽힌다)
+    body["visuals"] = {"nodes": llm_focus.target_usage(targets, inventory, usage)}
     facts = [_fact(*f, anchors=llm_focus.target_anchors(f[0], targets, inventory)) for f in found]
     for f in body["facts"]:   # 클러스터 전체 값을 대상의 값으로 읽지 않게 이름을 분명히 한다
         if f["label"] in ("CPU", "메모리"):
@@ -639,7 +677,9 @@ def read_facts(response: Response, topic: Topic, line: str | None = None,
                user: tuple[int, str] = Depends(get_current_user)):
     """판정 + 숫자. LLM 을 부르지 않아 바로 나온다 (버튼 배지도 topic=risk 의 count 를 쓴다)."""
     response.headers["Cache-Control"] = "no-store"
-    return _collect(topic, user, line or None)
+    body = _collect(topic, user, line or None)
+    body.pop("visuals", None)   # 그림 값은 AI 분석 탭(analyze)만 쓴다
+    return body
 
 
 def _answer(messages: list[dict[str, str]]) -> str:
@@ -681,6 +721,39 @@ def _save_log(user: tuple[int, str], kind: str, line: str | None, question: str,
                          " VALUES (%s, %s, %s, %s, %s, %s, %s)", (user[0], kind, line, question, answer, status, error))
     except Exception as e:
         log.warning("LLM 기록 저장 실패: %s", type(e).__name__)
+
+
+@router.get("/llm/logs")
+def read_logs(response: Response, user: tuple[int, str] = Depends(get_current_user)):
+    """내가 한 질문과 답변 (최근 것부터). 다른 사람의 기록은 관리자에게도 보이지 않는다."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        with db.connect_db() as conn, conn.cursor(row_factory=dict_row) as cur:
+            rows = cur.execute("SELECT created_at, question, answer, status, error FROM llm_logs WHERE user_id = %s AND kind = 'analyze'"
+                               " ORDER BY created_at DESC LIMIT %s", (user[0], LOG_ROWS)).fetchall()
+    except psycopg.Error as e:
+        log.warning("LLM 기록 조회 실패: %s", type(e).__name__)
+        raise HTTPException(503, "대화 기록을 불러오지 못했습니다.") from e
+    return {"logs": rows}
+
+
+def _visual(found: dict[str, Any], bodies: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """첫 화면에 맞는 그림의 값. 여러 라인을 물었으면 그 라인만 남긴다. 화면에 있는 라인만 고르게 선택도 함께 맞춘다."""
+    visuals: dict[str, Any] = {}
+    for b in bodies:
+        visuals = b.pop("visuals", {}) | visuals
+    asked, rows = set(found["lines"]), (visuals.get("lines") or {}).get("rows", [])
+    known = [r["line"] for r in rows if r["line"] in asked]
+    for p in found["panels"]:
+        if "lines" in p["selection"]:
+            p["selection"]["lines"] = known
+            if not known:
+                del p["selection"]["lines"]
+    for v in (visuals.get("lines"), visuals.get("pending")):
+        if v and known:
+            v["rows"] = [r for r in v["rows"] if r["line"] in asked]
+    kinds = ("storage" if p["selection"].get("area") == "store" else PANEL_VISUAL.get(p["key"]) for p in found["panels"])
+    return next((visuals[k] for k in kinds if visuals.get(k)), None)
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -772,7 +845,7 @@ def analyze_status(
         # 질문에서 읽은 라인이 없거나 볼 수 없는 라인이면 라인을 좁히지 않고 그 선택도 지운다 (없는 라인과 같은 답)
         found["panels"] = [{**p, "selection": {k: v for k, v in p["selection"].items() if k != "line"}}
                            for p in found["panels"] if p["key"] != "production-process"]
-        found["line"] = None
+        found["line"], found["lines"] = None, []
         bodies = [_collect(topic, user, None) for topic in found["topics"]]
     target_level = _add_target(bodies, found["targets"], inventory)
     # 이유를 물었거나 대상이 정상이 아닐 때만 단서를 찾는다 (정상인데 지나간 에러 로그를 원인처럼 말하지 않게)
@@ -782,6 +855,7 @@ def analyze_status(
     for p in found["panels"]:
         if stage and p["key"] == "infra-pipeline":
             p["selection"]["stage"] = stage
+    visual = _visual(found, bodies)
     numbered = _number_facts(bodies)
     ask = f"질문: {question}\n질문에 대한 답으로 끝내십시오. 질문한 값이 위 데이터에 없을 때만 어떤 값이 없는지 한 문장으로 말하십시오." if question else "위 데이터를 바탕으로 현재 상황을 설명해 주십시오."
     trouble = any(n.startswith(("문제 파드", "진행 중 장애")) for b in bodies for n in b["notes"])
@@ -790,7 +864,7 @@ def analyze_status(
               + (ROLE_PROMPT if role else "") + (CAUSE_PROMPT if asks_cause else ""))
     messages = [{"role": "system", "content": system},
                 {"role": "user", "content": _fit_prompt(system, bodies, req.cite, role, clues, ask)}]
-    focus = {"panels": found["panels"], "topics": found["topics"], "matched": found["matched"], "facts": numbered,
+    focus = {"panels": found["panels"], "topics": found["topics"], "matched": found["matched"], "facts": numbered, "visual": visual,
              "generated_at": time.time()}
     record = lambda answer, status, error: _save_log(user, "analyze", line, question or TOPIC_LABELS[req.topic], answer, status, error)
     return StreamingResponse(_stream_answer(messages, bodies[0] if req.topic else None, record, focus), media_type="text/event-stream",
