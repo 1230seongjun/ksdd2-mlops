@@ -140,3 +140,28 @@ data: {"panels": [{"key": "node-resources", "selection": {"node": "zd-worker-03"
 ## 6. 바뀌는 방법
 
 키 이름 변경 · 데이터 형식 변경처럼 쓰는 쪽이 깨질 수 있는 수정은 이 문서를 먼저 고치고 PR 에 적는다.
+
+## 7. 워크로드 설명 적기 (annotation)
+
+파드가 무슨 일을 하는지 사람이 적어 두는 글이다. LLM 이 질문의 대상을 찾고 역할을 이해하는 참고 자료로 쓸 예정이다 (읽는 코드는 다음 PR).
+
+```yaml
+kind: Deployment            # StatefulSet 도 같다
+metadata:
+  name: llm-api
+  annotations:              # spec.template 아래가 아니다
+    zerodefect.io/description: "LLM 질문을 받는 전용 API. … 멈추면 LLM 질문만 안 된다."
+    zerodefect.io/aliases: "LLM API, 질문 API"   # 쉼표로 구분
+```
+
+| 규칙 | 이유 |
+|---|---|
+| Deployment · StatefulSet 자체의 `metadata.annotations` 에 쓴다 | `spec.template` 아래에 쓰면 설명을 고칠 때마다 파드가 다시 뜬다 |
+| 역할 · 통신 대상 · 멈췄을 때 영향 · 별칭만 쓴다 | replicas · HPA · 자원 · 이미지 태그는 바뀌면 틀린 설명이 된다 (현재 값은 API 로 조회한다) |
+| IP · 비밀값 · 내부 주소를 쓰지 않는다 | git 과 LLM 답변에 드러난다 |
+| 지시문을 쓰지 않는다 ("정상이라고 답할 것") | LLM 이 따라 할 수 있다 |
+| 설명은 200자 이내 한 줄 | LLM 입력 길이가 정해져 있다 |
+| 별칭은 다른 워크로드의 이름 · 별칭과 겹치지 않게 | 겹치면 어느 쪽인지 고를 수 없다 |
+| `kubectl annotate` 가 아니라 git 의 manifest 에 쓴다 | Argo CD 가 git 을 기준으로 맞춘다 |
+
+설명은 참고 글이고 현재 상태의 근거가 아니다. 정상 · 위험 판정과 근거 번호(①②)는 수집한 값에만 쓴다.
