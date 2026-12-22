@@ -121,14 +121,28 @@ def test_workload_facts_count_only_its_live_pods():
     assert [f[1] for f in facts] == ["1 / 2 준비됨", None, None]   # 못 읽은 값은 0 이 아니라 수집 불가
 
 
+def test_room_is_calculated_from_limits():
+    inventory = {"workloads": [{"name": "chat", "ready": 2, "desired": 2, "limits": {"cpu": 6, "memory": 4 * 2**30}}],
+                 "pods": [pod("chat-7d9f-aaa", "chat-7d9f"), pod("chat-7d9f-bbb", "chat-7d9f")]}
+    usage = {"pods": {f"chat-7d9f-{x}": {"cpu_cores": 0.6, "memory_bytes": 2**30} for x in ("aaa", "bbb")}}
+    facts = dict(f[:2] for f in llm_focus.target_facts({"workload": "chat"}, inventory, usage)[0])
+    assert facts["chat 여유"] == "CPU 10.80코어 남음 (제한 12코어의 10% 사용) · 메모리 6.0GiB 남음 (제한 8.0GiB의 25% 사용)"
+
+
+def test_server_question_uses_resources_only():
+    result = llm_focus.focus("지금 서버 상태를 수치로 알려줘", admin=True, inventory=CLUSTER)
+    assert (keys(result), result["topics"]) == (["node-resources"], ["resources"])
+    assert keys(llm_focus.focus("대화 서버 어때?", admin=True, inventory=CLUSTER)) == ["pods"]
+
+
 def test_node_pod_and_volume_facts():
     inventory = {
-        "nodes": [{"name": "node-a.example", "ready": True, "pressure": [], "allocatable_cpu_cores": 4, "allocatable_memory_bytes": 100}],
+        "nodes": [{"name": "node-a.example", "ready": True, "pressure": [], "allocatable_cpu_cores": 4, "allocatable_memory_bytes": 10 * 2**30}],
         "pods": [pod("store-0", "store", "pending", kind="StatefulSet")],
         "pvcs": [{"name": "photo-data", "phase": "Bound", "capacity": "10Gi", "requested": "10Gi"}]}
-    usage = {"nodes": {"node-a.example": {"cpu_cores": 1, "memory_bytes": 90}}}
+    usage = {"nodes": {"node-a.example": {"cpu_cores": 1, "memory_bytes": 9 * 2**30}}}
     facts = lambda **t: llm_focus.target_facts(t, inventory, usage)[0]   # noqa: E731
-    assert facts(node="node-a.example") == [("node-a 상태", "준비됨", "ok"), ("node-a CPU", "25% 사용", "ok"), ("node-a 메모리", "90% 사용", "warn")]
+    assert facts(node="node-a.example") == [("node-a 상태", "준비됨", "ok"), ("node-a CPU", "25% 사용 · 3.0코어 남음", "ok"), ("node-a 메모리", "90% 사용 · 1.0GiB 남음", "warn")]
     assert facts(pod="store-0")[0] == ("store-0 상태", "시작 대기", "warn")
     assert facts(pvc="photo-data") == [("photo-data 볼륨", "연결됨 · 크기 10Gi", "ok")]
     assert facts() == []

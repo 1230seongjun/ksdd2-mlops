@@ -72,8 +72,8 @@ SYSTEM_PROMPT = """너는 ZeroDefect 제조 표면 결함 검사 현장의 운�
 - 라인 5개(초당 약 5.0건 접수)일 때 모델 서버 3대는 초당 4.4건으로 대기가 쌓이고, 4대는 초당 5.0~5.9건으로 안정적이다
 
 [답변 형식]
-- 먼저 상황을 1~3문장으로 설명한다. 수치를 그대로 다시 나열하지 않는다.
-- 할 일이 있을 때만 번호를 붙여 최대 3가지를 쓴다. 정상이면 쓰지 않는다.
+- 먼저 질문에 바로 답하고 상황을 1~3문장으로 설명한다. 수치를 전부 나열하지 말고 판단에 필요한 것만 쓴다. 질문이 수치를 물으면 그 수치를 답한다.
+- 할 일이 있을 때만 번호를 붙여 최대 3가지를 쓴다. 정상이거나 질문과 관계없는 일이면 쓰지 않는다.
 - 생산라인은 line-01 처럼 쓴다.
 - 제목이나 굵은 글씨 같은 꾸밈은 쓰지 않는다."""
 # LLM 탭(cite=true): 데이터 줄 앞의 번호로 근거를 짚게 한다. 화면이 그 번호를 패널 위 위치와 잇는다
@@ -375,6 +375,9 @@ def _add_target(bodies: list[dict[str, Any]], targets: dict[str, str], inventory
         return "ok"
     found, notes = llm_focus.target_facts(targets, inventory, monitoring._cached("usage", 15, k8s_inventory.collect_usage))
     facts = [_fact(*f) for f in found]
+    for f in body["facts"]:   # 클러스터 전체 값을 대상의 값으로 읽지 않게 이름을 분명히 한다
+        if f["label"] in ("CPU", "메모리"):
+            f["label"] = f"노드 전체 {f['label']}"
     target_level = max(["ok", *(f["level"] for f in facts)], key=RANK.__getitem__)
     level = max(body["level"], target_level, key=RANK.__getitem__)
     body.update(facts=facts + body["facts"], notes=notes + body["notes"], level=level, level_label=LEVEL_LABEL[level])
@@ -727,7 +730,7 @@ def analyze_status(
     asks_cause = bool(found["targets"]) and (llm_focus.wants_cause(question) or target_level in ("warn", "bad"))
     clues = _cause_clues(found["targets"], inventory) if asks_cause else []
     numbered = _number_facts(bodies)
-    ask = f"질문: {question}\n위 데이터로 답할 수 없을 때만 확인할 수 없다고 답하십시오. 답할 수 있으면 확인할 수 없는 정보가 있는지 없는지는 언급하지 마십시오." if question else "위 데이터를 바탕으로 현재 상황을 설명해 주십시오."
+    ask = f"질문: {question}\n질문에 대한 답으로 끝내십시오. 질문한 값이 위 데이터에 없을 때만 어떤 값이 없는지 한 문장으로 말하십시오." if question else "위 데이터를 바탕으로 현재 상황을 설명해 주십시오."
     system = (SYSTEM_PROMPT + (CITE_PROMPT if req.cite else "") + (TARGET_PROMPT if found["targets"] else "")
               + (ROLE_PROMPT if role else "") + (CAUSE_PROMPT if asks_cause else ""))
     messages = [{"role": "system", "content": system},

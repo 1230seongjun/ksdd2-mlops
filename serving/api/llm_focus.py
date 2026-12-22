@@ -19,7 +19,7 @@ RULES = (
     ("quality-trend", "lines", r"불량"),
     ("review-queue", "lines", r"판정|재검토|미분류|검토\s*대기"),
     ("pipeline", "risk", r"큐|queue|대기열|처리\s*대기|지연|느려|느림|처리량|병목|적체"),
-    ("node-resources", "resources", r"메모리|cpu|노드|node|자원|리소스|worker|워커|gpu"),
+    ("node-resources", "resources", r"메모리|cpu|노드|node|자원|리소스|worker|워커|gpu|서버"),
     ("storage", "resources", r"저장|디스크|disk|용량|스토리지|pvc?\b|볼륨"),
     ("pods", "resources", PODS),
     ("incidents", "risk", r"장애|고장|복구|incident"),
@@ -118,6 +118,17 @@ def _usage_text(usages: list[dict]) -> str | None:
     return f"CPU {sum(u['cpu_cores'] for u in usages):.2f}코어 · 메모리 {sum(u['memory_bytes'] for u in usages) / 2**30:.1f}GiB"
 
 
+def _room_text(usages: list[dict], limits: dict | None) -> str | None:
+    """파드 제한(limits)까지 남은 양. LLM 이 직접 빼고 나누면 틀리기 쉬워 여기서 계산한다. 제한이 없으면 None."""
+    cpu, memory = ((limits or {}).get(k) or 0 for k in ("cpu", "memory"))
+    if not usages or not cpu or not memory:
+        return None
+    cpu, memory = cpu * len(usages), memory * len(usages)
+    used_cpu, used_memory = sum(u["cpu_cores"] for u in usages), sum(u["memory_bytes"] for u in usages)
+    return (f"CPU {max(0, cpu - used_cpu):.2f}코어 남음 (제한 {cpu:g}코어의 {used_cpu / cpu * 100:.0f}% 사용) · "
+            f"메모리 {max(0, memory - used_memory) / 2**30:.1f}GiB 남음 (제한 {memory / 2**30:.1f}GiB의 {used_memory / memory * 100:.0f}% 사용)")
+
+
 def _belongs(pod: dict, workload: str) -> bool:
     """파드의 주인이 그 워크로드인지. Deployment 의 파드는 ReplicaSet('이름-해시')이 주인이다."""
     owner = pod.get("owner") or {}
@@ -142,9 +153,10 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
         name, used = node["name"].split(".")[0], node_usage.get(node["name"]) or {}
         state = "준비됨" if node["ready"] else "준비 안 됨"
         facts.append((f"{name} 상태", " · ".join([state, *node["pressure"]]), "bad" if not node["ready"] else "warn" if node["pressure"] else "ok"))
-        for label, use_key, total_key in (("CPU", "cpu_cores", "allocatable_cpu_cores"), ("메모리", "memory_bytes", "allocatable_memory_bytes")):
+        for label, use_key, total_key, unit, size in (("CPU", "cpu_cores", "allocatable_cpu_cores", "코어", 1),
+                                                      ("메모리", "memory_bytes", "allocatable_memory_bytes", "GiB", 2**30)):
             ratio = used[use_key] / node[total_key] if use_key in used and node.get(total_key) else None
-            facts.append((f"{name} {label}", None if ratio is None else f"{ratio * 100:.0f}% 사용", "warn" if ratio is not None and ratio >= USAGE_WARN else "ok"))
+            facts.append((f"{name} {label}", None if ratio is None else f"{ratio * 100:.0f}% 사용 · {max(0, node[total_key] - used[use_key]) / size:.1f}{unit} 남음", "warn" if ratio is not None and ratio >= USAGE_WARN else "ok"))
         if node.get("unschedulable"):
             notes.append(f"{name}: 새 파드 배치가 막혀 있음")
 
@@ -164,7 +176,10 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
             # 끝난 파드(노드 재시작 뒤 남은 기록 등)는 지금 상태가 아니므로 뺀다
             pods = [p for p in inventory.get("pods") or [] if _belongs(p, name) and p["health"] not in ("succeeded", "failed")]
             facts.append((f"{name} 재시작", f"누적 {sum(p['restarts'] for p in pods)}회" if pods_known else None, "ok"))
-            facts.append((f"{name} 사용량", _usage_text([pod_usage[p["name"]] for p in pods if p["name"] in pod_usage]), "ok"))
+            usages = [pod_usage[p["name"]] for p in pods if p["name"] in pod_usage]
+            facts.append((f"{name} 사용량", _usage_text(usages), "ok"))
+            if room := _room_text(usages, workload.get("limits")):
+                facts.append((f"{name} 여유", room, "ok"))
             notes += [f"{p['name']}: {HEALTH_LABEL.get(p['health'], p['health'])}" + (f" ({p['reason']})" if p.get("reason") else "")
                       for p in pods if p["health"] != "running"][:3]
             notes += _last_exits(pods)
@@ -249,6 +264,9 @@ def focus(question: str, *, admin: bool, topic: str | None = None, inventory: di
         return {"panels": [{"key": k, "selection": {}} for k in TOPIC_PANELS[topic]], "topics": [topic], "line": None, "matched": [], "targets": {}}
     q = question.lower()
     line = line_of(q)
+    targets, words = targets_of(question, inventory) if admin and inventory else ({}, [])
+    for word in words:   # '모델 서버' 의 '서버' 처럼 이름에 든 말은 키워드로 다시 세지 않는다
+        q = q.replace(word, " ")
     panels, topics, matched = [], [], []
     if line:
         panels.append({"key": "line-status", "selection": {"line": line}})
@@ -262,7 +280,6 @@ def focus(question: str, *, admin: bool, topic: str | None = None, inventory: di
         matched.append(m.group(0))
         if subject not in topics:
             topics.append(subject)
-    targets, words = targets_of(question, inventory) if admin and inventory else ({}, [])
     for kind, name in targets.items():
         key = TARGET_PANELS[kind]
         panel = next((p for p in panels if p["key"] == key), None)
