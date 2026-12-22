@@ -29,7 +29,7 @@
       // 예전 장애 기록의 '토폴로지' 보기는 인프라 패널이다 (DB 에 저장된 target 호환)
       const monitorViewOf = name => monitorViews.find(view => view.name === (name === "topology" ? "infra" : name));
       // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
-      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "monitor-panels.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"] };
+      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "monitor-panels.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"], alerts: ["alert-admin.js"] };
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
         .then(() => LAZY[name].reduce((ready, file) => ready.then(() => ZeroDefectQuery.script(`./assets/zerodefect-ui/${file}`)), Promise.resolve()));
       // 패널 등록부: 모니터링 탭을 안 열었어도 다른 화면(LLM 분석)이 패널 코드를 불러올 수 있게 한다 (권한 검사는 같다)

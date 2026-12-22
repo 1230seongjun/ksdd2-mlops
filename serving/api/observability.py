@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -137,6 +138,28 @@ def collect_prometheus():
         } for a in alerts],
         "alert_rules": None if rules is None else sum(len(g.get("rules", [])) for g in rules),
     }
+
+
+def alert_rules():
+    """알림 관리 화면 (읽기 전용): Prometheus 경보 규칙 · 지금 상태 · Alertmanager 연결. 규칙 원본은 Git(infra/service/monitoring/alert-rules.yml)."""
+    try:
+        groups = _prom("/api/v1/rules", type="alert")["groups"]
+    except Exception as exc:
+        return {"source": _unavailable(f"Prometheus 연결 실패 ({type(exc).__name__})"), "rules": None, "alertmanagers": None}
+    managers = _safe(lambda: _prom("/api/v1/alertmanagers"))
+    rules = []
+    for g in groups:
+        for r in g.get("rules", []):
+            labels, ann, active = r.get("labels", {}), r.get("annotations", {}), r.get("alerts", [])
+            rules.append({
+                "group": g.get("name"), "file": g.get("file"), "name": r.get("name"), "severity": labels.get("severity"), "labels": labels,
+                "expr": r.get("query"), "for_seconds": r.get("duration"), "summary": ann.get("summary"), "description": ann.get("description"),
+                "health": r.get("health"), "last_error": r.get("lastError") or None, "state": r.get("state"),
+                "last_evaluation": r.get("lastEvaluation"), "evaluation_ms": round(r.get("evaluationTime", 0) * 1000, 2),
+                "active": [{"state": a.get("state"), "active_at": a.get("activeAt"), "labels": a.get("labels", {}), "value": a.get("value")} for a in active],
+            })
+    return {"source": {"status": "ok"}, "generated_at": datetime.now(timezone.utc).isoformat(), "rules": rules,
+            "alertmanagers": None if managers is None else {"active": len(managers.get("activeAlertmanagers", [])), "dropped": len(managers.get("droppedAlertmanagers", []))}}
 
 
 def _safe(fn, *args):

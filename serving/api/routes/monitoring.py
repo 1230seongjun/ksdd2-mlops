@@ -70,6 +70,12 @@ async def monitoring_overview(user: tuple[int, str] = Depends(require_admin)):
     return await run_in_threadpool(observability.overview)
 
 
+@router.get("/monitoring/alert-rules")
+async def monitoring_alert_rules(user: tuple[int, str] = Depends(require_admin)):
+    """알림 관리 (읽기 전용): 경보 규칙 · 상태 · Alertmanager 연결. 규칙 수정 · 무음은 이 API 에 없다 (승인 전)."""
+    return await run_in_threadpool(_cached, "alert-rules", 15, observability.alert_rules)
+
+
 @router.get("/monitoring/kubernetes")
 async def monitoring_kubernetes(user: tuple[int, str] = Depends(require_admin)):
     return await run_in_threadpool(inventory)
