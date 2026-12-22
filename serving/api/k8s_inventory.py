@@ -8,12 +8,16 @@
 - 통신 경로: EndpointSlice(설정상 연결)와 Hubble Flow(실제 관측, Prometheus hubble_* 지표)를 구분한다. 관계 그림은 화면이 같은 인벤토리로 그린다.
 파서는 K8s 응답 dict 만 받는 순수 함수라 fixture 로 검증한다 (tests/api/tx24-k8s-inventory.py).
 """
+import logging
 import os
+import re
 import time
 from datetime import datetime, timezone
 
 from observability import _k8s_context, _get, _quantity, _safe, _prom, _http_reason
 from resilience import parse_pdbs, pod_requests, workload_facts
+
+log = logging.getLogger("k8s.inventory")
 
 VIRTUAL_IFACES = r"lo|veth.*|lxc.*|cilium.*|docker.*|br-.*|flannel.*|cni.*|vxlan.*|tunl.*|kube-.*|genev.*|virbr.*"
 NODE_RX = f'sum by (instance) (rate(node_network_receive_bytes_total{{device!~"{VIRTUAL_IFACES}"}}[2m]))'
@@ -108,6 +112,31 @@ def pod_health(pod):
     return {"Pending": "pending", "Failed": "failed", "Succeeded": "succeeded"}.get(pod["phase"], "not_ready")
 
 
+# 사람이 적은 워크로드 설명 (작성 규칙: docs/monitoring-panel-contract.md 7장)
+# annotation 은 이 두 키만 읽는다. last-applied-configuration 에는 env 까지 들어 있어 통째로 넘기지 않는다
+NOTE_DESCRIPTION, NOTE_ALIASES = "zerodefect.io/description", "zerodefect.io/aliases"
+NOTE_LIMIT, ALIAS_LIMIT = 200, 10
+NOTE_HIDDEN = re.compile(
+    r"[a-z][a-z0-9+.-]*://\S+"                                                      # URL
+    r"|(?:password|passwd|token|secret|api[_-]?key|비밀번호|비번|토큰)\s*[=:]\s*\S+"   # 비밀값 형태
+    r"|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\d)(?::\d+)?"                          # IPv4
+    r"|(?<![0-9a-z:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])"            # IPv6
+    r"|(?<![a-z0-9])[a-z0-9][a-z0-9.-]*:\d{2,5}(?!\d)", re.IGNORECASE)            # host:port
+_note_warned = set()
+
+
+def workload_note(name, annotations):
+    """{"description", "aliases"}. 한 줄 · 200자로 줄이고 IP · 주소 · 비밀값처럼 보이는 부분은 가린다."""
+    raw = " ".join((annotations.get(NOTE_DESCRIPTION) or "")[:1000].split())
+    text = NOTE_HIDDEN.sub("[가림]", raw)
+    aliases = [" ".join(a.split()) for a in (annotations.get(NOTE_ALIASES) or "")[:1000].split(",")]
+    safe = [a for a in aliases if len(a) >= 2 and not NOTE_HIDDEN.search(a)][:ALIAS_LIMIT]
+    if (text != raw or any(NOTE_HIDDEN.search(a) for a in aliases)) and name not in _note_warned:   # 10초마다 조회하므로 한 번만
+        _note_warned.add(name)
+        log.warning("워크로드 설명에 주소 · 비밀값처럼 보이는 부분이 있어 가림: %s", name)
+    return {"description": text[:NOTE_LIMIT] or None, "aliases": safe}
+
+
 def parse_workloads(deployments, statefulsets, replicasets):
     out = []
     for kind, body in (("Deployment", deployments), ("StatefulSet", statefulsets)):
@@ -115,7 +144,8 @@ def parse_workloads(deployments, statefulsets, replicasets):
             st = item.get("status", {})
             out.append({"kind": kind, "name": item["metadata"]["name"], "desired": item.get("spec", {}).get("replicas", 0),
                         "ready": st.get("readyReplicas", 0), "available": st.get("availableReplicas", st.get("readyReplicas", 0)),
-                        "updated": st.get("updatedReplicas", 0), **workload_facts(item.get("spec", {}))})
+                        "updated": st.get("updatedReplicas", 0), **workload_facts(item.get("spec", {})),
+                        **workload_note(item["metadata"]["name"], item["metadata"].get("annotations") or {})})
     active_rs = []
     for rs in replicasets.get("items", []):
         desired = rs.get("spec", {}).get("replicas", 0)
