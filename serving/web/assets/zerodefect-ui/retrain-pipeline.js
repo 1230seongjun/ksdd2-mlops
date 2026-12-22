@@ -111,6 +111,8 @@
   // ---------------------------------------------------------------- 재학습 흐름 (4단계)
   const RUN = {queued: ['대기', 'review'], running: ['진행 중', 'review'], succeeded: ['완료', 'normal'], failed: ['실패', 'defect'], skipped: ['건너뜀', '']};
   const KIND = {daily: '일별 (가벼운 학습)', weekly: '주별 (정식 후보)'};
+  // 실행 이름: 일별 · 주별은 일정이 시작, 직접 실행은 사람이 [직접 실행] 으로 시작 (하는 일은 주별과 같음)
+  const kindName = (r, names = {daily: '일별', weekly: '주별'}) => r.trigger === 'manual' ? '직접 실행' : names[r.kind];
   const MODEL = {anomaly: '이상 탐지', classifier: '결함 분류', both: '두 모델'};
   const WEEK = ['월', '화', '수', '목', '금', '토', '일'];
   const TRAIN_PATH = {d2t: 'M150 100 H250', t2q: 'M450 100 H535', q2c: 'M595 100 H690'};
@@ -175,7 +177,7 @@
     if (run?.status === 'running') {
       const order = [['data', '데이터 모으기'], ['train', '학습'], ['quality', '품질 검사'], ['cand', '후보 등록']];
       const at = order.findIndex(([k]) => !['succeeded', 'skipped', 'none'].includes(view.st[k]));
-      return `지금 ${KIND[run.kind]} 진행 중: ${at < 0 ? '마무리' : `${order[at][1]} (${at + 1}/4단계)`}`;
+      return `지금 ${kindName(run, KIND)} 진행 중: ${at < 0 ? '마무리' : `${order[at][1]} (${at + 1}/4단계)`}`;
     }
     const next = data.schedules.map(s => s.next_at).filter(Boolean).sort()[0];
     const last = data.runs[0];
@@ -190,13 +192,11 @@
     const save = el('button', {type: 'button', className: 'secondary', textContent: '저장'});
     save.onclick = () => send(`/api/retrain/schedules/${s.kind}`, 'PUT',
       {enabled: on.checked, run_time: at.value, weekday: s.kind === 'weekly' ? Number(day.value) : null}, `${s.label} 일정을 저장했습니다.`, trainMessage);
-    const run = el('button', {type: 'button', className: 'secondary', textContent: '지금 실행'});
-    run.onclick = ask(`${s.label} 재학습을 지금 실행할까요?\n${s.summary}`, () => send('/api/retrain/runs', 'POST', {kind: s.kind}, `${s.label} 재학습을 대기열에 넣었습니다.`, trainMessage));
     return el('div', {className: 'rt-sched'},
       el('div', {className: 'rt-sched-title'}, el('label', {}, on, ` ${s.label}`), badge(s.enabled ? '켜짐' : '꺼짐', s.enabled ? 'normal' : '')),
       el('small', {className: 'hint', textContent: s.summary}),
-      el('div', {className: 'rt-sched-form'}, s.kind === 'weekly' ? day : '', at, save, run),
-      el('small', {className: 'hint', textContent: s.next_at ? `다음 실행: ${when(s.next_at)}` : '일정 꺼짐 (버튼으로만 실행)'}));
+      el('div', {className: 'rt-sched-form'}, s.kind === 'weekly' ? day : '', at, save),
+      el('small', {className: 'hint', textContent: s.next_at ? `다음 실행: ${when(s.next_at)}` : '일정 꺼짐'}));
   }
 
   // 짧은 시각: 오늘 14:05 · 내일 02:00 · 12/26 03:00
@@ -218,7 +218,7 @@
     return el('div', {className: 'rt-facts'},
       cell('train.champion', '운영 모델', ...(a ? [`${ver(det.champion)} · ${ver(cls.champion)}`, '이상 탐지 · 결함 분류'] : missing)),
       cell('train.candidate', '새 후보', ...(!a ? missing : fresh ? [`${ver(det.challenger || det.champion)} · ${ver(cls.challenger || cls.champion)}`, '이상 탐지 · 결함 분류', 'ok'] : ['없음', '학습이 기준을 통과하면 생김'])),
-      cell('train.last', '마지막 학습', last ? (RUN[last.status] || [last.status])[0] : '없음', last ? `${brief(last.finished_at || last.created_at)} · ${last.kind === 'daily' ? '일별' : '주별'} #${last.id}` : '아직 학습 기록 없음',
+      cell('train.last', '마지막 학습', last ? (RUN[last.status] || [last.status])[0] : '없음', last ? `${brief(last.finished_at || last.created_at)} · ${kindName(last)} #${last.id}` : '아직 학습 기록 없음',
         {succeeded: 'ok', failed: 'bad'}[last?.status]),
       cell('train.next', '다음 자동 학습', next ? brief(next.next_at) : '꺼짐', next ? (next.kind === 'daily' ? '일별 · 기록만' : '주별 · 새 후보') : '아래 자동 학습 일정에서 켜기'));
   }
@@ -229,7 +229,7 @@
       const [text, tone] = RUN[r.status] || [r.status, ''];
       const reg = r.steps.find(s => s.key === 'register')?.detail;
       return {key: r.id, selected: r.id === picked?.id, run: r, cells: [when(r.due_at || r.created_at),
-        `${r.kind === 'daily' ? '일별' : '주별'} · ${r.trigger === 'schedule' ? '자동' : '수동'}`, badge(text, tone), reg || r.message || '—']};
+        kindName(r), badge(text, tone), reg || r.message || '—']};
     }), row => { picked = row.run; renderTrain(); });
   }
 
@@ -246,7 +246,12 @@
     const fresh = [a.detector, a.classifier].some(m => m?.challenger && m.challenger !== m.champion);
     const go = el('button', {type: 'button', className: 'secondary', textContent: '모델 배포에서 시험하기', hidden: !fresh || rolling || !kit.deploy});
     go.onclick = () => show('deploy');
-    const head = directJob ? '[새 학습] 으로 시작한 학습' : run ? `${KIND[run.kind]} #${run.id} (${run.trigger === 'schedule' ? '자동' : '수동'}) · ${when(run.created_at)}` : '아직 재학습 기록이 없습니다';
+    // 직접 실행: 일정을 기다리지 않고 주별과 같은 학습(두 모델 · 품질 검사 · 후보 등록)을 바로 시작한다
+    const direct = el('button', {type: 'button', textContent: '직접 실행', disabled: !!busyRun || !!directJob || rolling});
+    direct.title = rolling ? '새 모델을 시험하는 중에는 학습할 수 없습니다.' : direct.disabled ? '진행 중인 학습이 끝난 뒤 시작할 수 있습니다.' : '두 모델을 바로 학습하고 기준을 통과하면 새 후보로 등록';
+    direct.onclick = ask('지금 바로 학습할까요?\n이상 탐지와 결함 분류를 모두 학습하고, 품질 기준을 통과하면 새 후보로 등록합니다. 운영 모델은 바뀌지 않습니다.',
+      () => send('/api/retrain/runs', 'POST', {kind: 'weekly'}, '학습을 시작합니다. 잠시 뒤 위 그림에 표시됩니다.', trainMessage));
+    const head = directJob ? '[새 학습] 으로 시작한 학습' : run ? `${kindName(run, KIND)} #${run.id} · ${when(run.created_at)}` : '아직 재학습 기록이 없습니다';
     trainRoot.replaceChildren(
       el('div', {className: 'ii-bar'}, el('h3', {id: 'rt-pipe-title', textContent: '재학습'}),
         data.last_error ? badge(`실행기 오류: ${data.last_error}`, 'defect') : badge(data.scheduler ? '자동 학습 켜짐' : '자동 학습 꺼짐', data.scheduler ? 'normal' : ''),
@@ -256,12 +261,12 @@
       el('div', {className: 'rt-flow-head'}, el('span', {textContent: head}), el('small', {textContent: '움직이는 점 = 지금 진행 중인 단계'})),
       trainFlow(view),
       run?.message && !directJob ? el('p', {className: 'hint', textContent: run.message}) : '',
-      el('div', {className: 'rt-actions'}, go), trainMessage,
+      el('div', {className: 'rt-actions'}, direct, go), trainMessage,
       el('section', {}, el('h4', {textContent: '최근 학습 (줄을 누르면 위 그림에 표시)'}), recentRuns()),
       el('details', {className: 'rt-log'}, el('summary', {textContent: '자동 학습 일정'}), ...data.schedules.map(scheduleRow)));
     // 예전 안내 문구(승격은 MLflow 에서 수동)를 이 화면 기준으로 바꾼다
     const hint = panel.querySelector('.tr-head .hint');
-    if (hint) hint.textContent = '보통은 아래 [자동 학습 일정] 을 씁니다. 바로 학습하려면 그 안의 [지금 실행] 을 누르세요. [새 학습] 은 모델 · Fold 를 직접 골라 학습 서버에 바로 보내는 고급 기능입니다.';
+    if (hint) hint.textContent = '일별 · 주별 학습은 아래 [자동 학습 일정] 에서 켭니다. 바로 학습하려면 [직접 실행] 을 누르세요. [새 학습] 은 모델 · Fold 를 직접 골라 학습 서버에 바로 보내는 고급 기능입니다.';
     const modelHint = panel.querySelector('#training-models + .hint');
     if (modelHint) modelHint.textContent = '등록 → @challenger(후보) · 운영 반영은 [모델 배포] 화면의 버튼(시험 → @champion) · 모델 서버는 30초마다 운영 모델 확인·교체';
   }
