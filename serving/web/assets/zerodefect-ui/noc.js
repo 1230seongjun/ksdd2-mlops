@@ -176,13 +176,15 @@
     for (const key of ['infra.focus', 'infra.flow', 'infra.nodes', 'infra.workloads', 'infra.components', 'infra.storage', 'infra.network', 'infra.events', 'infra.coverage']) P.render(key, hosts[key], {onGo: goIssue});
     buildOps();
   }
-  // OPS 통합 관제 (ops-console.js): 큰 글자 상시 표시용. 전체 화면이면 메뉴 · 머리줄을 숨긴다. 로그인 · 권한은 다른 화면과 같다
+  // OPS 통합 관제 (ops-console.js): 상태 판정은 ops-state.js. 전체 화면이면 메뉴 · 머리줄을 숨긴다. 로그인 · 권한은 다른 화면과 같다
   function buildOps() {
     const full = el('button', {type: 'button', className: 'secondary', id: 'ops-full', textContent: '전체 화면'});
     const put = (key, cls, opts = {}) => { const box = el('div', {className: cls}); P.render(key, box, {onGo: goIssue, ...opts}); return box; };
-    viewBox.ops.append(el('div', {className: 'ops-tools'}, full), put('ops.status', 'ops-w3'),
-      el('div', {className: 'ops-grid'}, put('infra.focus', 'ops-w3', {limit: 4}), put('ops.lines', 'ops-w3'), put('infra.flow', 'ops-w3'), put('ops.trend', 'ops-w2', {trend: () => opsTrend()}), put('ops.core', 'ops-w1'),
-        el('div', {className: 'ops-w2 ops-stack'}, put('ops.model', '', {onTraining: () => { leaveFull(); document.querySelector('[data-tab="training"]')?.click(); }}), put('ops.automation', '')), put('ops.events', 'ops-w1')));
+    const onLeave = () => leaveFull();
+    // 라인 타일 → 기존 생산라인 상세
+    const onLine = code => { leaveFull(); document.querySelector('[data-monitor-view="line"]:not([hidden])')?.click(); selectLine(code); };
+    viewBox.ops.append(el('div', {className: 'ops-tools'}, full), put('ops.status', 'ops-w3'), put('ops.focus', 'ops-w3', {onLine}), put('ops.lines', 'ops-w3', {onLine}),
+      el('div', {className: 'ops-grid'}, put('ops.map', 'ops-w2'), put('ops.defects', 'ops-w1', {onLeave}), put('ops.trend', 'ops-w2', {chart}), put('ops.events', 'ops-w1')), put('ops.ml', 'ops-w3', {onLeave}));
     const leaveFull = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
     const sync = () => { const on = !!document.fullscreenElement && view === 'ops' && !root.closest('[hidden]'); document.documentElement.toggleAttribute('data-ops-full', on); full.textContent = on ? '전체 화면 끝내기' : '전체 화면'; };
     full.addEventListener('click', () => { if (document.fullscreenElement) leaveFull(); else document.documentElement.requestFullscreen?.().catch(() => { window.ZeroDefectToast?.show({level: 'warning', title: '전체 화면을 열 수 없음', text: '브라우저가 전체 화면을 막았습니다.'}); }); });
@@ -190,11 +192,6 @@
     document.addEventListener('zerodefect:monitor-menu', () => setTimeout(sync, 0));
     new MutationObserver(sync).observe(document.getElementById('panel-monitor'), {attributes: true, attributeFilter: ['hidden']});
   }
-  const opsTrend = () => {
-    const pts = trend.slice(-60); if (pts.length < 2) return null;
-    const one = (title, series, unit) => el('div', {className: 'ops-chart'}, el('div', {className: 'noc-chart-head'}, el('b', {textContent: title}), el('div', {className: 'noc-legend'}, ...series.map(s => el('span', {className: s.cls}, el('i'), `${s.label} (${unit})`)))), chart(pts, series, {unit, w: 560, h: 130}));
-    return el('div', {className: 'ops-charts'}, one('처리량', [{field: 'intake', label: '접수', cls: 's1'}, {field: 'done', label: '완료', cls: 's2'}], '건/분'), one('대기', [{field: 'queue', label: '대기', cls: 's3'}, {field: 'unacked', label: '처리 중', cls: 's1'}], '건'), el('p', {className: 'noc-note', textContent: `화면을 연 뒤 10초마다 받은 값 ${pts.length}개`}));
-  };
   // 다른 화면(분석 LLM 탭)에 빌려준 그림: 보기 이름 → 돌려놓기. 빌려준 동안은 이 화면이 숨겨져 있어도 그 보기의 조회 · 그리기를 계속한다
   const lent = new Map();
   let lentLines = null;   // 빌려준 화면에서 보일 라인 카드 (null = 전부)

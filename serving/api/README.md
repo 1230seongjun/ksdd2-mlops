@@ -101,3 +101,10 @@ API의 재검토 조건은 **불량이며 박스가 없거나 유형이 brown·b
 Nginx 내부 인증 요청은 `/auth/grafana-proxy`에서 서비스 세션을 검사합니다. 관리자·작업자이면 204와 `X-DefectCatch-User: defectcatch-{user_id}`를 반환합니다. Nginx가 `X-WEBAUTH-USER`로 전달하며 외부 `/api/auth/grafana-proxy` 직접 호출은 Nginx에서 차단합니다. 서비스 역할 자체는 전달하지 않습니다. Grafana 권한·주소·검증 결과는 [서비스 문서](../../infra/service/README.md)를 참고합니다.
 
 관리자만 `/api/training/jobs`의 목록·시작, `/api/training/jobs/{job_id}/log`, `/api/training/jobs/{job_id}/stop`을 사용할 수 있습니다. 서버의 `GPU_TRAINING_URL`, `GPU_TRAINING_TOKEN`으로 GPU API에 중계하며 토큰은 브라우저에 전달하지 않습니다. 학습·등록·모델 승격·배포는 이 중계 기능의 완료와 구분합니다.
+
+## 라인 가동 계획 (`LINE_PLAN`)
+
+`GET /api/lines`의 `plan`과 `supply_state`는 OPS 통합 관제가 수신 끊김을 판정하는 근거다. 계획은 관리자 라인 정지, `LINE_PLAN` 환경변수, 공급 프로그램의 상태 보고 순으로 정한다. 셋 다 없으면 `plan`은 `null`이고 화면은 '계획 미확인'으로 표시한다.
+
+- 형식: `LINE_PLAN=line-0:run,line-2:stop` (`run` 가동 예정, `stop` 계획 정지)
+- 수신 끊김: 가동 예정인데 `LINE_SILENT_SECONDS` 동안 접수가 없을 때. 이미지 공급 간격의 2배보다 길게 둔다.

@@ -41,6 +41,8 @@ window.ZeroDefectMonitorPanels = (() => {
     retrain: {url: () => '/api/retrain/overview', interval: 30000},
     training: {url: () => '/api/training/overview', interval: 60000},
     trainingJobs: {url: () => '/api/training/jobs', interval: 30000},
+    ops: {url: () => '/api/monitoring/ops', interval: 5000},
+    trend: {url: () => '/api/monitoring/trend', interval: 30000},
     automation: {url: o => o.k8s ? '/api/automation/worker04' : null, interval: 30000},
   };
   const feeds = new Map();
@@ -631,7 +633,8 @@ window.ZeroDefectMonitorPanels = (() => {
       root.dataset.state = st;
       for (const b of tools.querySelectorAll('[data-minutes]')) b.setAttribute('aria-pressed', String(Number(b.dataset.minutes) === opts.trendMinutes));
       // 같은 데이터 · 옵션이면 다시 만들지 않는다
-      const sig = JSON.stringify([opts, st, subs.map(s => s.sub.f.at)]);   // 함수 옵션(onDetail)은 JSON 에서 빠진다
+      const sig = JSON.stringify([opts, st, subs.map(s => [s.sub.f.at, stateOf(s.sub.f), s.sub.f.error])]);   // 조회마다 따로: 하나가 이미 실패한 뒤 다른 조회가 실패해도 다시 그린다.
+      //   // 함수 옵션(onDetail)은 JSON 에서 빠진다
       if (sig === lastSig) return; lastSig = sig;
       // 다시 그려도 키보드 위치를 잃지 않게: 같은 영역 · 위치 표시 · 글자의 버튼으로 초점을 돌려준다
       const a = document.activeElement, had = a && body.contains(a) ? (a.dataset.area ? `[data-area="${CSS.escape(a.dataset.area)}"]` : a.dataset.anchor ? `[data-anchor="${CSS.escape(a.dataset.anchor)}"]` : null) : null, hadText = a && body.contains(a) ? a.textContent : null;
@@ -644,7 +647,8 @@ window.ZeroDefectMonitorPanels = (() => {
     function disconnect() { for (const s of subs) s.sub.off(); subs = []; }
     // 보일 때만 구독 (숨김 탭 · 접힌 영역 · 화면 밖이면 조회를 멈춘다)
     const setVisible = v => { if (!alive || v === visible) return; visible = v; v ? connect() : disconnect(); };
-    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), {rootMargin: '200px 0px'});
+    const io = new IntersectionObserver(es => setVisible(es.at(-1).isIntersecting),   // 한 번에 여러 기록이 오면 마지막이 지금 상태다 (첫 기록을 쓰면 숨김으로 굳어 로딩에서 멈춘다)
+       {rootMargin: '200px 0px'});
     io.observe(root);   // rootMargin: 바로 아래 패널은 스크롤 전에 미리 읽는다
     // 숨김 → 표시 보강: 분리된 채 만든 뒤 숨김 부모에 붙고 나중에 보이는 경우(noc.js 보기 전환) IO 가 새 항목을 주지 않는 일이 있어
     // 크기가 0 ↔ 양수로 바뀔 때 직접 다시 판단한다 (스크롤은 IO, 표시 · 숨김은 RO)

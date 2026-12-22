@@ -13,12 +13,15 @@ from pydantic import BaseModel, Field, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
 import alerts
+import db
 import incidents
 import k8s_inventory
 import log_query
 import observability
+import ops_view
 import resilience
 from deps import get_current_user, require_admin
+from routes.lines import LINE_SILENT_SECONDS
 
 router = APIRouter()
 
@@ -72,6 +75,23 @@ def _resources():
 async def monitoring_overview(user: tuple[int, str] = Depends(require_admin)):
     """파이프라인 단계 · KPI · 경보 (Prometheus). 수집 실패 항목은 None + 이유."""
     return await run_in_threadpool(observability.overview)
+
+
+def _ops():
+    with db.connect_db() as conn:
+        return ops_view.snapshot(conn, LINE_SILENT_SECONDS)
+
+
+@router.get("/monitoring/ops")
+async def monitoring_ops(user: tuple[int, str] = Depends(require_admin)):
+    """OPS 통합 관제: 라인별 최근 검사 20건 · 최근 불량 · 전체 판정 대기 · 처리 실패와 재검사 · 수신 공백 (읽기 전용)."""
+    return await run_in_threadpool(_cached, "ops", 3, _ops)
+
+
+@router.get("/monitoring/trend")
+async def monitoring_trend(user: tuple[int, str] = Depends(require_admin)):
+    """최근 1시간 접수 · 완료 · 큐 대기 · E2E. Prometheus 에 저장된 이력이라 새로고침해도 남는다."""
+    return await run_in_threadpool(_cached, "ops-trend", 20, ops_view.trend)
 
 
 @router.get("/monitoring/alert-rules")
