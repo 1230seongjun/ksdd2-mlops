@@ -65,13 +65,15 @@ def set_reviewer(conn, request_id, reviewer_id: int) -> None:
 
 # 확정된 기록(inference_requests)과 판정 대기(inference_review_queue)를 같은 모양으로 합친다.
 # status: normal | defect | untyped(유형 없음) | review(유형은 있으나 위치 없음)
+# anomaly_threshold: 1차 탐지 임계값 (V5 추가 열, 맨 끝에 붙여 기존 열 순서를 바꾸지 않는다)
 LINE_EVENTS = """
     SELECT r.id, split_part(r.filename, '/', 1) AS line, r.filename, r.created_at,
            r.prediction AS ai_prediction, COALESCE(r.reviewed_label, r.prediction) AS status,
            d.anomaly_score, c.defect_type AS ai_defect_type,
            CASE WHEN r.reviewed_label = 'normal' THEN NULL ELSE COALESCE(r.reviewed_defect_type, c.defect_type) END AS defect_type,
            c.regions, r.reviewed_boxes, r.review_status, r.reviewed_at, r.model_choice,
-           split_part(u.email, '@', 1) AS reviewer, false AS review_required
+           split_part(u.email, '@', 1) AS reviewer, false AS review_required,
+           d.threshold AS anomaly_threshold
       FROM inference_requests AS r
       LEFT JOIN detector_results AS d ON d.request_id = r.id
       LEFT JOIN classifier_results AS c ON c.request_id = r.id
@@ -85,7 +87,7 @@ LINE_EVENTS = """
            (q.payload->'detector'->>'anomaly_score')::double precision,
            q.payload->'classifier'->>'defect_type', q.payload->'classifier'->>'defect_type',
            q.payload->'classifier'->'regions', '[]'::jsonb, 'pending', NULL, q.payload->>'model_choice',
-           NULL, true
+           NULL, true, (q.payload->'detector'->>'threshold')::double precision
       FROM inference_review_queue AS q
      WHERE q.payload IS NOT NULL AND q.payload->>'filename' ~ %(pattern)s AND q.created_at > %(after)s
 """
@@ -244,3 +246,79 @@ def list_changes(conn, request_id):
             "  FROM inference_review_changes AS ch LEFT JOIN users AS u ON u.id = ch.changed_by "
             " WHERE ch.request_id = %s ORDER BY ch.changed_at DESC, ch.id DESC", (request_id,))
         return cur.fetchall()
+
+
+# ---------------------------------------------------------------- 생산라인 모니터링 지표 (GET /api/lines/metrics, 조회 전용)
+# 단계 지연은 저장된 값만 쓴다: 1차 = detector_results.latency_ms, 2차 = classifier_results.latency_ms (이상 후보만 호출됨),
+# 판정 대기 건은 결과 테이블에 아직 없고 inference_review_queue.payload 에 같은 값이 있다 → 둘을 합친다.
+# 접수 대기 · E2E 는 inspection_jobs(비동기 접수) 시각. 동기 검사만 쓰는 환경이면 비어 있다.
+STAGE_METRICS = """
+    WITH done AS (
+        SELECT split_part(r.filename, '/', 1) AS line, d.latency_ms AS det_ms, c.latency_ms AS cls_ms, c.request_id IS NOT NULL AS cls_called
+          FROM inference_requests r
+          LEFT JOIN detector_results d ON d.request_id = r.id
+          LEFT JOIN classifier_results c ON c.request_id = r.id
+         WHERE r.filename ~ %(pattern)s AND r.created_at > %(after)s
+           AND r.review_status IN ('not_required', 'finalized')
+        UNION ALL
+        SELECT split_part(q.payload->>'filename', '/', 1), (q.payload->'detector'->>'latency_ms')::double precision,
+               (q.payload->'classifier'->>'latency_ms')::double precision, q.payload->'classifier' IS NOT NULL
+               AND jsonb_typeof(q.payload->'classifier') = 'object'
+          FROM inference_review_queue q
+         WHERE q.payload IS NOT NULL AND q.payload->>'filename' ~ %(pattern)s AND q.created_at > %(after)s
+    )
+    SELECT count(det_ms), percentile_cont(0.95) WITHIN GROUP (ORDER BY det_ms),
+           count(*) FILTER (WHERE cls_called), percentile_cont(0.95) WITHIN GROUP (ORDER BY cls_ms)
+      FROM done
+     WHERE (%(codes)s::text[] IS NULL OR line = ANY(%(codes)s)) AND (%(line)s::text IS NULL OR line = %(line)s)
+"""
+JOB_METRICS = """
+    SELECT count(started_at), percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM started_at - created_at)),
+           count(completed_at), percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM completed_at - created_at))
+      FROM inspection_jobs
+     WHERE filename ~ %(pattern)s AND created_at > %(after)s
+       AND (%(codes)s::text[] IS NULL OR split_part(filename, '/', 1) = ANY(%(codes)s))
+       AND (%(line)s::text IS NULL OR split_part(filename, '/', 1) = %(line)s)
+"""
+
+
+def line_metrics(conn, minutes: int, trend_minutes: int, bucket_minutes: int, codes: list[str] | None, line: str | None):
+    now = datetime.now(timezone.utc)
+    args = {"pattern": LINE_PREFIX, "after": now - timedelta(minutes=minutes), "codes": codes, "line": line}
+    det_n, det_p95, cls_n, cls_p95 = conn.execute(STAGE_METRICS, args).fetchone()
+    jobs = None
+    if conn.execute("SELECT to_regclass('inspection_jobs')").fetchone()[0] is not None:
+        wait_n, wait_p95, e2e_n, e2e_p95 = conn.execute(JOB_METRICS, args).fetchone()
+        jobs = {"queue_wait": {"count": wait_n, "p95_seconds": wait_p95}, "e2e": {"count": e2e_n, "p95_seconds": e2e_p95}}
+    targs = dict(args, after=now - timedelta(minutes=trend_minutes), bucket=bucket_minutes * 60)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT e.line, to_timestamp(floor(extract(epoch FROM e.created_at) / %(bucket)s) * %(bucket)s) AS at, "
+            "       count(*) AS total, count(*) FILTER (WHERE e.status = 'normal') AS normal, "
+            "       count(*) FILTER (WHERE e.status = 'defect') AS defect, count(*) FILTER (WHERE e.review_required) AS pending "
+            "  FROM (" + LINE_EVENTS + ") AS e "
+            " WHERE (%(codes)s::text[] IS NULL OR e.line = ANY(%(codes)s)) AND (%(line)s::text IS NULL OR e.line = %(line)s) "
+            " GROUP BY 1, 2 ORDER BY 2, 1", targs)
+        trend = cur.fetchall()
+        cur.execute(
+            "SELECT split_part(payload->>'filename', '/', 1) AS line, "
+            "       count(*) FILTER (WHERE payload->'classifier'->>'defect_type' IS NULL) AS untyped, "
+            "       count(*) FILTER (WHERE payload->'classifier'->>'defect_type' IS NOT NULL) AS review, "
+            "       count(*) FILTER (WHERE created_at > %(day)s) AS last_24h, min(created_at) AS oldest_at "
+            "  FROM inference_review_queue "
+            " WHERE payload IS NOT NULL AND payload->>'filename' ~ %(pattern)s "
+            "   AND (%(codes)s::text[] IS NULL OR split_part(payload->>'filename', '/', 1) = ANY(%(codes)s)) "
+            "   AND (%(line)s::text IS NULL OR split_part(payload->>'filename', '/', 1) = %(line)s) "
+            " GROUP BY 1 ORDER BY 1", dict(args, day=now - timedelta(days=1)))
+        pending = cur.fetchall()
+    return {
+        "generated_at": now, "window_minutes": minutes, "line": line,
+        "stages": {
+            "detector": {"count": det_n, "p95_ms": det_p95},
+            "classifier": {"count": cls_n, "p95_ms": cls_p95},
+            **(jobs or {}),
+        },
+        "jobs_source": "inspection_jobs" if jobs else None,
+        "trend": {"minutes": trend_minutes, "bucket_minutes": bucket_minutes, "points": trend},
+        "pending": pending,
+    }

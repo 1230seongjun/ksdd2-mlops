@@ -1,4 +1,4 @@
-// 모니터링 운영 콘솔. 관리자: 파이프라인 · IoT(데모) · 로그 · 장애·복구 · 시계열 분석(Grafana 단일 대시보드). 인프라는 infra-console.js.
+// 모니터링 운영 콘솔. 관리자: 파이프라인 · 로그 · 장애·복구 · 시계열 분석(Grafana 단일 대시보드). 인프라는 infra-console.js.
 // 작업자: 배정 라인 현황 (/api/lines — 서버가 배정 라인만 돌려준다). 보이는 보기의 조회만 돈다.
 // 모니터링 탭을 처음 열 때 불러온다 (session.js LAZY). 공통 렌더링은 console-ui.js.
 // 조회 주기 = 실제 갱신 주기: 파이프라인 10초(overview 캐시 5초), 로그 15초, 장애 15초, Grafana 30초. 보기가 숨겨지거나 탭이 비활성이면 멈춘다.
@@ -135,34 +135,6 @@
   refreshers.pipeline = () => plPoll.refresh();
   whenVisible($('pipeline-monitor'), [plPoll]);
 
-  // ------------------------------------------------------------------ IoT (DEMO: 실제 장치 미연결, 담당 팀원 연동 예정)
-  // 데이터 입력 지점: 실제 장치를 연결할 때 iotSource 를 담당자 API 조회 함수로 바꾼다. null 이면 장치 칸은 '미연동'만 그린다 (가짜 상태 · 값 없음).
-  //   제안 응답: {devices: [{line, type: 'camera'|'sensor'|'encoder', id, connected, heartbeat_at, last_image_at}], events: [{at, line, device, kind, message}]}
-  const iotSource = null;
-  const IOT_DEVICES = [['camera', '라인 스캔 카메라'], ['sensor', '광전 센서 (트리거)'], ['encoder', '엔코더 (속도)']];
-  function renderIot(lines, data) {
-    const device = (line, type) => data?.devices.find(d => d.line === line && d.type === type);
-    const chain = el('ol', {className: 'iot-chain', ariaLabel: '라인당 장치 구성 (왼쪽부터 데이터 흐름)'},
-      ...IOT_DEVICES.map(([type, label]) => el('li', {}, icon(type), el('span', {textContent: label}))),
-      el('li', {}, icon('gateway'), el('span', {textContent: '엣지 게이트웨이 (미정)'})),
-      el('li', {}, icon('api'), el('span', {textContent: '검사 접수 API (기존)'})));
-    const cell = d => d ? [badge(d.connected ? '연결' : '끊김', d.connected ? 'normal' : 'defect'), when(d.heartbeat_at), when(d.last_image_at)]
-      : [badge('미연동', ''), '—', '—'];
-    $('iot-body').replaceChildren(
-      el('h4', {textContent: '장치 구성 (라인당)'}), chain,
-      el('h4', {textContent: `생산라인 · 장치 (${lines.length}개 라인, 라인 목록만 실제 등록 정보)`}),
-      lines.length ? table(['생산라인', '장치', '연결 상태', 'Heartbeat', '마지막 이미지 수신'], lines.flatMap(l => IOT_DEVICES.map(([type, label], i) => [
-        i ? '' : `${l.code}${l.name && l.name !== l.code ? ' · ' + l.name : ''}`, el('span', {className: 'iot-device'}, icon(type), label), ...cell(device(l.code, type))])))
-        : el('p', {className: 'hint', textContent: '등록된 생산라인이 없습니다 (생산라인 관리에서 등록).'}),
-      el('h4', {textContent: '장치 이벤트'}),
-      data?.events?.length ? table(['시각', '라인', '장치', '이벤트'], data.events.map(e => [when(e.at), e.line, e.device, `${e.kind} ${e.message || ''}`]))
-        : el('p', {className: 'hint', textContent: '수신한 장치 이벤트 없음 (장치 미연동)'}));
-  }
-  const iotPoll = ZeroDefectQuery.poll({interval: () => 60000,
-    read: signal => Promise.all([ZeroDefectQuery.json('/api/lines/registry', {signal}), iotSource ? iotSource(signal) : null]),
-    success([registry, data]) { renderIot(registry.lines || [], data); $('iot-updated').textContent = `${time(Date.now())} 라인 목록 조회`; },
-    failure(e) { $('iot-updated').textContent = failed(e); }});
-  whenVisible($('iot-monitor'), [iotPoll]);
 
   // ------------------------------------------------------------------ 로그 (Alloy · Loki. 장애 상세 · 파이프라인 · Pod 상세가 같은 /api/monitoring/logs)
   let wantService = null;   // 다른 화면에서 '관련 로그'로 넘어온 서비스 후보 (쉼표 구분, 환경마다 이름이 다름). 서비스 목록을 받은 뒤 적용
@@ -192,7 +164,7 @@
     const tone = {error: 'defect', critical: 'defect', fatal: 'defect', warning: 'untyped'};
     $('lg-body').replaceChildren(body.entries.length ? el('div', {className: 'sm-scroll lg-scroll'}, el('table', {className: 'sm-table lg-table'},
       el('thead', {}, el('tr', {}, ...['시각', '서비스', '수준', '메시지'].map(h => el('th', {scope: 'col', textContent: h})))),
-      el('tbody', {}, ...body.entries.map(e => el('tr', {}, el('td', {textContent: new Date(e.ts).toLocaleString('ko-KR', {hour12: false})}),
+      el('tbody', {}, ...body.entries.map(e => el('tr', {}, el('td', {textContent: new Date(e.ts).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false})}),
         el('td', {textContent: e.service}), el('td', {}, badge(e.level, tone[e.level] || '')), el('td', {className: 'lg-line', textContent: e.line.trimEnd()}))))))
       : el('p', {className: 'hint', textContent: '조건에 맞는 로그가 없습니다.'}),
       body.truncated ? el('p', {className: 'hint', textContent: '최근 200줄까지만 표시합니다. 조건을 좁혀 보세요.'}) : '');
@@ -225,7 +197,7 @@
       $('wm-updated').textContent = `최근 ${summary.window_minutes}분 기준 · ${time(Date.now())} 갱신 · 10초`;
       $('wm-lines').replaceChildren(!summary.lines.length ? el('p', {className: 'hint', textContent: summary.allowed?.length === 0
         ? '배정된 라인이 없습니다. 관리자에게 라인 배정을 요청하세요.' : '최근 하루 동안 신호를 보낸 라인이 없습니다.'})
-        : table(['라인', '상태', `처리 (${summary.window_minutes}분)`, '정상 · 불량', '불량률', '검토 대기', '검사 대기', '최장 대기', '실패 (24시간)', '마지막 수신'],
+        : table(['라인', '상태', `처리 (${summary.window_minutes}분)`, '정상 · 불량', '불량률', '판정 대기 (24시간)', '검사 대기', '최장 대기', '실패 (24시간)', '마지막 수신'],
           summary.lines.map(l => { const [label, tone] = LINE_STATE[l.state] || LINE_STATE.silent;
             return {problem: l.state !== 'running' || l.failed > 0 || l.oldest_wait_seconds > 60, cells: [
               l.name && l.name !== l.line ? `${l.line} · ${l.name}` : l.line, badge(label, tone), num(l.processed, 0), `${num(l.processed - l.defects, 0)} · ${num(l.defects, 0)}`,

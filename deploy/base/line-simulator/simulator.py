@@ -41,6 +41,8 @@ SETTINGS = Path(os.environ.get("SETTINGS_FILE", "/etc/line/lines.json"))
 INPUT_DIR = os.environ.get("LINE_INPUT_DIR", "")   # 직접 투입 폴더 (없으면 auto 만)
 LINE = os.environ.get("LINE_NAME") or socket.gethostname()
 ASYNC = os.environ.get("LINE_ASYNC", "false") == "true"   # true: 접수만 하고 검사는 Consumer 가 한다
+HEARTBEAT_SECONDS = float(os.environ.get("LINE_HEARTBEAT_SECONDS", "30"))   # 상태 보고 주기 (서버는 90초 안의 보고만 현재 값으로 본다)
+STARTED_AT = time.strftime("%Y-%m-%dT%H:%M:%S%z")   # 프로세스 시작 시각 (보고에 포함)
 NORMAL = "정상"
 IMAGE_EXT = (".png", ".jpg", ".jpeg")
 MAX_FILE_SIZE = 5 * 1024 * 1024   # 접수 API 와 같은 제한 (serving/api/routes/jobs.py, run_inference.py)
@@ -140,6 +142,7 @@ class Api:
         self.cookie = None
         self.stopped = False
         self.checked = -1e9
+        self.beat_at, self.beat_off = -1e9, False
 
     def session(self):
         if self.cookie is None:
@@ -154,6 +157,26 @@ class Api:
                 self.stopped = stopped
                 log("stopped" if stopped else "resumed")
         return self.stopped
+
+    def heartbeat(self, configured, effective):
+        """상태 보고 (POST /api/lines/<라인>/heartbeat, 30초마다). 서버가 지원하지 않으면(404 · 405 · 503) 끈다. 실패해도 검사는 계속"""
+        if self.beat_off or time.monotonic() - self.beat_at < HEARTBEAT_SECONDS:
+            return
+        self.beat_at = time.monotonic()
+        body = json.dumps({"configured_mode": configured if configured in ("auto", "direct", "hybrid") else None,
+                           "effective_mode": effective, "started_at": STARTED_AT}).encode()
+        try:
+            request = urllib.request.Request(f"{API_URL}/lines/{LINE}/heartbeat", data=body, method="POST",
+                                             headers={"Content-Type": "application/json", "Cookie": self.session()})
+            urllib.request.urlopen(request, timeout=10).close()
+        except urllib.error.HTTPError as error:
+            if error.code == 401:
+                self.cookie = None
+            elif error.code in (404, 405, 503):
+                self.beat_off = True
+                log(f"상태 보고 끔 (HTTP {error.code}: 서버 미지원)")
+        except OSError as error:
+            log(f"상태 보고 실패: {error}")
 
     def job(self, job_id):
         """서버의 작업 상태. 없으면 None"""
@@ -457,6 +480,7 @@ def main():
             mode = effective_mode(settings, inbox)
             log(f"입력 모드 {mode} (자동 공급 {settings['interval']}초"
                 + (f", 투입 폴더 확인 {settings['scan_interval_seconds']}초)" if mode != "auto" else ")"))
+        api.heartbeat(str(settings.get("mode", "auto")).lower(), mode)
         direct = "idle"
         if mode in ("direct", "hybrid"):
             try:

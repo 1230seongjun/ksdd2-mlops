@@ -1,0 +1,56 @@
+# DEV 화면 → STAGE 조회 전용 프록시 (로컬 전용, 127.0.0.1:8081 에만 바인딩)
+# - 화면은 이 컨테이너의 정적 파일, /api 만 STAGE 로 전달 (상대 경로 /api 유지, 도메인은 환경변수 STAGE_API_ORIGIN)
+# - 기본 차단: 아래 조회 허용 목록 + GET/HEAD 가 아니면 모두 403. 로그인·로그아웃도 보안 담당 승인 전까지 차단
+# - localhost:8080(DEV) 과 호스트명이 달라 쿠키가 섞이지 않는다 (쿠키는 포트가 아니라 호스트 단위)
+map $request_method $zd_method_ok { GET 1; HEAD 1; default 0; }
+map $uri $zd_path_ok {
+    default 0;
+    ~^/api/(health|ready|auth/me|alerts)$ 1;
+    "~^/api/lines(/feed|/reviews|/registry|/line-[0-9]{1,3}/state)?$" 1;
+    ~^/api/models(/versions)?$ 1;
+    ~^/api/monitoring/(overview|incidents|incidents/[0-9]+|kubernetes|resources|resilience|logs)$ 1;
+    ~^/api/training/(overview|jobs|jobs/[A-Za-z0-9_.-]+/(log|progress))$ 1;
+    ~^/api/inference/(history|history/workers|[0-9]+/changes|[0-9]+/image)$ 1;
+}
+server {
+    listen 8080;
+    server_name _;
+    server_tokens off;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "same-origin" always;
+
+    # 화면이 읽는 대상 환경 표시 (DEV nginx 에는 없음 → 404 → 표시 안 함)
+    location = /env.json {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        return 200 '{"target":"stage","read_only":true,"label":"STAGE · 조회 전용"}';
+    }
+
+    location / {
+        root /usr/share/nginx/html;
+        index zerodefect-ui.html;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    location /api/ {
+        if ($zd_method_ok = 0) { return 403 '{"detail":"STAGE 조회 전용 프록시: 상태 변경 요청 차단"}'; }
+        if ($zd_path_ok = 0) { return 403 '{"detail":"STAGE 조회 전용 프록시: 허용 목록 밖 API 차단"}'; }
+        proxy_pass ${STAGE_API_ORIGIN};
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 3;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_set_header Host ${STAGE_API_HOST};
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Real-IP "";
+        proxy_set_header Origin "";
+        proxy_set_header Connection "";
+        # STAGE 쿠키를 이 로컬 호스트 전용으로 (Domain 제거 효과). 로그인이 막혀 있어 현재는 발급되지 않음
+        proxy_cookie_domain ~.* 127.0.0.1;
+        proxy_hide_header Strict-Transport-Security;
+        default_type application/json;
+    }
+}

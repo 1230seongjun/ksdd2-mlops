@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -43,6 +44,24 @@ QUERIES = {
     "predict_per_min": 'sum(rate(defectcatch_predict_requests_total[5m])) * 60',
     "predict_p95_seconds": 'histogram_quantile(0.95, sum by (le) (rate(defectcatch_predict_request_duration_seconds_bucket[5m])))',
     "predict_5xx_per_min": 'sum(rate(defectcatch_predict_requests_total{status_code=~"5.."}[5m])) * 60',
+    # TX15 모델 서버 /infer (라인 검사 경로). 요청이 없으면 비율 · p95 는 0/0 = NaN → None ("요청 없음", 0 아님)
+    "infer_per_min": 'sum(rate(defectcatch_infer_requests_total[5m])) * 60',
+    "infer_5xx_ratio": '(sum(rate(defectcatch_infer_requests_total{status_code=~"5.."}[5m])) or vector(0)) / sum(rate(defectcatch_infer_requests_total[5m]))',
+    "infer_p95_seconds": 'histogram_quantile(0.95, sum by (le) (rate(defectcatch_infer_request_duration_seconds_bucket[5m])))',
+    "inference_p95_seconds": 'histogram_quantile(0.95, sum by (le) (rate(defectcatch_infer_inference_seconds_bucket[5m])))',
+    "detector_p95_seconds": 'histogram_quantile(0.95, sum by (le) (rate(defectcatch_infer_model_seconds_bucket{model="detector"}[5m])))',
+    "classifier_p95_seconds": 'histogram_quantile(0.95, sum by (le) (rate(defectcatch_infer_model_seconds_bucket{model="classifier"}[5m])))',
+    "infer_in_progress": 'sum(defectcatch_infer_in_progress)',
+    "model_ready": 'min(defectcatch_model_ready{set="champion"})',
+    # Consumer → 모델 서버 호출 시도 결과 (작업 최종 실패와 별개)
+    "infer_call_fail_per_min": 'sum(rate(zerodefect_consumer_infer_calls_total{result!="ok"}[5m])) * 60',
+    "infer_call_timeout_per_min": 'sum(rate(zerodefect_consumer_infer_calls_total{result="timeout"}[5m])) * 60',
+    # TX15 API HTTP (scope="api" 만, /metrics · /health · /ready 는 probe 로 분리). 지연은 응답 헤더까지 (스트리밍 본문 제외)
+    "api_per_min": 'sum(rate(zerodefect_http_requests_total{scope="api"}[5m])) * 60',
+    "api_5xx_ratio": '(sum(rate(zerodefect_http_requests_total{scope="api",status_class="5xx"}[5m])) or vector(0)) / sum(rate(zerodefect_http_requests_total{scope="api"}[5m]))',
+    "api_4xx_ratio": '(sum(rate(zerodefect_http_requests_total{scope="api",status_class="4xx"}[5m])) or vector(0)) / sum(rate(zerodefect_http_requests_total{scope="api"}[5m]))',
+    "api_p95_seconds": 'histogram_quantile(0.95, sum by (le) (rate(zerodefect_http_request_duration_seconds_bucket{scope="api"}[5m])))',
+    "api_in_progress": 'sum(zerodefect_http_in_progress{scope="api"})',
     "rabbitmq_ready": f'max(rabbitmq_queue_messages_ready{{queue="{QUEUE}"}})',
     "rabbitmq_unacked": f'max(rabbitmq_queue_messages_unacked{{queue="{QUEUE}"}})',
 }
@@ -121,6 +140,28 @@ def collect_prometheus():
     }
 
 
+def alert_rules():
+    """알림 관리 화면 (읽기 전용): Prometheus 경보 규칙 · 지금 상태 · Alertmanager 연결. 규칙 원본은 Git(infra/service/monitoring/alert-rules.yml)."""
+    try:
+        groups = _prom("/api/v1/rules", type="alert")["groups"]
+    except Exception as exc:
+        return {"source": _unavailable(f"Prometheus 연결 실패 ({type(exc).__name__})"), "rules": None, "alertmanagers": None}
+    managers = _safe(lambda: _prom("/api/v1/alertmanagers"))
+    rules = []
+    for g in groups:
+        for r in g.get("rules", []):
+            labels, ann, active = r.get("labels", {}), r.get("annotations", {}), r.get("alerts", [])
+            rules.append({
+                "group": g.get("name"), "file": g.get("file"), "name": r.get("name"), "severity": labels.get("severity"), "labels": labels,
+                "expr": r.get("query"), "for_seconds": r.get("duration"), "summary": ann.get("summary"), "description": ann.get("description"),
+                "health": r.get("health"), "last_error": r.get("lastError") or None, "state": r.get("state"),
+                "last_evaluation": r.get("lastEvaluation"), "evaluation_ms": round(r.get("evaluationTime", 0) * 1000, 2),
+                "active": [{"state": a.get("state"), "active_at": a.get("activeAt"), "labels": a.get("labels", {}), "value": a.get("value")} for a in active],
+            })
+    return {"source": {"status": "ok"}, "generated_at": datetime.now(timezone.utc).isoformat(), "rules": rules,
+            "alertmanagers": None if managers is None else {"active": len(managers.get("activeAlertmanagers", [])), "dropped": len(managers.get("droppedAlertmanagers", []))}}
+
+
 def _safe(fn, *args):
     try:
         return fn(*args)
@@ -173,7 +214,9 @@ PIPELINE_STAGES = (
      "alerts": ["ConsumerAbsent", "ConsumerWaitingModel"], "app": "inspection-consumer",
      "metrics": ["throughput_per_min", "consumer_errors_per_min", "process_p95_seconds"]},
     {"id": "model", "label": "Model Server", "jobs": ["model-server"], "logs": ["model-server"],
-     "alerts": ["PredictErrorRateHigh"], "app": "model-server", "metrics": ["predict_per_min", "predict_p95_seconds", "predict_5xx_per_min"]},
+     "alerts": ["PredictErrorRateHigh"], "app": "model-server", "metrics": ["predict_per_min", "predict_p95_seconds", "predict_5xx_per_min",
+                 "infer_per_min", "infer_5xx_ratio", "infer_p95_seconds", "inference_p95_seconds", "detector_p95_seconds",
+                 "classifier_p95_seconds", "infer_in_progress", "model_ready", "infer_call_fail_per_min", "infer_call_timeout_per_min"]},
     {"id": "result", "label": "결과 저장", "jobs": [], "logs": ["db", "zd-pg"], "alerts": ["PipelineFailureRateHigh", "PipelineWaitTooLong"],
      "app": "zd-pg", "metrics": ["window_completed", "window_failed", "e2e_p95_seconds", "oldest_wait_seconds"]},
 )
@@ -240,8 +283,13 @@ def build_pipeline(prom):
                     status, reasons = "delayed", ["모델 서버 응답 대기"]
                 elif (v.get("consumer_errors_per_min") or 0) > 0:
                     status, reasons = "delayed", [f"처리 오류 {v['consumer_errors_per_min']:.1f}/분"]
-            elif sid == "model" and (v.get("predict_5xx_per_min") or 0) > 0:
-                status, reasons = "delayed", ["5xx 응답 발생"]
+            elif sid == "model":
+                if v.get("model_ready") == 0:
+                    status, reasons = "failed", ["운영 모델 미적재 (서버는 응답)"]
+                elif (v.get("predict_5xx_per_min") or 0) > 0 or (v.get("infer_5xx_ratio") or 0) > 0:
+                    status, reasons = "delayed", ["5xx 응답 발생"]
+                elif (v.get("infer_call_fail_per_min") or 0) > 0:
+                    status, reasons = "delayed", [f"Consumer 의 모델 호출 실패 {v['infer_call_fail_per_min']:.1f}/분"]
             elif sid == "result":
                 metrics["failure_rate"] = rate
                 if rate is not None and rate > FAIL_LIMIT:

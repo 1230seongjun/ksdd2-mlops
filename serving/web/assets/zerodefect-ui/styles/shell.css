@@ -76,14 +76,19 @@
 #profile-toggle[aria-expanded="true"] { border-color: var(--blue); }
 @media (max-width: 1200px) { :root { --sidebar-expanded-width: 200px; } }
 @media (max-width: 850px) { .console-workspace { padding: 14px; } .console-header { padding-inline: 10px; gap: 7px; } .console-label { display: none; } }
-@media (max-width: 720px) { #profile-account { position: static; } }
+@media (max-width: 720px) { #profile-account { position: static; }
+  /* 머리글 도구가 한 줄에 들어가지 않아 페이지 전체가 가로로 밀리던 폭(브라우저 200% 확대 ≈ 640px): 글자 라벨만 숨기고 기능 · 접근 이름은 유지 */
+  .theme-toggle-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .console-home strong { display: none; } .console-header .console-home { width: auto; }   /* 로고만 남기고 사이드바 폭(200px) 고정을 푼다 */ }
+/* 세로 공간이 아주 좁을 때(브라우저 400% 확대 등): 여러 줄로 감긴 머리글이 고정되면 화면 대부분을 가린다 → 고정 해제해 본문과 함께 스크롤 */
+@media (max-height: 480px) { .console-header { position: static; } }
 /* Mockup V2 uses a compact horizontal icon rail on phones. */
 @media (max-width: 560px) {
   .console-shell, .console-shell.sidebar-collapsed { display: block; }
   .console-sidebar { position: static; height: auto; padding: 5px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
-  .console-nav.tabs { flex-direction: row; gap: 6px; width: max-content; }
+  .console-nav.tabs { flex-direction: row; gap: 1px; width: max-content; }
   .console-nav-group { display: flex; margin: 0; }
-  .console-nav.tabs button { width: 42px; height: 42px; margin: 0 3px 0 0; padding: 8px; justify-content: center; }
+  .console-nav.tabs button { width: 40px; height: 40px; margin: 0; padding: 8px; justify-content: center; }
   .nav-text, .sidebar-section-label, .sidebar-footer { display: none; }
   .sidebar-collapsed .console-sidebar { display: none; }
   .console-workspace { padding: 10px; }
@@ -93,3 +98,14 @@
   .alert-bell-wrap { position: static; }
   #login-form, #register-form { padding: 24px; }
 }
+/* 대상 환경 표시 (STAGE 조회 전용 프록시에서만) */
+.console-env { align-self: center; flex: none; padding: 3px 10px; border-radius: 999px; background: var(--warn-surface, #fff4d6); color: var(--warn-ink, #7a4b00); border: 1px solid currentColor; font-size: calc(12px * var(--text-scale, 1)); font-weight: 700; white-space: nowrap; }
+html[data-env="stage"] .console-header { box-shadow: inset 0 -3px 0 var(--warn, #d48806); }
+/* 로그인 접속 화면 선택 (첫 화면만, 권한은 서버 역할) */
+.login-role { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 8px; margin: 0 0 12px; padding: 0; border: 0; }
+.login-role legend { margin-bottom: 6px; font-weight: 600; }
+.login-role label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); cursor: pointer; }
+.login-role label:has(input:checked) { border-color: var(--primary); background: var(--blue-soft); color: var(--blue-ink); }
+.login-role label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.login-role small { flex-basis: 100%; color: var(--muted); }
+.login-role .hint { grid-column: 1 / -1; margin: 0; }

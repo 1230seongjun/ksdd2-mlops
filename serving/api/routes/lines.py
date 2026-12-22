@@ -6,7 +6,7 @@ import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 import db
@@ -26,6 +26,8 @@ FAILED_HOURS = 24   # 최근 이 시간 동안 실패한 검사만 센다
 LINE_SILENT_SECONDS = int(os.getenv("LINE_SILENT_SECONDS", "30"))
 PROCESS_DELAY_SECONDS = 60    # 끝나지 않은 작업이 이만큼 기다리면 처리 지연 (화면의 지연 경고와 같은 기준)
 PROCESS_STALL_SECONDS = 300   # 이만큼 기다리면 처리 멈춤 의심
+# 시뮬레이터는 30초마다 보고한다. 이 시간 안의 보고만 현재 값으로 본다 (두 번 빠짐 + 여유)
+HEARTBEAT_FRESH_SECONDS = int(os.getenv("LINE_HEARTBEAT_FRESH_SECONDS", "90"))
 
 
 def check_line_name(line: str) -> None:
@@ -45,6 +47,19 @@ def count_line_jobs(conn) -> dict:
         "  FROM inspection_jobs WHERE status IN ('PENDING', 'QUEUED', 'RUNNING', 'RETRY_WAIT', 'FAILED') "
         " GROUP BY 1", (FAILED_HOURS,))
     return {line: (waiting, failed, oldest) for line, waiting, failed, oldest in rows}
+
+
+def count_line_job_states(conn) -> dict | None:
+    """라인별 검사 작업(inspection_jobs) 상태 건수: queued(PENDING·QUEUED) · running(RUNNING) · retry(RETRY_WAIT) · failed(최근 FAILED_HOURS).
+    완료 건수는 /lines 의 processed 를 쓴다. 비동기 검사를 안 쓰는 환경이면 None (화면은 미수집으로 표시)."""
+    if conn.execute("SELECT to_regclass('inspection_jobs')").fetchone()[0] is None:
+        return None
+    rows = conn.execute(
+        "SELECT split_part(filename, '/', 1), count(*) FILTER (WHERE status IN ('PENDING', 'QUEUED')), "
+        "       count(*) FILTER (WHERE status = 'RUNNING'), count(*) FILTER (WHERE status = 'RETRY_WAIT'), "
+        "       count(*) FILTER (WHERE status = 'FAILED' AND updated_at > now() - %s * interval '1 hour') "
+        "  FROM inspection_jobs WHERE status <> 'COMPLETED' GROUP BY 1", (FAILED_HOURS,))
+    return {line: {"queued": q, "running": r, "retry": t, "failed": f} for line, q, r, t, f in rows}
 
 
 def last_received_by_line(conn) -> dict:
@@ -89,21 +104,30 @@ def read_lines(response: Response, user: tuple[int, str] = Depends(get_current_u
         codes = user_lines(conn, user)
         lines = line_access.list_line_summary(conn, LINE_WINDOW_MINUTES, codes)
         jobs_by_line = count_line_jobs(conn)
+        job_states = count_line_job_states(conn)
         received_by_line = last_received_by_line(conn)
+        beats = heartbeats_by_line(conn)
     now = datetime.now(ZoneInfo("UTC"))
     for line in lines:
         # 라인 상태 판정은 여기 한 곳 (검사 화면 · 작업자 모니터링이 같이 쓴다)
         # oldest_wait_seconds = 아직 안 끝난 작업 중 가장 오래 기다린 시간 (작업자 화면의 처리 지연)
         line["waiting"], line["failed"], line["oldest_wait_seconds"] = jobs_by_line.get(line["line"], (0, 0, None))
         line["last_received"] = received_by_line.get(line["line"])
+        # 작업 상태 건수(추가 필드). 비동기 검사가 없으면 None = 미수집 (0 으로 보이지 않게)
+        line["jobs"] = None if job_states is None else job_states.get(line["line"], {"queued": 0, "running": 0, "retry": 0, "failed": 0})
         # state (기존 필드, 값 그대로): 마지막 접수 · 마지막 완료(last_seen) 중 늦은 쪽 기준 stopped · running · silent
         activity = max((t for t in (line["last_received"], line["last_seen"]) if t), default=None)
         line["state"] = line_state(line["stopped"], activity, now)
         line["processing_state"] = processing_state(line["waiting"], line["oldest_wait_seconds"])
         line["silent_after_seconds"] = LINE_SILENT_SECONDS
-        # 연결 상태(heartbeat)는 서버에 기록이 없어 내려주지 않는다 (DIRECT 입력 대기와 시뮬레이터 중단을 구분 못함)
+        # 시뮬레이터 보고(030): 마지막 보고 시각 · 입력 방식. 오래된 보고는 heartbeat_fresh=false 로 그대로 내려준다
+        # (입력 방식 값은 마지막 보고 기준. 화면이 최신성을 함께 보여 준다. 보고가 없으면 None)
+        at, configured, effective, started = beats.get(line["line"], (None, None, None, None))
+        line["heartbeat_at"], line["configured_mode"], line["effective_mode"], line["process_started_at"] = at, configured, effective, started
+        line["heartbeat_fresh"] = bool(at and (now - at).total_seconds() <= HEARTBEAT_FRESH_SECONDS) if at else None
+        line["heartbeat_fresh_seconds"] = HEARTBEAT_FRESH_SECONDS
     response.headers["Cache-Control"] = "no-store"
-    return {"window_minutes": LINE_WINDOW_MINUTES, "role": user[1], "allowed": codes, "lines": lines}
+    return {"window_minutes": LINE_WINDOW_MINUTES, "failed_hours": FAILED_HOURS, "role": user[1], "allowed": codes, "lines": lines}
 
 
 @router.get("/lines/feed")
@@ -114,6 +138,24 @@ def read_line_feed(response: Response, after: datetime | None = None, line: str 
         records = line_access.list_line_records(conn, after, LINE_FEED_ROWS, user_lines(conn, user), line)
     response.headers["Cache-Control"] = "no-store"
     return {"records": records}
+
+
+@router.get("/lines/metrics")
+def read_line_metrics(response: Response, line: str | None = None,
+                      trend_minutes: int = Query(default=60, ge=10, le=24 * 60),
+                      user: tuple[int, str] = Depends(get_current_user)):
+    """생산라인 모니터링: 단계별 처리 건수 · p95(저장된 값만), 라인별 추세(정상 · 불량 · 판정 대기), 판정 대기 사유 · 최장 대기.
+    조회 전용 · 권한 범위는 /lines 와 같다. 단계 p95 는 서로 더하지 않는다 (E2E 는 따로)."""
+    if line is not None:
+        check_line_name(line)
+    bucket = 5 if trend_minutes <= 60 else 15 if trend_minutes <= 180 else 60
+    with db.connect_db() as conn:
+        codes = user_lines(conn, user)
+        if line is not None and not line_access.can_access_line(codes, line):
+            raise HTTPException(404, "라인을 찾을 수 없습니다.")
+        body = line_access.line_metrics(conn, LINE_WINDOW_MINUTES, trend_minutes, bucket, codes, line)
+    response.headers["Cache-Control"] = "no-store"
+    return body
 
 
 @router.get("/lines/reviews")
@@ -173,6 +215,37 @@ def save_assignments(user_id: int, body: LineAssignment, admin: tuple[int, str] 
     if lines is None:
         raise HTTPException(404, "작업자 계정을 찾을 수 없습니다.")
     return {"user_id": user_id, "lines": lines}
+
+def heartbeats_by_line(conn) -> dict:
+    """라인별 마지막 시뮬레이터 보고 (030). 테이블이 없는 환경이면 빈 값."""
+    if conn.execute("SELECT to_regclass('line_heartbeats')").fetchone()[0] is None:
+        return {}
+    rows = conn.execute("SELECT line, reported_at, configured_mode, effective_mode, started_at FROM line_heartbeats")
+    return {line: (at, configured, effective, started) for line, at, configured, effective, started in rows}
+
+
+class LineHeartbeat(BaseModel):
+    configured_mode: str | None = Field(default=None, pattern="^(auto|direct|hybrid)$")
+    effective_mode: str = Field(pattern="^(auto|direct|hybrid)$")
+    started_at: datetime | None = None
+
+
+@router.post("/lines/{line}/heartbeat")
+def report_heartbeat(line: str, body: LineHeartbeat, user: tuple[int, str] = Depends(get_current_user)):
+    """시뮬레이터 상태 보고. 접수와 같은 권한: 이 라인에 접근할 수 있는 계정만 (라인 계정 · 관리자)"""
+    check_line_name(line)
+    with db.connect_db() as conn:
+        if not line_access.can_access_line(user_lines(conn, user), line):
+            raise HTTPException(404, "라인을 찾을 수 없습니다.")
+        if conn.execute("SELECT to_regclass('line_heartbeats')").fetchone()[0] is None:
+            raise HTTPException(503, "상태 보고 저장소가 없습니다 (마이그레이션 030 미적용).")
+        conn.execute(
+            "INSERT INTO line_heartbeats (line, reported_at, configured_mode, effective_mode, started_at, reporter_id) "
+            "VALUES (%s, now(), %s, %s, %s, %s) ON CONFLICT (line) DO UPDATE SET reported_at = now(), "
+            "configured_mode = EXCLUDED.configured_mode, effective_mode = EXCLUDED.effective_mode, "
+            "started_at = EXCLUDED.started_at, reporter_id = EXCLUDED.reporter_id",
+            (line, body.configured_mode, body.effective_mode, body.started_at, user[0]))
+    return {"line": line, "fresh_seconds": HEARTBEAT_FRESH_SECONDS}
 
 
 @router.get("/lines/{line}/state")

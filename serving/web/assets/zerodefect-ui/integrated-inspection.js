@@ -7,7 +7,7 @@
   const DEFECTS = {brown: '갈적색', black: '흑색', blue: '청색', surface: '표면'};
   const W = 184, H = 597, PAGE = 5, LIMIT = 100;
   const CATEGORIES = [['all', '전체'], ['pending', '판정 필요'], ['untyped', '미분류'], ['review', '재검토'], ['normal', '정상'], ['defect', '불량']];
-  const LINE_STATE = {stopped: ['정지', 'defect'], running: ['수신 중', 'normal'], silent: ['수신 없음', '']};
+  const LINE_STATE = {stopped: ['정지', 'defect'], running: ['최근 수신', 'normal'], silent: ['수신 없음', '']};
   // 처리 상태 (서버 processing_state): 라인 수신과 별개. 검사 결과가 늦는 원인이 라인이 아님을 카드에서 바로 구분한다
   const PROC_STATE = {delayed: ['처리 지연', 'untyped'], stalled: ['처리 멈춤 의심', 'defect']};
   const STRIP = 6, STRIP_MORE = 18;
@@ -29,7 +29,7 @@
  <div class="ii-lines-strip" id="ii-lines-strip" role="group" aria-labelledby="ii-strip-title"></div></section>
 <section class="ii-summary" aria-label="검사 요약">
  <div><small id="ii-sum-scope">검사 · 최근 10분</small><b id="ii-sum-total">—</b><small id="ii-sum-split"></small></div>
- <div><small>판정 필요</small><b id="ii-sum-pending" class="warn">—</b><small>최종 판정 전까지 대기열에 유지</small></div>
+ <div><small>판정 필요 (미분류 + 재검토)</small><b id="ii-sum-pending" class="warn">—</b><small id="ii-sum-pending-split">최종 판정 전까지 대기열에 유지</small></div>
  <div><small>최근 수신</small><b id="ii-sum-last">—</b><small id="ii-sum-lines"></small></div>
  <div><small>갱신</small><b id="ii-sum-updated">—</b><small class="ii-status" id="ii-status" role="status">대기 중</small></div></section>
 <div class="ii-views" role="group" aria-label="작업 영역 선택" id="ii-views">
@@ -114,7 +114,11 @@
         el('span', {className: 'ii-lc-name'}, el('b', {textContent: l.name}), badge, ...(PROC_STATE[l.processing_state] ? [Object.assign(el('span', {className: 'badge', textContent: PROC_STATE[l.processing_state][0]}), {title: `미완료 ${l.waiting}건 · 가장 오래 기다린 이미지 ${Math.round(l.oldest_wait_seconds || 0)}초`})] : [])),
         el('span', {className: 'ii-lc-stats'},
           el('span', {className: 'ii-lc-stat'}, el('small', {textContent: '검사 수'}), el('strong', {textContent: String(l.processed ?? 0)})),
-          el('span', {className: 'ii-lc-stat'}, el('small', {textContent: '불량률'}), el('strong', {textContent: rate}))));
+          el('span', {className: 'ii-lc-stat'}, el('small', {textContent: '불량률'}), el('strong', {textContent: rate})),
+          // 검사 작업(inspection_jobs): 대기(PENDING · QUEUED) + 검사 중(RUNNING). 라인 '최근 수신'과 별개. 기록이 없으면 미수집(0 아님)
+          (() => { const j = l.jobs; const v = j == null ? '미수집' : String(j.queued + j.running + j.retry);
+            return el('span', {className: 'ii-lc-stat', title: j == null ? '검사 작업 기록 없음 (비동기 검사 미사용)' : `검사 작업 · 대기 ${j.queued} · 검사 중 ${j.running} · 재시도 대기 ${j.retry} · 실패 ${j.failed}(최근 24시간)`},
+              el('small', {textContent: '진행 작업'}), el('strong', {className: j && (j.failed || j.retry) ? 'warn' : '', textContent: v})); })()));
       if (previous !== undefined && previous !== String(l.processed ?? 0)) M?.bump(card.querySelector('.ii-lc-stat strong'));
       card.dataset.state = l.stopped ? 'stopped' : l.state || '';
       card.setAttribute('aria-pressed', String(state.line === l.line));
@@ -142,12 +146,12 @@
     };
     const all = state.lines, sum = f => all.reduce((n, l) => n + (l[f] || 0), 0);
     const allBadge = el('span', {className: 'badge', textContent: `${all.length}개`}); allBadge.dataset.tone = 'review';
-    const rows = [row('all', '전체 허용 라인', allBadge, `검사 ${sum('processed')} · 불량 ${sum('defects')} · 판정 대기 ${pendingCount('all')}`)];
+    const rows = [row('all', '전체 허용 라인', allBadge, `검사 ${sum('processed')} · 불량 ${sum('defects')} · 판정 대기(7일) ${pendingCount('all')}`)];
     for (const l of matches) {
       const [label, tone] = l.stopped ? LINE_STATE.stopped : LINE_STATE[l.state] || (l.last_seen ? LINE_STATE.running : LINE_STATE.silent);   // 상태 판정은 서버 (/api/lines state)
       const b = el('span', {className: 'badge', textContent: label});
       b.dataset.tone = tone;
-      rows.push(row(l.line, l.name, b, `검사 ${l.processed} · 불량 ${l.defects} · 판정 대기 ${pendingCount(l.line)} · ${(l.last_received || l.last_seen) ? `마지막 수신 ${time(l.last_received || l.last_seen)}` : '수신 기록 없음'}${PROC_STATE[l.processing_state] ? ` · ${PROC_STATE[l.processing_state][0]}` : ''}${l.failed ? ` · 실패 ${l.failed}` : ''}`));
+      rows.push(row(l.line, l.name, b, `검사 ${l.processed} · 불량 ${l.defects} · 판정 대기(7일) ${pendingCount(l.line)} · ${(l.last_received || l.last_seen) ? `마지막 수신 ${time(l.last_received || l.last_seen)}` : '수신 기록 없음'}${PROC_STATE[l.processing_state] ? ` · ${PROC_STATE[l.processing_state][0]}` : ''}${l.failed ? ` · 실패 ${l.failed}` : ''}`));
     }
     $('lines').replaceChildren(...rows);
     if (!state.lines.length) $('lines').append(el('p', {className: 'hint', textContent: state.role === 'admin'
@@ -239,6 +243,8 @@
     const kind = $('queue-filter').value;
     const waiting = rows.filter(pending).filter(r => kind === 'all' || r.status === kind)
       .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    const qf = $('queue-filter'), qn = k => rows.filter(pending).filter(r => k === 'all' || r.status === k).length;
+    for (const o of qf.options) { const t = `${{all: '전체', review: '재검토', untyped: '미분류'}[o.value]} ${qn(o.value)}`; if (o.textContent !== t) o.textContent = t; }
     $('queue-count').textContent = `${rows.filter(pending).length}건`; $('views-queue').textContent = String(rows.filter(pending).length);
     const items = waiting.map(r => {
       let b = queueItems.get(r.id);
@@ -270,8 +276,19 @@
     const last = scoped.map(l => l.last_seen).filter(Boolean).sort().pop();
     $('sum-scope').textContent = `검사 · 최근 10분${state.line === 'all' ? '' : ' · ' + (scoped[0]?.name || state.line)}`;
     setNumber('sum-total', String(sum('processed')));
-    $('sum-split').textContent = `불량 ${sum('defects')} · 실패 ${sum('failed')}`;
-    setNumber('sum-pending', String(rows.filter(pending).length));
+    // 검사 작업(inspection_jobs) 실제 상태: 대기(PENDING · QUEUED) · 검사 중(RUNNING) · 재시도(RETRY_WAIT) · 실패(최근 24시간 FAILED). 라인 '최근 수신'과 별개
+    const jobs = scoped.some(l => l.jobs) ? ['queued', 'running', 'retry', 'failed'].map(k => scoped.reduce((n, l) => n + (l.jobs?.[k] || 0), 0)) : null;
+    $('sum-split').textContent = `불량 ${sum('defects')} · ${jobs ? `작업 대기 ${jobs[0]} · 검사 중 ${jobs[1]} · 재시도 ${jobs[2]} · 실패 ${jobs[3]}` : '작업 상태 미수집'}`;
+    $('sum-split').title = '작업 상태 = 검사 작업 기록(inspection_jobs) 지금 값 · 실패는 최근 24시간. 라인 "최근 수신"(최근 접수 · 완료 기록)과 다른 값';
+    // 판정 필요 = 미분류 + 재검토 (서로 겹치지 않음, line_access.LINE_EVENTS). 큰 숫자는 서버 전체 대기열(/api/lines/metrics pending, 기간 제한 없음),
+    // 아래 목록은 /api/lines/reviews(최근 7일 · 최대 100건)라 범위가 다르면 그 차이를 적는다. 서버 값을 아직 못 받았으면 목록 기준으로 표시
+    const listed = rows.filter(pending), lu = listed.filter(r => r.status === 'untyped').length, lr = listed.filter(r => r.status === 'review').length;
+    const tot = state.pendingTotals && (state.line === 'all' ? state.pendingTotals : state.pendingTotals.filter(p => p.line === state.line));
+    const tu = tot ? tot.reduce((n, p) => n + (p.untyped || 0), 0) : null, tr = tot ? tot.reduce((n, p) => n + (p.review || 0), 0) : null;
+    setNumber('sum-pending', String(tot ? tu + tr : listed.length));
+    $('sum-pending-split').textContent = tot
+      ? `미분류 ${tu} · 재검토 ${tr}${tu + tr !== listed.length ? ` · 목록은 최근 7일 최대 100건 중 ${listed.length}건 표시` : ''}`
+      : `미분류 ${lu} · 재검토 ${lr} · 목록 기준 (전체 대기열 조회 전)`;
     $('sum-last').textContent = last ? time(last) : '없음';
     $('sum-lines').textContent = `수신 라인 ${scoped.filter(l => l.last_seen && Date.now() - Date.parse(l.last_seen) < 600000).length} / ${scoped.length}`;
   }
@@ -475,6 +492,9 @@
     if (state.lines.some(l => l.line === chosen)) select.value = chosen;
   }
 
+  // 전체 판정 대기열 건수 (서버 집계, 라인별 미분류 · 재검토). 목록(최근 7일 · 최대 100건)과 범위가 달라 따로 30초마다 받는다
+  const totals = ZeroDefectQuery.poll({interval: () => 30000, read: signal => ZeroDefectQuery.json('/api/lines/metrics?trend_minutes=10', {signal}),
+    success: body => { state.pendingTotals = Array.isArray(body?.pending) ? body.pending : null; render(true); }, failure: () => { state.pendingTotals = null; }});
   const query = ZeroDefectQuery.poll({interval: () => 3000, read: async signal => {
     const [lines, feed, reviews] = await Promise.all(['/api/lines', '/api/lines/feed', '/api/lines/reviews'].map(url => ZeroDefectQuery.json(url, {signal})));
     return {lines, records: [...new Map([...reviews.records, ...feed.records].map(r => [r.id, r])).values()]
@@ -490,12 +510,12 @@
       if (!state.records.some(r => r.id === id)) { state.selected = null; window.ZeroDefectNav?.go({tab: 'history', type: 'inspection', id, filename}); return; }
     }
     state.lastSuccess = at; state.loaded = true; state.failing = false; syncHistoryLines(); render(true); renderImpact();
-    $('sum-updated').textContent = at.toLocaleTimeString('ko-KR', {hour12: false});
+    $('sum-updated').textContent = at.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false});
     $('status').textContent = '3초 간격 자동 갱신';
   }, failure: error => {
     if (!state.loaded) { state.loaded = true; render(); }   // 첫 조회 실패: 스켈레톤 대신 빈 상태 + 아래 오류 문구
     state.failing = true; renderImpact();   // 이전 데이터 · 선택 · 작성 중 판정은 지우지 않는다
-    $('status').textContent = `조회 실패 (${error.kind === 'http' ? error.status : error.name}) · ${state.lastSuccess ? '이전 데이터 표시 · ' + state.lastSuccess.toLocaleTimeString('ko-KR', {hour12: false}) : '성공한 조회 없음'} · 자동 재시도`;
+    $('status').textContent = `조회 실패 (${error.kind === 'http' ? error.status : error.name}) · ${state.lastSuccess ? '이전 데이터 표시 · ' + state.lastSuccess.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : '성공한 조회 없음'} · 자동 재시도`;
   }});
 
   $('toggle').onclick = () => { state.live = !state.live; sync(); render(); };
@@ -539,7 +559,7 @@
   // 관리자만 모니터링 바로가기를 보고, 작업자에게는 업무 영향 문장만 보인다. 배너는 선택 · 작성 중 판정 · 박스 등 작업 상태를 건드리지 않는다.
   const impactState = {prev: null, recover: null, demo: null, hideTimer: 0, key: ''};
   function realImpact() {
-    const at = state.lastSuccess ? state.lastSuccess.toLocaleTimeString('ko-KR', {hour12: false}) : null;
+    const at = state.lastSuccess ? state.lastSuccess.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : null;
     if (state.failing) return {kind: 'conn', level: state.lastSuccess ? 'warn' : 'fault', title: '검사 화면 갱신 실패',
       text: state.lastSuccess ? `${at} 기준 데이터를 표시 중입니다. 작업 중인 판정은 유지되며 자동으로 다시 연결합니다.` : '검사 기록을 불러오지 못했습니다. 자동으로 다시 시도합니다.'};
     const ls = state.lines || [];
@@ -553,7 +573,7 @@
     const active = ls.filter(l => !l.stopped && l.state !== 'stopped');
     const last = Math.max(0, ...active.map(l => l.last_seen ? Date.parse(l.last_seen) : 0));
     if (active.length && active.every(l => l.state === 'silent') && (!last || Date.now() - last > 120000))
-      return {kind: 'proc', level: 'info', title: '새 이미지 수신 없음', text: `모든 라인에서 새 이미지가 들어오지 않습니다${last ? ` (최근 수신 ${new Date(last).toLocaleTimeString('ko-KR', {hour12: false})})` : ''}.`};
+      return {kind: 'proc', level: 'info', title: '새 이미지 수신 없음', text: `모든 라인에서 새 이미지가 들어오지 않습니다${last ? ` (최근 수신 ${new Date(last).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false})})` : ''}.`};
     return null;
   }
   function renderImpact() {
@@ -597,7 +617,9 @@
   function sync() {
     const signedIn = document.getElementById('logout-button')?.hidden === false;
     if (root.hidden === signedIn) root.hidden = !signedIn;   // 같은 값을 다시 쓰면 MutationObserver 가 무한 반복된다
-    if (signedIn && state.live && document.getElementById('panel-inspect').offsetParent) query.start(); else query.stop();
+    const on = signedIn && document.getElementById('panel-inspect').offsetParent;
+    if (on && state.live) query.start(); else query.stop();
+    if (on && state.live) totals.start(); else totals.stop();   // 전체 대기열 건수도 일시정지 중에는 멈춘다
   }
   // 검사 이력 상세의 "실시간 검사에서 판정 수정" (history-review.js)
   window.ZeroDefectInspect = {open(id, filename) {

@@ -1,6 +1,11 @@
 
     (() => {
       const form = document.getElementById("login-form");
+      try {   // 지난번 고른 접속 화면을 미리 선택 (편의만, 권한과 무관)
+        const saved = localStorage.getItem("zerodefect.entry-role");
+        const radio = saved && form.querySelector(`input[name="entry"][value="${saved === "admin" ? "admin" : "worker"}"]`);
+        if (radio) radio.checked = true;
+      } catch { /* 저장소를 못 쓰면 기본값 */ }
       const status = document.getElementById("login-status");
       const screen = document.getElementById("inspection-screen");
       const inviteForm = document.getElementById("invite-form");
@@ -10,12 +15,13 @@
       const submit = form.querySelector('button[type="submit"]');
 
       let currentRole = null;
+      let entryRole = null;   // 이번 로그인에서 고른 접속 화면 (세션 복원 · 새로고침이면 null → 역할 기본 화면)
       let currentAccount = null;   // 계정 전환 감지 (검사 이력 조건 초기화)
       const tabs = [...document.querySelectorAll("[data-tab]")];
       const monitorPanel = document.getElementById("panel-monitor");
       // 모니터링 = 한 화면: 관리자는 통합 관제(noc.js)를 보고 기존 상세 패널 6개는 구성 요소를 누를 때 상세 대화상자로 연다.
       // 작업자는 배정 라인 현황만 본다. name 은 알림 · 장애 기록 target.view 와 같은 이름이다
-      const monitorViews = [["overview", "noc-overview"], ["pipeline", "pipeline-monitor"], ["infra", "infra-monitor"], ["iot", "iot-monitor"], ["logs", "log-monitor"],
+      const monitorViews = [["overview", "noc-overview"], ["pipeline", "pipeline-monitor"], ["infra", "infra-monitor"], ["logs", "log-monitor"],
         ["incidents", "incident-monitor"], ["admin", "admin-monitor-dashboard"], ["worker", "worker-monitor"]].map(([name, id]) => {
         const panel = document.getElementById(id);
         return { name, panel, admin: name !== "worker", frames: panel.querySelectorAll("iframe[data-src]") };
@@ -23,9 +29,9 @@
       // 예전 장애 기록의 '토폴로지' 보기는 인프라 패널이다 (DB 에 저장된 target 호환)
       const monitorViewOf = name => monitorViews.find(view => view.name === (name === "topology" ? "infra" : name));
       // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
-      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"] };
+      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "monitor-panels.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"], alerts: ["alert-admin.js"] };
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
-        .then(() => Promise.all(LAZY[name].map(file => ZeroDefectQuery.script(`./assets/zerodefect-ui/${file}`))));
+        .then(() => LAZY[name].reduce((ready, file) => ready.then(() => ZeroDefectQuery.script(`./assets/zerodefect-ui/${file}`)), Promise.resolve()));
       // 패널 등록부: 모니터링 탭을 안 열었어도 다른 화면(LLM 분석)이 패널 코드를 불러올 수 있게 한다 (권한 검사는 같다)
       window.ZeroDefectPanels?.setLoader(() => canOpenTab("monitor") ? loadLazy("monitor") : Promise.reject(new Error("monitor 권한 없음")));
 
@@ -537,7 +543,9 @@
         // 모니터링 대상은 해당 패널이 있어야 하고, 이 역할이 볼 수 있는 패널이어야 한다 (작업자 → 관리자 패널 거부)
         const monitorView = target.tab === "monitor" ? monitorViewOf(target.view) : null;
         if (target.tab === "monitor" && (!monitorView || monitorView.admin !== (currentRole === "admin"))) return false;
-        showTab(target.tab);
+        // 다른 화면에서 들어온 인프라 상세(알림 · 장애 이동)는 인프라 보기로. 이미 모니터링 화면이면 보기를 바꾸지 않고 상세 대화상자만 연다
+        const fromElsewhere = document.getElementById("panel-monitor").hidden;
+        showTab(target.tab, fromElsewhere && monitorView?.admin && monitorView.name !== "overview" ? "infra" : undefined);
         // 관제 화면(noc.js)이 대상 보기를 상세로 연다. 아직 불러오기 전이면 불러온 뒤 takeView() 로 가져간다
         if (monitorView && monitorView.name !== "overview" && monitorView.admin) {
           pendingView = monitorView.name;
@@ -1021,13 +1029,17 @@
         }
       });
 
-      function showTab(name) {
+      // 모니터링은 사이드바 메뉴 2개(생산라인 · 인프라)가 같은 panel-monitor 를 쓰고 data-monitor-view 로 보기를 고른다
+      let monitorView = "line";
+      function showTab(name, view) {
         if (!canOpenTab(name)) return;
+        if (name === "monitor" && view) monitorView = view === "infra" && currentRole === "admin" ? "infra" : "line";   // 보기 없이 오면(알림 이동 등) 지금 보기 유지
         for (const button of tabs) {
-          const active = button.dataset.tab === name;
-          document.getElementById(`panel-${button.dataset.tab}`).hidden = !active;
+          const active = button.dataset.tab === name && (!button.dataset.monitorView || button.dataset.monitorView === monitorView);
+          document.getElementById(`panel-${button.dataset.tab}`).hidden = button.dataset.tab !== name;
           button.setAttribute("aria-pressed", String(active));
         }
+        if (name === "monitor") document.dispatchEvent(new CustomEvent("zerodefect:monitor-menu", {detail: monitorView}));
         if (name === "monitor") showMonitoring();
         else syncMonitoringFrames();
         if (LAZY[name]) {   // canOpenTab 을 통과한 역할만 여기 온다 (작업자 = 모니터링의 배정 라인 현황)
@@ -1040,7 +1052,7 @@
         if (name === "history" && currentRole === "admin") loadHistoryWorkers();
       }
       for (const button of tabs) {
-        button.addEventListener("click", () => showTab(button.dataset.tab));
+        button.addEventListener("click", () => showTab(button.dataset.tab, button.dataset.monitorView));
       }
       const profileAccount = document.getElementById("profile-account");
       const profileToggle = document.getElementById("profile-toggle");
@@ -1122,9 +1134,13 @@
             training.reset();
             resetMonitoring();
           }
-          for (const button of tabs) button.hidden = !canOpenTab(button.dataset.tab);
+          for (const button of tabs) button.hidden = !canOpenTab(button.dataset.tab) || (button.dataset.monitorView === "infra" && user.role !== "admin");
           document.getElementById("history-title").textContent = user.role === "admin" ? "전체 검사 이력" : "내 검사 이력";
-          showTab(user.role === "admin" ? "monitor" : "inspect");   // 첫 화면: 관리자 = 통합 운영 관제, 작업자 = 실시간 이미지 검사
+          // 첫 화면: 관리자로 들어오면 생산라인 모니터링, 작업자로 들어오면 이미지 검사. 작업자 계정이 관리자를 고르면 작업자 화면 + 안내
+          const asAdmin = user.role === "admin" && entryRole !== "worker";
+          showTab(asAdmin ? "monitor" : "inspect", "line");
+          if (entryRole === "admin" && user.role !== "admin") window.ZeroDefectToast?.show({level: "warning", title: "관리자 권한 없음", text: "이 계정은 작업자 계정이라 작업자 화면으로 들어왔습니다."});
+          entryRole = null;   // 첫 화면: 관리자 = 통합 운영 관제, 작업자 = 실시간 이미지 검사
           inviteForm.hidden = user.role !== "admin";
           form.hidden = true;
           registerForm.hidden = true;
@@ -1171,6 +1187,9 @@
         submit.disabled = true;
         status.textContent = "";
 
+        // 접속 화면 선택(작업자 · 관리자): 첫 화면만 고른다. 권한은 서버의 계정 역할(/auth/me)로만 정해진다
+        entryRole = form.elements.entry?.value || "worker";
+        try { localStorage.setItem("zerodefect.entry-role", entryRole); } catch { /* 선택 기억 없이 진행 */ }
         try {
           const response = await fetch("/api/auth/login", {
             method: "POST",
@@ -1186,10 +1205,13 @@
             return;
           }
           if (!response.ok) {
-            throw new Error("로그인 요청에 실패했습니다.");
+            const detail = await response.json().then(body => body?.detail, () => null);
+            throw new Error(typeof detail === "string" ? detail : "로그인 요청에 실패했습니다.");
           }
 
           form.reset();
+          const remembered = form.elements.entry && [...form.elements.entry].find(input => input.value === entryRole);
+          if (remembered) remembered.checked = true;
           await refreshSession();
           if (!form.hidden) {
             status.textContent = "세션을 확인할 수 없습니다. 접속 주소가 HTTPS인지 확인하세요.";
@@ -1432,7 +1454,6 @@
           statusNames[finalStatus] ?? "—",
           defectNames[record.defect_type] ?? (finalStatus === "normal" ? "—" : "분류 없음"),
           // 서버 파일 확인 결과만 표시한다 (삭제 사유는 단정하지 않음). 작업자 확정 원본은 재학습용으로 보존된다
-          record.has_image ? (record.review_status === "finalized" ? "있음 · 재학습" : "있음") : "없음",
           record.reviewer_account ?? (record.review_status === "pending" ? "대기" : "자동"),
           record.worker_account || "미기록",
         ];
@@ -1448,11 +1469,16 @@
           pill.textContent = row.cells[index].textContent;
           row.cells[index].replaceChildren(pill);
         }
-        // 원본 열: 서버가 파일이 있다고 한 경우만 작은 미리보기(기존 원본 API, 브라우저 캐시만 · 별도 저장 없음, 화면에 보일 때만 요청).
-        // 서버가 없음을 확인했으면 자리표시, 불러오기 실패는 '확인 불가' (image-state.js 와 같은 기준)
+        // 원본: 파일명 칸 안에 [선택 상자] [미리보기] [파일명] [상태] 한 줄로 둔다 (별도 원본 열 없음, CSV 열은 서버가 정하므로 무관).
+        // 서버가 파일이 있다고 한 경우만 작은 미리보기(기존 원본 API, 브라우저 캐시만 · 별도 저장 없음, 화면에 보일 때만 요청).
+        // 서버가 없음을 확인했으면(has_image=false) '원본 없음', 불러오기 실패는 '확인 불가' (image-state.js 와 같은 기준)
+        const fileLine = document.createElement("span");
+        fileLine.className = "hr-file";
+        const label = document.createElement("span");
         {
+          const retain = record.has_image ? (record.review_status === "finalized" ? "있음 · 재학습" : "있음") : "없음";
           const NO_IMAGE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 3 18 18"/></svg>';
-          const cell = row.cells[6], thumb = document.createElement("span");
+          const cell = fileLine, thumb = document.createElement("span");
           thumb.className = "hr-thumb";
           if (record.has_image) {
             thumb.dataset.phase = "loading";
@@ -1461,20 +1487,21 @@
             img.onload = () => { thumb.dataset.phase = "loaded"; };
             img.onerror = () => {   // 실패만으로 삭제라 단정하지 않는다 → 글자도 '확인 불가'로
               thumb.dataset.phase = "failed"; thumb.innerHTML = NO_IMAGE_ICON;
-              cell.lastChild.textContent = "확인 불가"; cell.title = window.ZeroDefectImageState?.describe(record, "failed").note || "";
+              label.textContent = "확인 불가"; label.dataset.state = "failed"; label.title = window.ZeroDefectImageState?.describe(record, "failed").note || "";
             };
             img.src = `/api/inference/${encodeURIComponent(record.id)}/image`;
             thumb.append(img);
           } else {
             thumb.dataset.phase = "absent";
             thumb.innerHTML = NO_IMAGE_ICON;
-            cell.title = window.ZeroDefectImageState?.describe(record, "absent").note || "";
           }
           thumb.setAttribute("aria-hidden", "true");
-          const label = document.createElement("span");   // 상세가 열려 표가 좁을 때는 화면에서만 숨긴다 (보조기기에는 유지)
+          // 원본 상태: '있음'은 화면에서 숨기고(보조기기에는 '원본 있음'으로 읽힘) 없음 · 확인 불가 · 재학습만 짧은 배지로 보인다
           label.className = "hr-thumb-label";
-          label.textContent = cell.textContent;
-          cell.replaceChildren(thumb, label);
+          label.dataset.state = record.has_image ? (record.review_status === "finalized" ? "train" : "present") : "absent";
+          label.textContent = record.has_image ? (record.review_status === "finalized" ? "재학습" : "원본 있음") : "원본 없음";
+          label.title = record.has_image ? `원본 ${retain}` : (window.ZeroDefectImageState?.describe(record, "absent").note || "원본 없음");
+          cell.append(thumb);
         }
 
         const button = document.createElement("button");
@@ -1494,7 +1521,8 @@
           button.setAttribute("aria-pressed", "true");
           showHistoryDetail(record);
         });
-        filenameCell.append(button);
+        fileLine.append(button, label);
+        filenameCell.append(fileLine);
       }
 
       // 알림 내비게이션: 파일명으로 다시 조회(서버가 배정 라인 · 본인 검사만 돌려줌)한 뒤 같은 id 행을 연다

@@ -36,7 +36,10 @@
   async function loadLines(message) {
     $('lm-status').textContent = '불러오는 중';
     try {
-      registry = (await api('GET', '/api/lines/registry')).lines;
+      // 시뮬레이터 상태 보고(030)는 라인 현황 응답에 있다. 못 읽어도 등록 정보는 보여 준다
+      const [reg, live] = await Promise.all([api('GET', '/api/lines/registry'), api('GET', '/api/lines').catch(() => null)]);
+      const beat = new Map((live?.lines || []).map(x => [x.line, x]));
+      registry = reg.lines.map(x => ({...x, ...pickBeat(beat.get(x.code))}));
       renderLines();
       $('lm-status').textContent = message || `등록 라인 ${registry.length}개`;
     } catch (error) { $('lm-status').textContent = error.message; }
@@ -44,16 +47,30 @@
 
   // 목업 V6: 요약(전체 · 가동 가능 · 정지) + 라인 표 + 선택한 라인 상세(정지 · 재개 · 활성 변경). 값은 /api/lines/registry 그대로
   let selectedCode = null;
+  // 입력 방식: 시뮬레이터 설정(lines.json mode · LINE_INPUT_DIR · LINE_ASYNC)으로 정해지고 지금은 서버가 알 수 없다 (상태 파일은 시뮬레이터 컨테이너 안에만 있음).
+  // 서버가 effective_mode 를 주는 경우에만 표시하고, 없으면 '확인 불가' (추정 표시 금지)
+  const pickBeat = x => x ? {heartbeat_at: x.heartbeat_at, heartbeat_fresh: x.heartbeat_fresh, heartbeat_fresh_seconds: x.heartbeat_fresh_seconds,
+    effective_mode: x.effective_mode, input_mode: x.configured_mode, process_started_at: x.process_started_at} : {};
+  const kst = t => new Date(t).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false});
+  // 입력 방식 = 마지막 보고 값. 보고가 오래되면 값 뒤에 '보고 끊김'을 붙인다 (지금 값이라고 단정하지 않음)
+  const modeText = l => !l.effective_mode ? '확인 불가 · 시뮬레이터 상태 보고 없음'
+    : `${MODE_NAME[l.effective_mode] || l.effective_mode}${l.input_mode && l.input_mode !== l.effective_mode ? ` (설정 ${MODE_NAME[l.input_mode] || l.input_mode})` : ''}${l.heartbeat_fresh ? '' : ' · 보고 끊김 (마지막 값)'}`;
+  const beatText = l => !l.heartbeat_at ? '보고 없음' : `${kst(l.heartbeat_at)} ${l.heartbeat_fresh ? '· 정상' : `· ${l.heartbeat_fresh_seconds || 90}초 넘게 보고 없음 (프로세스 중단 의심)`}`;
+  const MODE_NAME = {auto: '자동 공급', direct: '직접 투입', hybrid: '자동 + 직접 (직접 투입 우선)'};
   function lineControls(l) {
-      const stop = el('button', {type: 'button', className: l.stopped ? 'primary' : 'danger', textContent: l.stopped ? '라인 재개' : '라인 정지', disabled: !l.is_active});
+      const stop = el('button', {type: 'button', className: l.stopped ? 'primary' : 'danger', textContent: l.stopped ? '검사 접수 재개' : '검사 접수 일시정지', disabled: !l.is_active});
       stop.onclick = async () => {
-        const ok = await confirmAction({opener: stop, danger: !l.stopped, ok: l.stopped ? '라인 재개' : '라인 정지',
-          title: `${l.name} ${l.stopped ? '재개' : '정지'}`,
-          body: l.stopped ? ['정지 표시를 해제합니다. 검사 화면의 라인 상태가 다시 수신 기준으로 표시됩니다.']
-            : ['이 라인을 정지 상태로 표시합니다. 검사 화면과 작업자 모니터링에 "정지"로 보입니다.', '라인 시뮬레이터 · 설비 자체를 멈추지는 않습니다.']});
+        const ok = await confirmAction({opener: stop, danger: !l.stopped, ok: l.stopped ? '검사 접수 재개' : '검사 접수 일시정지',
+          title: `${l.name} 검사 접수 ${l.stopped ? '재개' : '일시정지'}`,
+          // 실제 동작(simulator.py 확인 · DEV 실측): DB 정지 표시(line_controls)만 바꾼다. 시뮬레이터는 자동 공급 직전마다 이 값을 새로 읽고(즉시),
+          // 직접 투입은 최대 5초 지난 값을 쓴다. 재개는 다음 자동 공급 주기(라인 설정 interval, DEV 60초) 또는 다음 직접 투입 확인 때 적용된다.
+          // 서버(접수 API)는 이 값으로 요청을 거절하지 않으며, 이미 접수된 작업(Outbox · Queue · 검사 중)은 그대로 끝까지 처리된다
+          body: l.stopped ? ['정지 표시를 해제합니다. 다음 자동 공급 주기(라인 설정에 따라 최대 수십 초) 또는 직접 투입 확인(최대 5초) 때 새 이미지 접수를 다시 시작합니다.', '검사 화면의 라인 상태도 다시 수신 기준으로 표시됩니다.']
+            : ['다음 접수부터 새 이미지를 보내지 않습니다 (자동 공급은 접수 직전마다 확인, 직접 투입은 최대 5초 지연 · 투입 폴더의 이미지는 보내지 않고 남겨 둡니다).',
+               '이미 접수된 검사는 취소되지 않고 끝까지 처리됩니다.', '시뮬레이터 프로세스 · 설비를 종료하지 않으며, 검사 화면과 모니터링에 "정지"로 보입니다.']});
         if (ok) actStop();
       };
-      const actStop = () => act(stop, async () => { await api('PUT', `/api/lines/${encodeURIComponent(l.code)}/state`, {stopped: !l.stopped}); return `${l.name} ${l.stopped ? '재개' : '정지'}`; });
+      const actStop = () => act(stop, async () => { await api('PUT', `/api/lines/${encodeURIComponent(l.code)}/state`, {stopped: !l.stopped}); return `${l.name} 검사 접수 ${l.stopped ? '재개' : '일시정지'}`; });
       const active = el('button', {type: 'button', className: 'secondary', textContent: l.is_active ? '비활성화' : '활성화'});
       active.onclick = async () => {
         const ok = await confirmAction({opener: active, danger: l.is_active, ok: l.is_active ? '비활성화' : '활성화',
@@ -81,14 +98,14 @@
     const inactive = registry.length - active.length;
     const summary = el('div', {className: 'lm-summary'},
       sum('grid', '전체 라인', registry.length, inactive ? `비활성 ${inactive}개 포함` : ''),
-      sum('play', '가동 가능', active.filter(l => !l.stopped).length), sum('pause', '정지', active.filter(l => l.stopped).length));
-    const stateBadge = l => !l.is_active ? tone('비활성', '') : l.stopped ? tone('정지', 'defect') : tone('가동 가능', 'normal');
+      sum('play', '접수 가능', active.filter(l => !l.stopped).length), sum('pause', '접수 일시정지', active.filter(l => l.stopped).length));
+    const stateBadge = l => !l.is_active ? tone('비활성', '') : l.stopped ? tone('접수 일시정지', 'defect') : tone('접수 가능', 'normal');
     const rows = registry.map(l => {
       const pick = el('button', {type: 'button', className: 'lm-pick', textContent: l.name});
       pick.setAttribute('aria-pressed', String(l.code === selectedCode));
       pick.onclick = () => { selectedCode = l.code; renderLines(); $('lm-lines').querySelector('.lm-pick[aria-pressed="true"]')?.focus(); };
       const tr = el('tr', {}, el('td', {}, pick), el('td', {className: 'mono', textContent: l.code}), el('td', {}, stateBadge(l)),
-        el('td', {textContent: l.workers.join(', ') || '없음'}), el('td', {textContent: new Date(l.created_at).toLocaleDateString('ko-KR')}));
+        el('td', {textContent: l.workers.join(', ') || '없음'}), el('td', {textContent: new Date(l.created_at).toLocaleDateString('ko-KR', {timeZone: 'Asia/Seoul'})}));
       tr.setAttribute('aria-selected', String(l.code === selectedCode));
       tr.onclick = event => { if (event.target === pick) return; pick.click(); };
       return tr;
@@ -96,10 +113,16 @@
     const head = el('tr', {}, ...['라인명', '라인 코드', '상태', '배정 작업자', '등록일'].map(t => el('th', {scope: 'col', textContent: t})));
     const table = el('div', {className: 'lm-table-wrap'}, el('table', {className: 'lm-table'}, el('thead', {}, head), el('tbody', {}, ...rows)));
     const l = registry.find(x => x.code === selectedCode);
-    const dl = el('dl', {}, ...[['라인 코드', l.code], ['입력 디렉터리 (목표)', `incoming/${l.code}/`], ['배정 작업자', l.workers.join(', ') || '없음'],
-      ['등록일', new Date(l.created_at).toLocaleDateString('ko-KR')]].flatMap(([k, v]) => [el('dt', {textContent: k}), el('dd', {textContent: v})]));
+    const dl = el('dl', {}, ...[['라인 코드', l.code], ['입력 디렉터리 (목표)', `incoming/${l.code}/`], ['입력 방식', modeText(l)], ['시뮬레이터 상태 보고', beatText(l)], ...(l.process_started_at ? [['프로세스 시작', kst(l.process_started_at)]] : []), ['배정 작업자', l.workers.join(', ') || '없음'],
+      ['등록일', new Date(l.created_at).toLocaleDateString('ko-KR', {timeZone: 'Asia/Seoul'})]].flatMap(([k, v]) => [el('dt', {textContent: k}), el('dd', {textContent: v})]));
     const detail = el('section', {className: 'lm-detail', ariaLabel: `${l.name} 상세`}, el('h3', {}, el('span', {textContent: l.name}), stateBadge(l)), dl,
       el('div', {className: 'row'}, ...lineControls(l)),
+      el('details', {className: 'lm-input-guide'}, el('summary', {textContent: '이미지 넣는 방법'}),
+        el('ul', {}, ...[
+          `직접 투입: 시뮬레이터의 LINE_INPUT_DIR/incoming/${l.code}/ 에 이미지 파일을 복사 (DEV: .local-dev/tx03/line-input/incoming/${l.code}/)`,
+          'png · jpg · jpeg, 5 MiB 이하. 복사가 끝나고 2초 뒤 가져가며, 처리 후 submitted/ 또는 failed/ 로 옮겨짐 (원본 삭제 없음)',
+          '자동 공급: 데이터셋(/opt/ksdd2/dataset)에서 설정 주기마다 한 장. 입력 방식은 시뮬레이터 설정(lines.json mode)에서 바꾼다',
+        ].map(t => el('li', {textContent: t})))),
       el('small', {className: 'hint', textContent: '이름 변경은 위 입력란에 같은 라인 코드로 저장합니다.'}));
     host.replaceChildren(summary, el('div', {className: 'lm-layout'}, table, detail));
   }
