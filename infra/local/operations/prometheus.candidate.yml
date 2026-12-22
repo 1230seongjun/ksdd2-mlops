@@ -1,0 +1,148 @@
+{
+  "global": {
+    "scrape_interval": "15s",
+    "evaluation_interval": "15s"
+  },
+  "rule_files": [
+    "/prometheus/alerts.candidate.yml",
+    "/prometheus/alerts.synthetic.yml"
+  ],
+  "alerting": {
+    "alertmanagers": [
+      {
+        "static_configs": [
+          {
+            "targets": [
+              "127.0.0.1:19393"
+            ]
+          }
+        ],
+        "timeout": "3s"
+      }
+    ]
+  },
+  "scrape_configs": [
+    {
+      "job_name": "host-and-podman-candidate",
+      "static_configs": [
+        {
+          "targets": [
+            "127.0.0.1:19100"
+          ],
+          "labels": {
+            "environment": "dev-validation",
+            "layer": "host"
+          }
+        }
+      ]
+    },
+    {
+      "job_name": "postgres-engine-candidate",
+      "static_configs": [
+        {
+          "targets": [
+            "127.0.0.1:19187"
+          ],
+          "labels": {
+            "environment": "isolated",
+            "layer": "database"
+          }
+        }
+      ]
+    },
+    {
+      "job_name": "prometheus-candidate",
+      "static_configs": [
+        {
+          "targets": [
+            "127.0.0.1:19095"
+          ]
+        }
+      ]
+    },
+    {
+      "job_name": "alertmanager-candidate",
+      "scrape_interval": "1s",
+      "metrics_path": "/metrics",
+      "static_configs": [
+        {
+          "targets": [
+            "127.0.0.1:19393"
+          ]
+        }
+      ]
+    },
+    {
+      "job_name": "tx15d-synthetic",
+      "scrape_interval": "1s",
+      "metrics_path": "/metrics",
+      "static_configs": [
+        {
+          "targets": [
+            "127.0.0.1:19391"
+          ]
+        }
+      ]
+    },
+    {
+      "job_name": "defectcatch-api",
+      "metrics_path": "/proxy/api",
+      "static_configs": [
+        {
+          "targets": [
+            "127.0.0.1:19391"
+          ],
+          "labels": {
+            "environment": "isolated",
+            "component": "api"
+          }
+        }
+      ]
+    },
+    {
+      "job_name": "model-server",
+      "metrics_path": "/proxy/model",
+      "static_configs": [
+        {
+          "targets": [
+            "127.0.0.1:19391"
+          ],
+          "labels": {
+            "environment": "isolated",
+            "component": "model"
+          }
+        }
+      ]
+    },
+    {
+      "job_name": "inspection-consumer",
+      "metrics_path": "/proxy/consumer",
+      "static_configs": [
+        {
+          "targets": [
+            "127.0.0.1:19391"
+          ],
+          "labels": {
+            "environment": "isolated",
+            "component": "consumer"
+          }
+        }
+      ]
+    },
+    {
+      "job_name": "inspection-publisher",
+      "metrics_path": "/proxy/publisher",
+      "static_configs": [
+        {
+          "targets": [
+            "127.0.0.1:19391"
+          ],
+          "labels": {
+            "environment": "isolated",
+            "component": "publisher"
+          }
+        }
+      ]
+    }
+  ]
+}

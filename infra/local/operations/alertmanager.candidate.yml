@@ -1,0 +1,96 @@
+{
+  "global": {
+    "resolve_timeout": "30s"
+  },
+  "route": {
+    "receiver": "local-default",
+    "group_by": [
+      "environment",
+      "service",
+      "component",
+      "alertname"
+    ],
+    "group_wait": "2s",
+    "group_interval": "3s",
+    "repeat_interval": "30s",
+    "routes": [
+      {
+        "matchers": [
+          "severity=\"critical\""
+        ],
+        "receiver": "local-critical"
+      },
+      {
+        "matchers": [
+          "severity=\"warning\""
+        ],
+        "receiver": "local-warning"
+      },
+      {
+        "matchers": [
+          "severity=\"info\""
+        ],
+        "receiver": "local-info"
+      }
+    ]
+  },
+  "receivers": [
+    {
+      "name": "local-default",
+      "webhook_configs": [
+        {
+          "url": "http://127.0.0.1:19391/webhook/default",
+          "send_resolved": true,
+          "timeout": "3s"
+        }
+      ]
+    },
+    {
+      "name": "local-critical",
+      "webhook_configs": [
+        {
+          "url": "http://127.0.0.1:19391/webhook/critical",
+          "send_resolved": true,
+          "timeout": "3s"
+        }
+      ]
+    },
+    {
+      "name": "local-warning",
+      "webhook_configs": [
+        {
+          "url": "http://127.0.0.1:19391/webhook/warning",
+          "send_resolved": true,
+          "timeout": "3s"
+        }
+      ]
+    },
+    {
+      "name": "local-info",
+      "webhook_configs": [
+        {
+          "url": "http://127.0.0.1:19391/webhook/info",
+          "send_resolved": true,
+          "timeout": "3s"
+        }
+      ]
+    }
+  ],
+  "inhibit_rules": [
+    {
+      "source_matchers": [
+        "alertname=\"ValidationParent\"",
+        "environment=\"synthetic\""
+      ],
+      "target_matchers": [
+        "alertname=\"ValidationChild\"",
+        "environment=\"synthetic\""
+      ],
+      "equal": [
+        "environment",
+        "service",
+        "cause_id"
+      ]
+    }
+  ]
+}

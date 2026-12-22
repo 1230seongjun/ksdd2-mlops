@@ -1,0 +1,177 @@
+[
+  {
+    "title": "Host CPU non-idle %",
+    "promql": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])))",
+    "unit": "percent"
+  },
+  {
+    "title": "Memory used %",
+    "promql": "100 * (1-node_memory_MemAvailable_bytes/node_memory_MemTotal_bytes)",
+    "unit": "percent"
+  },
+  {
+    "title": "Memory available",
+    "promql": "node_memory_MemAvailable_bytes",
+    "unit": "bytes"
+  },
+  {
+    "title": "Load 1 / CPU cores",
+    "promql": "node_load1 / on(instance,job) count by(instance,job) (node_cpu_seconds_total{mode=\"idle\"})",
+    "unit": "short"
+  },
+  {
+    "title": "Swap used",
+    "promql": "node_memory_SwapTotal_bytes-node_memory_SwapFree_bytes",
+    "unit": "bytes"
+  },
+  {
+    "title": "Filesystem used %",
+    "promql": "100 * (1-node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|squashfs\"}/node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|squashfs\"})",
+    "unit": "percent"
+  },
+  {
+    "title": "Disk read bytes/s",
+    "promql": "rate(node_disk_read_bytes_total[5m])",
+    "unit": "Bps"
+  },
+  {
+    "title": "Disk written bytes/s",
+    "promql": "rate(node_disk_written_bytes_total[5m])",
+    "unit": "Bps"
+  },
+  {
+    "title": "Host network receive bytes/s",
+    "promql": "rate(node_network_receive_bytes_total{device!=\"lo\"}[5m])",
+    "unit": "Bps"
+  },
+  {
+    "title": "Host network transmit bytes/s",
+    "promql": "rate(node_network_transmit_bytes_total{device!=\"lo\"}[5m])",
+    "unit": "Bps"
+  },
+  {
+    "title": "Network errors / drops per second",
+    "promql": "rate(node_network_receive_errs_total[5m])+rate(node_network_receive_drop_total[5m])+rate(node_network_transmit_errs_total[5m])+rate(node_network_transmit_drop_total[5m])",
+    "unit": "ops"
+  },
+  {
+    "title": "Host uptime",
+    "promql": "time()-node_boot_time_seconds",
+    "unit": "s"
+  },
+  {
+    "title": "Container CPU cores (1=one core)",
+    "promql": "rate(zd_infra_podman_cpu_seconds_total[5m])",
+    "unit": "short"
+  },
+  {
+    "title": "Container memory",
+    "promql": "zd_infra_podman_memory_usage_bytes",
+    "unit": "bytes"
+  },
+  {
+    "title": "Container memory limit % (limited only)",
+    "promql": "100 * zd_infra_podman_memory_usage_bytes / zd_infra_podman_memory_limit_bytes",
+    "unit": "percent"
+  },
+  {
+    "title": "Container running (current ID)",
+    "promql": "zd_infra_podman_running",
+    "unit": "short"
+  },
+  {
+    "title": "Container automatic restart count",
+    "promql": "zd_infra_podman_restart_count",
+    "unit": "short"
+  },
+  {
+    "title": "Container last termination OOM flag (not historical count)",
+    "promql": "zd_infra_podman_last_termination_oom",
+    "unit": "short"
+  },
+  {
+    "title": "PostgreSQL connection health",
+    "promql": "pg_up",
+    "unit": "short"
+  },
+  {
+    "title": "PostgreSQL sessions",
+    "promql": "pg_stat_activity_count",
+    "unit": "short"
+  },
+  {
+    "title": "PostgreSQL connection saturation %",
+    "promql": "100 * sum(zd_infra_pg_client_connections) / max(pg_settings_max_connections)",
+    "unit": "percent"
+  },
+  {
+    "title": "PostgreSQL transactions/s",
+    "promql": "rate(pg_stat_database_xact_commit[5m])+rate(pg_stat_database_xact_rollback[5m])",
+    "unit": "ops"
+  },
+  {
+    "title": "PostgreSQL deadlocks/s",
+    "promql": "rate(pg_stat_database_deadlocks[5m])",
+    "unit": "ops"
+  },
+  {
+    "title": "PostgreSQL database size",
+    "promql": "pg_database_size_bytes",
+    "unit": "bytes"
+  },
+  {
+    "title": "PostgreSQL cache hit % (activity only)",
+    "promql": "100 * rate(pg_stat_database_blks_hit[5m]) / (rate(pg_stat_database_blks_hit[5m])+rate(pg_stat_database_blks_read[5m]))",
+    "unit": "percent"
+  },
+  {
+    "title": "Collector target up",
+    "promql": "up",
+    "unit": "short"
+  },
+  {
+    "title": "Scrape duration",
+    "promql": "scrape_duration_seconds",
+    "unit": "s"
+  },
+  {
+    "title": "Samples per scrape",
+    "promql": "scrape_samples_post_metric_relabeling",
+    "unit": "short"
+  },
+  {
+    "title": "Podman collector data age",
+    "promql": "time()-zd_infra_podman_collection_timestamp_seconds",
+    "unit": "s"
+  },
+  {
+    "title": "Podman collector successful",
+    "promql": "zd_infra_podman_collection_success",
+    "unit": "short"
+  },
+  {
+    "title": "PostgreSQL waiting locks",
+    "promql": "zd_infra_pg_waiting_locks",
+    "unit": "short"
+  },
+  {
+    "title": "PostgreSQL active waiting sessions",
+    "promql": "zd_infra_pg_active_waiting_sessions",
+    "unit": "short"
+  },
+  {
+    "title": "PostgreSQL oldest transaction",
+    "promql": "zd_infra_pg_oldest_transaction_seconds",
+    "unit": "s"
+  },
+  {
+    "title": "Container CPU limit utilization (limited only)",
+    "promql": "100 * rate(zd_infra_podman_cpu_seconds_total[5m]) / on(name,id) zd_infra_podman_cpu_limit_cores",
+    "unit": "percent"
+  },
+  {
+    "title": "Alertmanagers discovered (candidate has none configured)",
+    "promql": "prometheus_notifications_alertmanagers_discovered",
+    "unit": "short"
+  }
+]
