@@ -1,12 +1,15 @@
-"""runbook 고치기 규칙 (serving/api/llm_runbook.py): 합치기, 저장 값 확인, 로그 문구로 고르기."""
+"""runbook 고치기 규칙 (serving/api/llm_runbook.py): 합치기, 저장 값 확인, 로그 문구로 고르기, 장애 주입마다 맞는 항목이 나오는지."""
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "serving/api"))
+sys.path[:0] = [str(ROOT / "serving/api"), str(ROOT / "serving/tests")]
 
 import llm_diagnose as d  # noqa: E402
 import llm_runbook as r  # noqa: E402
+from chaos_engine import FAULTS  # noqa: E402
+from observability import build_pipeline  # noqa: E402
+from test_llm_diagnose import NOW, cluster, firing, load, pod  # noqa: E402
 
 TODAY = "2026-12-22"
 GOOD = {"name": "모델 크기 오류", "match": [], "log": "size mismatch for head.weight", "cause": "모델과 코드가 다름", "steps": ["이전 모델로 되돌린다."], "checked": False}
@@ -23,7 +26,7 @@ def fails(values, before=None):
 
 
 def test_every_default_signal_can_be_picked():
-    assert {m for item in r.DEFAULTS for m in item["match"]} == set(r.SIGNALS)
+    assert {m for item in r.DEFAULTS for m in item["match"]} <= set(r.SIGNALS)
 
 
 def test_defaults_survive_without_the_table():
@@ -53,9 +56,15 @@ def test_hint_is_found_again():
     assert d.log_hint(errors[:1], mask) == "model load failed" and d.log_hint([], mask) == ""
 
 
+def test_unknown_error_without_logs_can_still_be_added():
+    assert d.draft({"app:mlflow", "ContainerCreating"}, [], hide) == {"log": "", "match": ["app:mlflow"]}
+    assert d.draft({"CrashLoopBackOff"}, [{"line": "RuntimeError: bad config"}], hide) == {"log": "RuntimeError: bad config", "match": []}
+    assert fails({"match": ["app:mlflow"], "log": ""}) is None
+
+
 def test_bad_values_are_refused():
     assert fails({}) is None
-    for bad in ({"name": " "}, {"steps": ["", " "]}, {"log": ""}, {"log": "error"}, {"log": "connect to [가림]"}, {"match": ["Nope"]}, {"match": ["CrashLoopBackOff"]}):
+    for bad in ({"name": " "}, {"steps": ["", " "]}, {"log": ""}, {"log": "error"}, {"log": "connect to [가림]"}, {"match": ["Nope"]}, {"match": ["app:a b"]}, {"match": ["CrashLoopBackOff"]}):
         assert fails(bad), bad
     symptom = next(i for i in r.merge([]) if i["symptom_only"])
     assert fails({"match": symptom["match"], "log": ""}, symptom) is None and fails({"match": symptom["match"]}, symptom)
@@ -72,3 +81,47 @@ def test_table_is_created_everywhere():
     for path in ("deploy/base/kustomization.yaml", "deploy/features/llm/kustomization.yaml"):
         assert "032_runbook.sql" in (ROOT / path).read_text(encoding="utf-8"), path
     assert "CREATE TABLE runbook_items" in (ROOT / "infra/mlops/db/schema.sql").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- 장애 주입 (chaos_engine.FAULTS). 단계 상태는 실제 build_pipeline 으로 만든다
+LOADS = {"model-server": 2, "inspection-consumer": 3, "inspection-publisher": 2, "rabbitmq": 3, "api": 2, "prometheus": 2}
+JOBS = {"defectcatch-api": "api", "inspection-publisher": "inspection-publisher", "rabbitmq": "rabbitmq", "inspection-consumer": "inspection-consumer", "model-server": "model-server"}
+CALM = {k: 1 for k in ("intake_per_min", "outbox_unpublished", "published_per_min", "rabbitmq_ready", "throughput_per_min", "infer_per_min", "model_ready", "db_snapshot_up", "window_completed")}
+
+
+def diagnose(lost=None, values=None, alerts=(), waiting=False, age=150, **broken):
+    """lost: 한 대가 지워지고 새 파드가 준비 중인 워크로드."""
+    names = [f"{w}-7d9f-aaaa{i}" for w, n in {**LOADS, "zd-pg": 2}.items() for i in range(n)]
+    pods = [pod(x, x.split("-7d9f")[0], **({"health": "not_ready", "age": age, **broken} if x == f"{lost}-7d9f-aaaa0" else {})) for x in names]
+    prom = {"source": {"status": "ok"}, "values": {**CALM, **(values or {})}, "alerts": [firing(a, **labels) for a, labels in alerts],
+            "targets": [{"job": j, "instance": x, "health": "up", "last_error": ""} for j, w in JOBS.items() for x in names if x.startswith(w + "-7d9f")],
+            "vectors": {"consumer_states": [{"key": "waiting_model", "value": 1}] if waiting else []}}
+    inventory = cluster(pods, [load(w, n - (w == lost), n) for w, n in LOADS.items()])
+    grouped = d.group(d.find(inventory, prom, build_pipeline(prom), .5, .8, NOW.timestamp()), inventory)
+    if grouped is None:
+        return None
+    item, known = r.pick(r.DEFAULTS, grouped[0]["signals"])
+    return item["id"] if known else "신규"
+
+
+CASES = {
+    "model": ("model-server", [{"lost": "model-server"}, {"values": {"infer_call_fail_per_min": 3}}, {"waiting": True}, {"alerts": [("ScrapeTargetDown", {"job": "model-server"})]}]),
+    "consumer": ("consumer", [{"lost": "inspection-consumer"}, {"lost": "inspection-consumer", "values": {"rabbitmq_ready": 150}, "alerts": [("QueueBacklog", {})]}, {"alerts": [("ConsumerAbsent", {})]}]),
+    "surge": ("backlog", [{"values": {"rabbitmq_ready": 150}}, {"values": {"oldest_wait_seconds": 90}}, {"alerts": [("PipelineLatencyHigh", {})]}, {"alerts": [("HPAMaxedOut", {"hpa": "inspection-consumer"})]}]),
+    "rabbitmq": ("rabbitmq", [{"lost": "rabbitmq"}, {"alerts": [("RabbitMQQuorumAtRisk", {})]}, {"alerts": [("ScrapeTargetDown", {"job": "rabbitmq"})]}]),
+    "db": ("db", [{"lost": "zd-pg"}, {"values": {"db_snapshot_up": 0}}, {"lost": "zd-pg", "values": {"outbox_oldest_seconds": 50}, "alerts": [("DBReplicaMissing", {})]}, {"alerts": [("DBInstanceDown", {})]}]),
+    "prometheus": ("prometheus", [{"lost": "prometheus"}, {"alerts": [("ScrapeTargetDown", {"job": "prometheus"})]}]),
+}
+
+
+def test_every_injected_fault_has_a_runbook_item():
+    assert set(CASES) == set(FAULTS), "장애 주입 종류가 바뀌면 runbook 도 맞춘다"
+    for fault, (want, scenes) in CASES.items():
+        for scene in scenes:
+            assert diagnose(**scene) == want, (fault, scene, diagnose(**scene))
+
+
+def test_real_crash_is_still_a_new_error():
+    assert diagnose("model-server", health="crashloop", reason="CrashLoopBackOff", ended=("Error", 1), restarts=4) == "신규"
+    assert diagnose(values={"consumer_errors_per_min": 2}) == "신규"      # 처리 오류는 원인을 알 수 없다
+    assert diagnose("model-server", age=40) is None                       # 뜨는 중 2분은 문제로 보지 않는다

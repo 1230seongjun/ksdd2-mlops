@@ -29,6 +29,9 @@ REASON_TEXT = {"OOMKilled": "메모리 부족으로 종료", "ImagePullBackOff":
 STAGE_CAUSES = {"model": ("model-server",), "consumer": ("model-server", "rabbitmq", "zd-pg"), "queue": ("model-server", "inspection-consumer"),
                 "publisher": ("rabbitmq", "zd-pg"), "outbox": ("inspection-publisher", "rabbitmq"), "intake": ("zd-pg",),
                 "result": ("model-server", "inspection-consumer", "inspection-publisher", "rabbitmq")}
+# 단계 이유 글 → 같은 뜻의 경보 이름. 경보는 1~2분 뒤에 울리므로 그 전에도 같은 runbook 항목을 쓴다
+STAGE_REASONS = (("모델 서버 응답 대기", "ConsumerWaitingModel"), ("최장 대기", "PipelineWaitTooLong"), ("DB 상태 조회 실패", "PipelineSnapshotDown"), ("Outbox 미전송", "OutboxBacklog"))
+STARTING = {"ContainerCreating", "PodInitializing"}   # 뜨는 중일 뿐 고장 이유가 아니다
 ALERT_APP = {"DBInstanceDown": "zd-pg", "DBReplicaMissing": "zd-pg", "DBDiskUsageHigh": "zd-pg"}
 SCOPES = ((r"노드|node|worker|워커", ("node",)), (r"저장|디스크|disk|용량|스토리지|pvc|볼륨", ("storage", "pvc")))
 EVENT_KIND = {"workload": "workload", "pvc": "pvc", "node": "node"}
@@ -106,6 +109,8 @@ def _workloads(inventory: dict, down: set, now: float) -> list[dict]:
         now_bad = short or any(p["health"] != "running" or p.get("node") in down for p in bad)
         if now_bad:
             signals |= {e["reason"] for e in _events_about(name, "workload", inventory, now, [p["name"] for p in bad]) if e.get("reason") in llm_runbook.SIGNALS}
+        if not signals - STARTING:   # 파드가 지워졌거나 준비만 안 됨. 스스로 죽은 것(Error 등)은 여기 넣지 않아 '신규 오류'로 남는다
+            signals.add(f"app:{name}")
         why = next((REASON_TEXT[s] for s in REASON_TEXT if s in signals), None)
         ready = f"{spec['desired']}개 중 {max(0, spec['desired'] - spec['ready'])}개 준비 안 됨" if spec and not full else None if full else f"파드 {len(bad)}개 이상"
         restarts = sum(p.get("restarts") or 0 for p in bad)
@@ -144,8 +149,10 @@ def _stages_and_alerts(found: list[dict], inventory: dict, prom: dict, pipeline:
     out = []
     for s in pipeline.get("stages") or []:
         if s["status"] in ("failed", "delayed"):
+            same = {signal for text, signal in STAGE_REASONS if any(text in r for r in s.get("reasons") or [])}
+            same |= {f"app:{s.get('app')}"} if "ScrapeTargetDown" in (s.get("alerts") or []) else set()   # 여러 대 중 한 대가 응답 없음
             out.append({**_finding("stage", s["label"], (s.get("reasons") or ["지연"])[0], "bad" if s["status"] == "failed" else "warn",
-                         {f"stage:{s['id']}", *(s.get("alerts") or [])}, app=s.get("app"), detail=s.get("reasons") or []), "stage": s["id"]})
+                         {f"stage:{s['id']}", *(s.get("alerts") or []), *same}, app=s.get("app"), detail=s.get("reasons") or []), "stage": s["id"]})
     names = {name for s in pipeline.get("stages") or [] for name in s.get("alerts") or []}
     by_ip = {n["internal_ip"]: n["name"] for n in inventory.get("nodes") or [] if n.get("internal_ip")}
     for a in prom.get("alerts") or []:
@@ -163,7 +170,7 @@ def _stages_and_alerts(found: list[dict], inventory: dict, prom: dict, pipeline:
             continue   # 파드 경보인데 지금 그 파드가 정상이거나 없다: 이미 풀리는 중
         name = host or labels.get("node") or labels.get("hpa") or ALERT_APP.get(a["name"]) or labels.get("job") or a["name"]
         out.append(_finding("alert", name, a.get("summary") or a["name"], "bad" if a.get("severity") == "critical" else "warn",
-                            {a["name"]}, app=ALERT_APP.get(a["name"]) or labels.get("job"), since=since))
+                            {a["name"], *([f"app:{labels['job']}"] if a["name"] == "ScrapeTargetDown" and labels.get("job") else [])}, app=ALERT_APP.get(a["name"]) or labels.get("job"), since=since))
     return out
 
 
@@ -243,6 +250,12 @@ def log_hint(errors: list[dict], hide, names=()) -> str:
     parts = re.split(r"\[가림\]|\d{3,}", LEVEL_WORD.sub("", line))
     best = max(parts, key=len).strip(" :=,([{'\"")[:80].strip()
     return best if len(best) >= llm_runbook.LOG_MIN else ""
+
+
+def draft(signals: set, errors: list[dict], hide, names=()) -> dict:
+    """[runbook에 추가] 에 미리 채울 조건. 로그 문구가 가장 좁으므로 먼저 쓰고, 로그가 없을 때만 신호를 쓴다."""
+    log = log_hint(errors, hide, names)
+    return {"log": log, "match": [] if log else sorted(s for s in signals - llm_runbook.SYMPTOMS if llm_runbook.selectable(s))}
 
 
 def error_lines(entries: list[dict]) -> list[dict]:

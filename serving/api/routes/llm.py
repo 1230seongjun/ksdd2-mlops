@@ -582,7 +582,7 @@ def _diagnose(question: str, found: dict[str, Any], inventory: dict[str, Any], u
     return {"body": _summary("diagnose", visual["title"], facts, notes, root["level"]), "clues": [f"{e['kind']}: {e['text']}" for e in proof],
             "panels": llm_focus.crop([_root_panel(root, inventory)], question.lower(), []), "visual": visual,
             "report": llm_diagnose.report(root, hit, inventory, around[::-1], version, _hide),
-            "draft": {"log": llm_diagnose.log_hint(errors, _hide, names)} if visual["unknown"] else None}
+            "draft": llm_diagnose.draft(root["signals"], errors, _hide, names) if visual["unknown"] else None}
 
 
 def _fit_prompt(system: str, bodies: list[dict[str, Any]], cite: bool, role: str, clues: list[str], ask: str) -> str:

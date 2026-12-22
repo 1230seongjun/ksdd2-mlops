@@ -16,7 +16,7 @@ window.ZeroDefectRunbook = (() => {
   }
   const day = iso => new Date(iso).toLocaleDateString('ko-KR', {month: 'numeric', day: 'numeric'});
 
-  // host: 창을 붙일 곳, draft: 신규 오류에서 온 새 항목의 처음 값 {log}
+  // host: 창을 붙일 곳, draft: 신규 오류에서 온 새 항목의 처음 값 {log, match}
   async function open(host, draft = null) {
     let data = null, at = null, form = null, dirty = false, busy = false;
     const names = el('div', {className: 'lb-list'}), body = el('div', {className: 'lb-form'}), note = el('small', {role: 'status', textContent: '불러오는 중'});
@@ -30,7 +30,7 @@ window.ZeroDefectRunbook = (() => {
     dialog.onclose = () => dialog.remove();
     const say = (text, bad = false) => { note.textContent = text; note.classList.toggle('bad', bad); };
     const lock = value => { busy = value; save.disabled = reset.disabled = value || !data; };
-    const blank = (log = '') => ({id: null, name: '', match: [], log, cause: '', steps: [], checked: null, custom: true});
+    const blank = ({log = '', match = []} = {}) => ({id: null, name: '', match, log, cause: '', steps: [], checked: null, custom: true});
 
     function drawList() {
       const items = at.id ? data.items : [at, ...data.items];
@@ -47,10 +47,11 @@ window.ZeroDefectRunbook = (() => {
       const cause = el('input', {type: 'text', maxLength: 200, value: at.cause || ''}), steps = el('textarea', {rows: 5, value: at.steps.join('\n')}), checked = el('input', {type: 'checkbox', checked: !!at.checked});
       const match = new Set(at.match), chips = el('div', {className: 'lb-chips'}), add = el('select', {});
       log.setAttribute('aria-label', '로그 문구'); add.setAttribute('aria-label', '신호 고르기');
+      const labelOf = m => data.signals[m] || (m.startsWith('app:') ? `${m.slice(4)} 파드 부족` : m);
       const drawChips = () => {
         chips.replaceChildren(...[...match].map(m => {
-          const chip = button(`${data.signals[m] || m} ×`, '', () => { match.delete(m); dirty = true; drawChips(); });
-          chip.title = m; chip.setAttribute('aria-label', `${data.signals[m] || m} 빼기`);
+          const chip = button(`${labelOf(m)} ×`, '', () => { match.delete(m); dirty = true; drawChips(); });
+          chip.title = m; chip.setAttribute('aria-label', `${labelOf(m)} 빼기`);
           return chip;
         }), add);
         const rest = Object.entries(data.signals).filter(([m]) => !match.has(m) && (at.symptom_only || !data.symptoms.includes(m)));   // 반복 재시작은 원인이 아니라 증상
@@ -72,7 +73,7 @@ window.ZeroDefectRunbook = (() => {
 
     function pick(item, force = false) {
       if (busy || !force && !leave()) return;
-      at = item; dirty = !item.id && !!item.log;
+      at = item; dirty = !item.id && !!(item.log || item.match.length);
       drawList();
       const first = drawForm();
       reset.hidden = !at.updated_at; reset.textContent = at.custom ? '삭제' : '처음 내용으로';
@@ -104,7 +105,7 @@ window.ZeroDefectRunbook = (() => {
     try { data = await call(); } catch (error) { say(error.message, true); return; }
     if (!dialog.isConnected) return;
     lock(false);
-    pick(draft ? blank(draft.log) : data.items[0], true);
+    pick(draft ? blank(draft) : data.items[0], true);
   }
   return {open};
 })();
