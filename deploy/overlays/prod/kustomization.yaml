@@ -7,8 +7,29 @@ resources:
   - ../../base
   - ingress.yaml
   - ksdd2-secret.sealed.yaml
+  - db-migrate.yaml   # DB 구조를 stage 와 맞추는 1회 작업. 앱 이미지를 올릴 때 지운다
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
     newTag: "4786bf709a3d"
   - name: registry.zerodefect.internal:5000/ksdd2/web
     newTag: "4786bf709a3d"
+replicas:
+  - {name: trainer, count: 0}   # GPU 서버가 prod 에 붙을 때까지 학습 서버를 끈다
+
+# 검사 사진 자동 정리: stage 와 같게 실제로 지운다
+patches:
+  - patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: inference-retention
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: retention
+                    env:
+                      - name: RETENTION_DRY_RUN
+                        value: "false"
