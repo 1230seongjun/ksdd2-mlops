@@ -25,7 +25,7 @@
     const area = wrap.querySelector('.lm-room') || wrap;
     for (const name of mark.anchors) {
       const node = [...area.querySelectorAll('[data-anchor]')].find(n => n.dataset.anchor === name);
-      const box = node?.getBoundingClientRect();
+      const box = node && ZeroDefectMap.frame(node).getBoundingClientRect();
       if (box?.width && box.height) return {node, box};
     }
     return null;
@@ -45,7 +45,7 @@
   }
   let drawn = '';
   function layout() {
-    const html = boxes().map(b => `<div class="lv-mark${b.n.includes(hot) ? ' hot' : ''}" style="left:${(b.x - 3).toFixed(1)}px;top:${(b.y - 3).toFixed(1)}px;width:${(b.w + 6).toFixed(1)}px;height:${(b.h + 6).toFixed(1)}px"><span>${b.n.map(n => `<b>${n}</b>`).join('')}</span></div>`).join('');
+    const html = boxes().map(b => `<div class="lv-mark${b.n.includes(hot) ? ' hot' : ''}${b.h < 30 ? ' slim' : ''}" style="left:${(b.x - 3).toFixed(1)}px;top:${(b.y - 3).toFixed(1)}px;width:${(b.w + 6).toFixed(1)}px;height:${(b.h + 6).toFixed(1)}px"><span>${b.n.map(n => `<b>${n}</b>`).join('')}</span></div>`).join('');
     if (html !== drawn) layer.innerHTML = drawn = html;
   }
   const setHot = n => { if (n !== hot) { hot = n; layout(); } };
@@ -328,6 +328,8 @@
   });
   $('lv-zoom').onclick = () => detail.classList.contains('open') ? closeView() : openView();
   $('lv-close').onclick = closeView;
+  const again = $('lv-refresh');   // 읽기가 끝나면 state() 가 되돌린다
+  again.onclick = () => { again.disabled = true; again.textContent = '읽는 중'; ZeroDefectMap.refresh(true); };
   $('lv-book-open').onclick = () => runbook();
   const hist = $('lv-hist'), histButton = $('lv-hist-open');
   histButton.onclick = async () => {
@@ -367,6 +369,7 @@
 
   // 그림 위 한 줄: 확인할 문제와 갱신 시각. 못 읽은 값이 있으면 '문제 없음' 이라고 하지 않는다
   function state({at, issues, missing, failed}) {
+    again.disabled = false; again.textContent = '새로고침';
     const shown = issues?.slice(0, 2).map(x => x.title).join(' · '), more = issues?.length > 2 ? ` 외 ${issues.length - 2}건` : '';
     const text = failed ? '새 값을 불러오지 못함' : issues?.length ? `확인할 문제 ${issues.length}건: ${shown}${more}` : missing || !issues ? '읽지 못한 값이 있음' : '확인할 문제 없음';
     $('lv-from').textContent = [text, at && `${clock(at)} ${failed ? '값' : '갱신'}`].filter(Boolean).join(' · ');

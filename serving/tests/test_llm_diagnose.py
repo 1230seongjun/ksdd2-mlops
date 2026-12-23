@@ -238,3 +238,31 @@ def test_map_pipeline_uses_the_real_stages():
                                                                  ("consumer", "1 / 2 준비"), ("model", "2 / 2 준비"), ("result", "5.1건/분")]
     assert {s["id"]: s["level"] for s in picture["stages"]}["queue"] == "warn"
     assert (picture["queue"], picture["limit"], picture["intake"], picture["done"]) == (142, 100, 8.4, 5.1)
+
+
+def test_node_question_finds_the_problem_pod_on_it():
+    crashed = pod("api-7d9f-x", "api", node="node-b", health="crashloop", reason="CrashLoopBackOff", restarts=4)
+    inventory = cluster([crashed, pod("web-7d9f-y", "web")], [load("api", 1), load("web", 1, 1)])
+    found = d.find(inventory, {}, {}, None, .8)
+    assert d.on_node("node-b", found, inventory) == "api" and d.on_node("node-a", found, inventory) is None
+    lost = cluster([crashed], [load("api", 1)], down=("node-b",))   # 노드 자체가 문제면 노드를 답한다
+    assert d.on_node("node-b", d.find(lost, {}, {}, None, .8), lost) is None
+
+
+def test_recovered_pod_leaves_the_picture_but_can_still_be_asked():
+    def look(minutes):
+        inventory = cluster([pod("db-1", "db", ended=("Error", minutes), restarts=3)])
+        found = d.find(inventory, {}, {}, None, .8, NOW.timestamp())
+        tile = next(p for n in d.map_nodes(inventory, {}, NOW.timestamp()) for p in n["pods"])
+        return [i["title"] for i in d.map_issues(found, inventory)], tile["state"], tile["note"], d.group(found, inventory, "db")
+    assert look(1)[:3] == (["db 최근 비정상 종료 (지금은 정상)"], "bad", "최근 비정상 종료 · 지금은 실행 중")
+    titles, state, note, asked = look(5)
+    assert (titles, state, note) == ([], "ok", "정상") and asked[0]["healed"]
+
+
+def test_later_success_of_a_repeating_job_clears_the_failure():
+    failed = pod("clean-1-a", "clean", health="failed", ended=("Error", 9), age=600)
+    seen = lambda *pods: [f["name"] for f in d.find(cluster(pods), {}, {}, None, .8, NOW.timestamp())]   # noqa: E731
+    assert seen(failed) == ["clean"]
+    assert seen(failed, pod("clean-2-b", "clean", health="succeeded", age=300)) == []
+    assert seen(failed, pod("clean-0-z", "clean", health="succeeded", age=900)) == ["clean"]   # 실패 전의 성공은 회복이 아니다

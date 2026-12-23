@@ -55,6 +55,7 @@ data: {"topics": ["resources"], "line": null, "matched": ["메모리"],
 |---|---|
 | `area.line` · `area.pipe` · `area.node` · `area.store` | 칸 전체 |
 | `line.<라인 코드>` | 라인 |
+| `line.<라인 코드>.result` · `line.<라인 코드>.pending` | 라인의 검사 · 불량 숫자 / 판정 대기 숫자 |
 | `pipe.<단계 id>` | 검사 흐름 단계 |
 | `node.<노드 이름>` · `instance.<파드 이름>` · `pvc.<볼륨 이름>` | 노드 · 노드를 눌렀을 때의 파드 · 볼륨 |
 | `train.data` · `train` · `quality` · `cand` · `deploy` · `runs` · `last` | 재학습 단계 · 실행 목록 · 칸 전체 (모두 `train.` 으로 시작) |
