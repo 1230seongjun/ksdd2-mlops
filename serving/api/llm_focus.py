@@ -334,6 +334,12 @@ RUN_KIND = {"daily": "일별", "weekly": "주별"}
 ADDED = re.compile(r"작업자 확정 (\d+)장")
 
 
+def _run_name(run: dict) -> str:
+    """재학습 탭과 같은 이름 (retrain_schedule.run_label): 사람이 버튼으로 시작한 학습은 '직접 실행 (일별)'."""
+    kind = RUN_KIND[run["kind"]]
+    return f"직접 실행 ({kind})" if run.get("trigger") == "manual" else kind
+
+
 def _when(value: datetime | None) -> str:
     return f"{value.astimezone(KST):%m/%d %H:%M}" if value else "시각 없음"
 
@@ -370,7 +376,7 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
     run = next((r for r in runs if r["status"] in ("queued", "running")), None) or (runs[0] if runs else None)
     if run:
         steps = {s["key"]: s for s in run["steps"]}
-        name, state = f"{RUN_KIND[run['kind']]} 학습 #{run['id']}", RUN_LABEL[run["status"]]
+        name, state = f"{_run_name(run)} 학습 #{run['id']}", RUN_LABEL[run["status"]]
         title = f"{name} {state}"
         busy = run["status"] in ("queued", "running")
         add("진행 중인 학습" if busy else "마지막 학습", f"{name} {state} · {_when(run['started_at'] if busy else run['finished_at'] or run['created_at'])}",
@@ -458,7 +464,7 @@ def training_visuals(runs: list[dict], rollouts: list[dict], live: tuple[dict, l
             rows += [("품질 검사", "hit" if missed else "done" if added else STEP_STATE.get(status("register"), "wait"), "기준 미달" if missed else "통과" if added else ""),
                      ("새 후보", "done" if added else "wait", "등록됨" if added else ""), ("운영 반영", "wait", "사람이 결정")]
         out["steps"] = {"kind": "steps", "tone": "warn" if run["status"] == "failed" else "ok" if run["status"] == "succeeded" else "none",
-                        "title": f"{RUN_KIND[run['kind']]} 학습 {RUN_LABEL[run['status']]}",
+                        "title": f"{_run_name(run)} 학습 {RUN_LABEL[run['status']]}",
                         "sub": _when(run["started_at"] if busy else run["finished_at"] or run["created_at"]) or "",
                         "rows": [{"label": label, "state": state, "note": note} for label, state, note in rows]}
     last = rollouts[0] if rollouts else None
