@@ -55,12 +55,12 @@ window.ZeroDefectMap = (() => {
   const region = (k, x, w, level, side, link, body, name) => { const [y, h, title] = REG[k];
     return `<g data-anchor="${name}"><rect class="bg" x="${x + .5}" y="${y + .5}" width="${w - 1}" height="${h - 1}" rx="13"/>${shp(level, x + 17, y + 17)}${t(x + 29, y + 22, title, 'h')}${t(x + 40 + wide(title, 12.6, 6.5), y + 22, side, 's')}<g class="go" role="link" tabindex="0" data-go="${link}" aria-label="${NAV[link][1]} 탭으로 이동">${t(x + w - 14, y + 21, '자세히 ↗', '', 'end')}</g>${body ? body(y) : t(x + w / 2, y + h / 2 + 12, '값 없음: 지금 읽을 수 없습니다', 's', 'middle')}</g>`; };
 
+  // 벨트는 검사가 들어오는 중이라는 표시일 뿐이다 (상자 = 검사 1건이 아님). 불량은 옆의 숫자로만 보여 준다
   const lines = y0 => d.lines.rows.map((l, i) => {
-    const y = y0 + 48 + i * 24.5, n = l.processed ? Math.round(20 * l.defects / l.processed) || +(l.defects > 0) : 0, step = n ? Math.floor(20 / n) : 0;
-    const parcels = l.state === 'running' ? Array.from({length: 21}, (_, k) => `<rect class="lm-t${n && k % step === Math.min(2, step - 1) && k / step < n ? ' d' : ''}" x="${82 + k * 28}" y="${y - 6}" width="13" height="12" rx="2.5"/>`).join('') : '';
+    const y = y0 + 48 + i * 24.5, parcels = l.state === 'running' ? Array.from({length: 21}, (_, k) => `<rect class="lm-t" x="${82 + k * 28}" y="${y - 6}" width="13" height="12" rx="2.5"/>`).join('') : '';
     return `<g data-anchor="line.${esc(l.line)}">${shp(l.level, 20, y)}${t(32, y + 4, l.name, 'b')}<rect class="lm-bed" x="98" y="${y - 9}" width="560" height="18" rx="9"/><clipPath id="lmb${i}"><rect x="106" y="${y - 9}" width="544" height="18"/></clipPath><g clip-path="url(#lmb${i})"><g class="lm-move">${parcels}</g></g>
       <circle class="lm-roll" cx="107" cy="${y}" r="7"/><circle class="lm-roll" cx="649" cy="${y}" r="7"/><path class="lm-ray" d="M383 ${y - 6}l-7 13h14z"/><rect class="lm-cam" x="377" y="${y - 12}" width="12" height="7" rx="2"/>
-      ${l.state === 'running' ? t(674, y + 4, l.processed ? `${l.processed}건 · 불량 ${(100 * l.defects / l.processed).toFixed(1)}%` : '아직 검사 결과 없음', 's') : t(674, y + 4, l.state_label, 's w')}${t(886, y + 4, `판정 대기 ${l.pending}`, 's', 'end')}</g>`; }).join('') || t(W / 2, y0 + 80, '등록된 라인이 없습니다', 's', 'middle');
+      ${l.state === 'running' ? t(674, y + 4, l.processed ? `${l.processed}건 · 불량 ${l.defects}건 (${(100 * l.defects / l.processed).toFixed(1)}%)` : '아직 검사 결과 없음', 's') : t(674, y + 4, l.state_label, 's w')}${t(886, y + 4, `판정 대기 ${l.pending}`, 's', 'end')}</g>`; }).join('') || t(W / 2, y0 + 80, '등록된 라인이 없습니다', 's', 'middle');
 
   const PX = i => 16 + i * 128, PW = 100;
   function pipe(y0) {
@@ -87,10 +87,13 @@ window.ZeroDefectMap = (() => {
     return `<g class="lm-node" data-node="${esc(n.name)}" data-anchor="node.${esc(n.name)}" role="button" tabindex="0" aria-label="${esc(n.name)} 안의 파드 보기"><title>${esc(n.name)}: 누르면 안의 파드가 보입니다</title><ellipse class="lm-shade" cx="${x}" cy="${y + h + 9}" rx="44" ry="5"/><g class="lm-cell"><clipPath id="lmn${i}"><polygon points="${oct(x, y, R - 4)}"/></clipPath><polygon class="lm-rim${kind}${off ? ' off' : ''}" points="${oct(x, y, R)}"/><polygon class="lm-glass${off ? ' off' : ''}" points="${oct(x, y, R - 4)}"/>${inside}
       <circle class="lm-lamp" cx="${x}" cy="${y - h + 1}" r="9"/>${shp(nodeLevel(n), x, y - h + 1, 4.8)}<rect class="lm-plate${kind}" x="${x - pw / 2}" y="${y + h - 9}" width="${pw}" height="19" rx="9.5"/>${t(x, y + h + 4.5, plate, `b p${kind}`, 'middle')}</g></g>`; }).join('');
 
-  const stores = y0 => d.pvcs.map((v, i) => {
-    const x = 566 + (i % COLS) * 84, y = y0 + 52 + Math.floor(i / COLS) * 136, w = 50, h = 68, fy = y + h - (h - 6) * full(v.ratio) / 100, l = pvLevel(v), name = wide(v.label, 10.5, 6) > 80 ? `${v.label.slice(0, 11)}…` : v.label;
-    return `<g class="lm-cyl" data-pv="${esc(v.name)}" data-anchor="pvc.${esc(v.name)}" role="button" tabindex="0" aria-label="${esc(v.label)} 저장소 자세히"><title>${esc(v.name)}</title><rect x="${x - 14}" y="${y - 8}" width="74" height="116" fill="transparent"/><path class="lm-can" d="M${x} ${y}v${h}a${w / 2} 7 0 0 0 ${w} 0v${-h}"/>${v.ratio == null ? '' : `<path class="lm-fill${heat(v.ratio)}" opacity=".72" d="M${x + 1} ${fy}a${w / 2 - 1} 6 0 0 0 ${w - 2} 0V${y + h}a${w / 2 - 1} 6 0 0 1 ${2 - w} 0z"/><ellipse class="lm-fill${heat(v.ratio)}" cx="${x + w / 2}" cy="${fy}" rx="${w / 2 - 1}" ry="5.5"/>`}<ellipse class="lm-can" cx="${x + w / 2}" cy="${y}" rx="${w / 2}" ry="7"/><path class="lm-shine" d="M${x + 8} ${y + 14}v${h - 20}"/>
-      ${l === 'ok' ? '' : shp(l, x + w + 6, y - 2)}${t(x + w / 2, y + h + 22, v.bound ? v.ratio == null ? '값 없음' : `${v.ratio}%` : v.phase, `b${l === 'bad' ? ' f' : l === 'warn' ? ' w' : ''}`, 'middle')}${t(x + w / 2, y + h + 35, name, 's', 'middle')}</g>`; }).join('');
+  // 사용량을 알 수 없는 노드 전용 볼륨(DB · RabbitMQ · 지표 · 로그)은 그리지 않는다. 연결에 문제가 있거나, 공유 저장소인데 못 읽은 것은 남긴다
+  const pvs = () => d.pvcs.filter(v => v.ratio != null || v.shared || !v.bound);
+  // 저장소 세 줄 = 노드 두 줄 높이: 줄이 늘면 통을 낮춰 그림 전체가 작아지지 않게 한다
+  const stores = y0 => { const list = pvs(), few = list.length < 4, step = Math.min(136, (REG.store[1] - 42) / Math.ceil(list.length / COLS)); return list.map((v, i) => {   // 세 개까지는 한 줄에 크게
+    const w = few ? 72 : 50, h = few ? 150 : Math.min(68, step - 52), x = few ? 724 - list.length * 55 + i * 110 + 19 : 566 + (i % COLS) * 84, y = y0 + (few ? 76 : 52 + Math.floor(i / COLS) * step), fy = y + h - (h - 6) * full(v.ratio) / 100, l = pvLevel(v), name = wide(v.label, 10.5, 6) > 80 ? `${v.label.slice(0, 11)}…` : v.label;
+    return `<g class="lm-cyl" data-pv="${esc(v.name)}" data-anchor="pvc.${esc(v.name)}" role="button" tabindex="0" aria-label="${esc(v.label)} 저장소 자세히"><title>${esc(v.name)}</title><rect x="${x - 14}" y="${y - 8}" width="${w + 24}" height="${h + 48}" fill="transparent"/><path class="lm-can" d="M${x} ${y}v${h}a${w / 2} 7 0 0 0 ${w} 0v${-h}"/>${v.ratio == null ? '' : `<path class="lm-fill${heat(v.ratio)}" opacity=".72" d="M${x + 1} ${fy}a${w / 2 - 1} 6 0 0 0 ${w - 2} 0V${y + h}a${w / 2 - 1} 6 0 0 1 ${2 - w} 0z"/><ellipse class="lm-fill${heat(v.ratio)}" cx="${x + w / 2}" cy="${fy}" rx="${w / 2 - 1}" ry="5.5"/>`}<ellipse class="lm-can" cx="${x + w / 2}" cy="${y}" rx="${w / 2}" ry="7"/><path class="lm-shine" d="M${x + 8} ${y + 14}v${Math.max(8, h - 20)}"/>
+      ${l === 'ok' ? '' : shp(l, x + w + 6, y - 2)}${t(x + w / 2, y + h + 22, v.bound ? v.ratio == null ? '값 없음' : `${v.ratio}%` : v.phase, `b${l === 'bad' ? ' f' : l === 'warn' ? ' w' : ''}`, 'middle')}${t(x + w / 2, y + h + 35, name, 's', 'middle')}</g>`; }).join('') || t(724, y0 + 140, '사용량을 읽을 수 있는 저장소가 없습니다', 's', 'middle'); };
 
   function train(y0) {
     const r = d.training, y = y0 + 58, X = i => 62 + i * 108, tr = r.trial;
@@ -113,20 +116,23 @@ window.ZeroDefectMap = (() => {
   const byName = name => [...host.querySelectorAll('[data-anchor]')].find(n => n.dataset.anchor === name);
   function draw() {
     // 라인 · 노드 · 저장소가 늘면 칸을 키운다
-    const rows = Math.max(2, Math.ceil((d.nodes?.length || 0) / COLS), Math.ceil((d.pvcs?.length || 0) / COLS)), lh = 42 + 24.5 * Math.max(4, d.lines?.rows.length || 0), nh = 38 + 139 * rows;
+    const rows = Math.max(2, Math.ceil((d.nodes?.length || 0) / COLS), Math.ceil(Math.ceil((d.pvcs ? pvs().length : 0) / COLS) * 2 / 3)), lh = 42 + 24.5 * Math.max(4, d.lines?.rows.length || 0), nh = 38 + 139 * rows;
     REG = {line: [0, lh, '생산라인'], pipe: [lh + 8, 120, '검사 흐름'], node: [lh + 136, nh, '노드'], store: [lh + 136, nh, '저장소 (PV)'], train: [lh + nh + 144, 120, '재학습']};
     H = lh + nh + 264;
     const p = d.pipeline, r = d.training, down = d.nodes?.filter(n => n.state === 'down').length, focused = pic.contains(document.activeElement) && document.activeElement.dataset;
     pic.innerHTML = `<svg class="lm" style="${phase()}" viewBox="0 0 ${W} ${H}" role="group" aria-label="지금 상황 그림"><defs><linearGradient id="lmg" x1="0" y1="0" x2="0" y2="1"><stop class="g1" offset="0"/><stop class="g2" offset="1"/></linearGradient></defs>
-      ${region('line', 0, W, d.lines ? worst(d.lines.rows.map(l => l.level)) : 'none', d.lines ? `최근 ${d.lines.minutes}분 · 빨간 상자 = 불량` : '', 'line', d.lines && lines, 'area.line')}
+      ${region('line', 0, W, d.lines ? worst(d.lines.rows.map(l => l.level)) : 'none', d.lines ? `최근 ${d.lines.minutes}분` : '', 'line', d.lines && lines, 'area.line')}
       ${region('pipe', 0, W, p ? worst(p.stages.map(s => s.level)) : 'none', p ? `접수 ${rate(p.intake)} / 처리 ${rate(p.done)}건/분` : '', 'infra', p && pipe, 'area.pipe')}
       ${region('node', 0, 540, d.nodes ? down ? 'bad' : worst(d.nodes.map(n => n.pods.some(x => x.state === 'bad') ? 'bad' : nodeLevel(n))) : 'none', d.nodes ? `${d.nodes.length}대 중 ${d.nodes.length - down}대 켜짐` : '', 'infra', d.nodes && nodes, 'area.node')}
-      ${region('store', 548, 352, d.pvcs ? worst(d.pvcs.map(pvLevel)) : 'none', d.pvcs ? `${d.pvcs.length}개${d.storage == null ? '' : ` · 공유 저장소 최고 ${d.storage}%`}` : '', 'infra', d.pvcs && stores, 'area.store')}
+      ${region('store', 548, 352, d.pvcs ? worst(pvs().map(pvLevel)) : 'none', d.pvcs ? `${pvs().length}개${d.storage == null ? '' : ` · 공유 저장소 최고 ${d.storage}%`}` : '', 'infra', d.pvcs && stores, 'area.store')}
       ${region('train', 0, W, r?.level || 'none', r ? [r.title, r.when].filter(Boolean).join(' · ') : '', 'train', r && train, 'train.last')}${cause()}</svg>`;
     if (focused?.anchor) byName(focused.anchor)?.focus({preventScroll: true});
   }
 
   // ---------------------------------------------------------------- 노드 방 · 말풍선
+  // 파드가 많으면 방 안의 목록만 스크롤한다. 목록 밖으로 밀려난 파드인지, 그 파드를 보이는 데까지 옮기기
+  const hidden = node => { const list = node.closest('.lm-pods'); if (!list) return false; const a = list.getBoundingClientRect(), b = node.getBoundingClientRect(), y = (b.top + b.bottom) / 2; return y < a.top || y > a.bottom; };
+  function bring(node) { const list = node?.closest?.('.lm-pods'); if (!list) return; const a = list.getBoundingClientRect(), b = node.getBoundingClientRect(); if (b.top < a.top + 14) list.scrollTop += b.top - a.top - 14; else if (b.bottom > a.bottom - 6) list.scrollTop += b.bottom - a.bottom + 6; }
   const svgOf = (html, box, cls = '') => { const s = document.createElement('span'); s.innerHTML = `<svg viewBox="${box}" class="${cls}" aria-hidden="true">${html}</svg>`; return s.firstChild; };
   const use = x => [svgOf(chip(0, 0, x.cpu), '-1 -1 18 18'), el('span', {textContent: shown(x.cpu)}), svgOf(ram(0, 0, x.memory), '-1 0 28 16'), el('span', {textContent: shown(x.memory)})];
   let seq = 0;
@@ -140,6 +146,7 @@ window.ZeroDefectMap = (() => {
     const same = bub && bub.from === anchor && bub.n === n;
     hush();
     if (same && toggle) return;
+    bring(anchor);
     room?.querySelector('.lm-room').getAnimations().forEach(x => x.finish());   // 커지는 중에 눌러도 제자리 기준으로 띄운다
     bub = el('div', {className: `lm-bub${low ? ' ex' : ''}`, role: 'status'});
     Object.assign(bub, {from: anchor, low, n, make});
@@ -228,7 +235,7 @@ window.ZeroDefectMap = (() => {
     const box = el('div', {className: `lm-room${up ? ' up' : ''}${bad ? ' bad' : off ? ' lost' : ''}`, role: 'dialog', ariaLabel: `${n.name} 안의 파드`}, el('div', {className: 'lm-in'}, sea,
       el('div', {className: 'lm-rh'}, el('h3', {textContent: n.name}), ...(off ? [el('small', {textContent: `${n.note} · 마지막으로 여기 있던 파드`})] : [el('span', {className: 'u'}, ...use(n)), el('small', {textContent: n.pods_known ? count : '파드 목록을 읽지 못함'})]), shut, ...(n.share ? [share(n.share)] : [])),
       el('div', {className: 'lm-pods'}, ...(tiles.length ? tiles : [el('p', {className: 'hint', textContent: n.pods_known ? '우리 서비스 파드가 없는 노드입니다.' : '파드 목록을 읽지 못했습니다.'})]))));
-    box.style.cssText = phase();
+    box.style.cssText = phase(); box.querySelector('.lm-pods').onscroll = () => { if (bub && hidden(bub.from)) hush(); else place(); };
     room = el('div', {}, el('div', {className: 'lm-veil', onclick: close}), box); Object.assign(room, {node: name, up}); host.insertBefore(room, bub);
     if (again) { box.querySelector('.lm-pods').scrollTop = scroll; if (held) (held === 'shut' ? shut : byName(held))?.focus({preventScroll: true}); return; }
     // 누른 팔각형 자리에서 커진다
@@ -247,7 +254,7 @@ window.ZeroDefectMap = (() => {
   // 답변의 번호가 노드 안의 파드를 가리키면 그 방을 열고, 아니면 방을 닫는다
   function reveal(anchors = []) {
     const names = anchors.map(a => /^instance\.(.+)$/.exec(a)?.[1]).filter(Boolean), home = d?.nodes?.find(n => n.pods.some(p => names.includes(p.name)));
-    if (home) open(home.name, {up: true}); else close();
+    if (home) { open(home.name, {up: true}); bring(byName(`instance.${names.find(x => home.pods.some(p => p.name === x))}`)); } else close();
   }
 
   // ---------------------------------------------------------------- 주기적으로 읽기
@@ -278,5 +285,5 @@ window.ZeroDefectMap = (() => {
   function stop() { poll.stop(); if (host) close(); }
   // 로그아웃 · 계정 변경: 앞 사람이 보던 값을 남기지 않는다
   function reset() { poll.reset(); if (host) close(); d = null; seen = ''; first = null; if (pic) { pic.classList.add('hint'); pic.textContent = '지금 상황을 불러오는 중'; } }
-  return {start, stop, reset, refresh: () => poll.refresh(), ready: () => first?.ready, reveal, explain, hush, link, areaOf, root: () => pic};
+  return {start, stop, reset, refresh: () => poll.refresh(), ready: () => first?.ready, reveal, explain, hidden, hush, link, areaOf, root: () => pic};
 })();

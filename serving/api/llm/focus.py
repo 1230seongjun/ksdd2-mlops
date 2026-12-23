@@ -410,10 +410,6 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
             over = change > rules["max_defect_rise"] or -change > rules["max_defect_drop"]
             add("불량 판정 비율 차이", f"{change * 100:+.1f}%p (시험 {test['defect_rate'] * 100:.1f}% · 운영 {stable['defect_rate'] * 100:.1f}%)", "warn" if over and not short else "ok",
                 ["deploy.trial"], f"허용 +{rules['max_defect_rise'] * 100:.0f}%p / -{rules['max_defect_drop'] * 100:.0f}%p")
-        if test.get("latency_ms") and stable.get("latency_ms"):
-            ratio = test["latency_ms"] / stable["latency_ms"]
-            add("평균 검사 시간", f"시험 {test['latency_ms']:.0f}ms · 운영 {stable['latency_ms']:.0f}ms", "warn" if ratio > rules["max_latency_ratio"] else "ok",
-                ["deploy.trial"], f"운영의 {ratio:.2f}배. {rules['max_latency_ratio']:g}배까지 허용")
         if not waiting:
             notes += [f"아직 기준에 못 미친 점: {r}" for r in reasons[:3]] or ["지금까지는 모든 비교 기준 안에 있다."]
     notes.append("운영 반영은 사람이 재학습 탭의 모델 배포 화면에서 결정한다. 대신 결정하지 않는다.")
@@ -477,7 +473,7 @@ def trial_visual(rollouts: list[dict], live: tuple[dict, list[str]] | None, now:
     samples = min(test.get("samples") or 0, stable.get("samples") or 0)
     waiting = (last.get("result") or {}).get("verdict") == "passed"
     rows = [{"label": label, "test": test[key] * scale, "stable": stable[key] * scale, "unit": unit}
-            for label, key, scale, unit in (("불량 판정 비율", "defect_rate", 100, "%"), ("평균 검사 시간", "latency_ms", 1, "ms"))
+            for label, key, scale, unit in (("불량 판정 비율", "defect_rate", 100, "%"),)
             if test.get(key) is not None and stable.get(key) is not None]
     left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0
     return {"kind": "trial", "state": "passed" if waiting else "short" if samples < need else "running",

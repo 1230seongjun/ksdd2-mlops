@@ -5,12 +5,14 @@
   symptom_only 는 증상일 뿐이라 이름으로 쓰지 않는다 → '신규 오류' 로 두고 기본 조치만 보여 준다.
 - 표준 라이브러리만 쓴다 (serving/tests 에서 바로 시험).
 """
+import os
 import re
 import time
 from datetime import datetime, timezone
 
 from llm import runbook as llm_runbook
 from llm.focus import KST, LOG_HIDDEN, STAMP, _about, _belongs, node_state
+from observability import _quantity
 
 UNKNOWN_NAME = "신규 오류"
 SETTLE_SECONDS = 120      # 배포 · 재시작 직후 잠깐 준비 안 된 파드는 문제로 보지 않는다
@@ -364,6 +366,23 @@ PVC_NAMES = {"zd-pg": ("DB", "PostgreSQL 데이터"), "data-rabbitmq": ("RabbitM
              "ksdd2-mlartifacts-shared": ("모델", "모델 파일 · 학습 결과"), "ksdd2-assets-shared": ("학습 자료", "학습용 사진 · 정답")}
 
 
+# llm-api 파드에 연결된 공유 볼륨의 경로 (deploy/features/llm/llm-api.yaml). Prometheus 에 사용량이 없으면 여기서 직접 읽는다
+PVC_PATHS = {"ksdd2-inference-images-shared": "/data/inference", "ksdd2-mlartifacts-shared": "/mlartifacts", "ksdd2-assets-shared": "/opt/ksdd2"}
+
+
+def _mounted(volume: dict, read, ismount=os.path.ismount) -> dict:
+    """연결된 공유 볼륨의 사용량. read = k8s_inventory.filesystems. 이 볼륨만의 값이 아니면(연결 안 됨 · 저장소 전체 용량) 빈 값."""
+    path = PVC_PATHS.get(volume["name"])
+    try:
+        found = read([path])[0] if path and read and ismount(path) else None
+        size = _quantity(volume.get("capacity") or volume.get("requested") or "0")
+    except (OSError, IndexError, ValueError):
+        return {}
+    if not found or not size or found["total_bytes"] > size * 1.5:
+        return {}
+    return {"used_bytes": found["used_bytes"], "capacity_bytes": found["total_bytes"]}
+
+
 def _percent(used, total) -> int | None:
     return round(used / total * 100) if used is not None and total else None
 
@@ -443,7 +462,7 @@ def map_nodes(inventory: dict, usage: dict, now: float | None = None) -> list[di
     return sorted(out, key=lambda n: (n["name"] in control, -series.count(bases[n["name"]].rsplit("-", 1)[0]), n["name"]))
 
 
-def map_pvcs(inventory: dict, stats: dict) -> list[dict] | None:
+def map_pvcs(inventory: dict, stats: dict, read=None) -> list[dict] | None:
     """볼륨마다 사용률. stats = k8s_inventory.collect_storage()["pvc"]. 사용량을 알려 주지 않는 볼륨은 ratio 가 None 이다."""
     if inventory.get("status") != "ok" or "pvcs" in (inventory.get("errors") or {}):
         return None
@@ -451,7 +470,7 @@ def map_pvcs(inventory: dict, stats: dict) -> list[dict] | None:
     stem = lambda name: re.sub(r"-\d+$", "", name)   # noqa: E731
     stems, out = [stem(v["name"]) for v in pvcs], []
     for v in sorted(pvcs, key=lambda v: ("ReadWriteMany" in (v.get("access_modes") or []), v["name"])):
-        x, base = used.get(v["name"]) or {}, stem(v["name"])
+        x, base = used.get(v["name"]) or _mounted(v, read), stem(v["name"])
         label, what = PVC_NAMES.get(base, ("이름 없음", None))
         full, size = x.get("used_bytes"), x.get("capacity_bytes")
         users = [_owner(p, workloads) for p in inventory.get("pods") or [] if v["name"] in (p.get("pvcs") or []) and p["health"] not in ("succeeded", "failed")]

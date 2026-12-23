@@ -35,7 +35,7 @@
     const base = wrap.getBoundingClientRect(), seen = new Map();
     for (const mark of cur?.marks || []) {
       const found = spot(mark);
-      if (!found) continue;
+      if (!found || ZeroDefectMap.hidden(found.node)) continue;   // 방 안에서 스크롤에 가려진 파드
       const same = seen.get(found.node);
       if (same) { same.n.push(...mark.n); continue; }
       const {box} = found;
@@ -361,6 +361,7 @@
   // 그림이 다시 그려지거나 크기가 바뀌어도 번호와 창이 따라간다
   const track = () => { if (!lv.hidden) { layout(); follow(); } };
   new ResizeObserver(() => requestAnimationFrame(track)).observe(wrap);
+  wrap.addEventListener('scroll', track, true);   // 노드 방의 파드 목록
   addEventListener('resize', track);
   setInterval(track, 400);
 

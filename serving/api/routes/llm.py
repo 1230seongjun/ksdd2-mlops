@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Literal, NamedTuple
 
@@ -775,15 +776,18 @@ def _build_map(user: tuple[int, str]) -> dict[str, Any]:
         except Exception as exc:
             log.warning("그림 값 조회 실패 (%s): %s", name, type(exc).__name__)
             return None
-    inventory, usage = part("쿠버네티스", _inventory) or {}, part("사용량", _usage) or {}
-    overview, storage = part("파이프라인", observability.overview) or {}, _storage_ratio()
+    # 서로 기다릴 필요가 없는 조회는 동시에 한다 (차례로 하면 걸리는 시간이 모두 더해진다)
+    reads = {"쿠버네티스": _inventory, "사용량": _usage, "파이프라인": observability.overview, "저장소": k8s_inventory.collect_storage,
+             "공유 저장소": _storage_ratio, "라인": lambda: _map_lines(user), "재학습": _map_training}
+    with ThreadPoolExecutor(max_workers=len(reads)) as pool:
+        got = dict(zip(reads, pool.map(lambda item: part(*item), reads.items())))
+    inventory, usage, overview, storage = got["쿠버네티스"] or {}, got["사용량"] or {}, got["파이프라인"] or {}, got["공유 저장소"]
     pipeline, prom = overview.get("pipeline") or {}, overview.get("prometheus") or {}
     return {"generated_at": time.time(), "usage_limit": round(USAGE_LIMIT * 100), "storage": None if storage is None else round(storage * 100),
-            "lines": part("라인", lambda: _map_lines(user)),
+            "lines": got["라인"], "training": got["재학습"],
             "pipeline": part("검사 흐름", lambda: llm_diagnose.map_pipeline(pipeline, inventory, observability.QUEUE_LIMIT)),
             "nodes": part("노드", lambda: llm_diagnose.map_nodes(inventory, usage)),
-            "pvcs": part("저장소", lambda: llm_diagnose.map_pvcs(inventory, k8s_inventory.collect_storage()["pvc"])),
-            "training": part("재학습", _map_training),
+            "pvcs": part("저장소", lambda: llm_diagnose.map_pvcs(inventory, (got["저장소"] or {}).get("pvc") or {}, k8s_inventory.filesystems)),
             "issues": part("문제", lambda: llm_diagnose.map_issues(llm_diagnose.find(inventory, prom, pipeline, storage, USAGE_LIMIT), inventory))}
 
 
