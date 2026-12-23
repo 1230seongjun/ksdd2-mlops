@@ -72,7 +72,7 @@
 .console-page-heading #console-page-note { margin-top: 4px; font-size: var(--fs-body); color: var(--muted); }
 
 /* ---------------------------------------------------------------- 카드 · 표 · 컨트롤 */
-.card, .ii-summary, .ii-col, #history-search, #history-list, #history-detail, #panel-training .training-progress,
+.card, .ii-col, #history-search, #history-list, #history-detail, #panel-training .training-progress,
 #panel-invite .acc-summary > div, .lm-summary > div {
   background: var(--card-surface); border: 1px solid var(--card-border); border-radius: var(--radius-lg); box-shadow: var(--card-highlight), var(--shadow-card);
 }
@@ -100,9 +100,6 @@ tbody tr:hover { background: var(--surface-hover); }
 
 /* ---------------------------------------------------------------- 실시간 검사 */
 .ii-head { margin-bottom: 4px; }
-.ii-summary { overflow: hidden; }
-.ii-summary > div { padding: 12px 16px; }
-.ii-summary strong, .hr-metric strong, .lm-summary strong, .ii-line-card strong { font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .ii-col { padding: 16px; }
 .ii-thumb { padding: 6px; border-radius: var(--radius-md); border-color: var(--card-border); box-shadow: none; }
 .ii-thumb[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-soft); box-shadow: inset 0 0 0 1px var(--blue); }
@@ -112,6 +109,7 @@ tbody tr:hover { background: var(--surface-hover); }
 .ii-viewer { border-radius: var(--radius-md); }
 .ii-decision .ii-verdict { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid transparent; border-radius: var(--radius-md); font-weight: 700; }
 .ii-decision .ii-verdict::before { content: ""; width: 22px; height: 22px; flex: none; border-radius: 50%; background: currentColor;
+.hr-metric strong, .lm-summary strong { font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
   -webkit-mask: radial-gradient(circle, #000 0 9px, transparent 9.5px); mask: radial-gradient(circle, #000 0 9px, transparent 9.5px); opacity: .9; }
 .ii-decision .ii-verdict[data-tone="normal"] { color: var(--normal-ink); background: var(--normal-bg); border-color: color-mix(in srgb, var(--normal-ink) 25%, transparent); }
 .ii-decision .ii-verdict[data-tone="defect"] { color: var(--defect-ink); background: var(--defect-bg); border-color: color-mix(in srgb, var(--defect-ink) 25%, transparent); }
@@ -125,29 +123,6 @@ tbody tr:hover { background: var(--surface-hover); }
   pointer-events: none; transition: transform var(--motion-spring) var(--ease-spring), width var(--motion-component) var(--ease-out), height var(--motion-component) var(--ease-out); }
 .ii-filters .seg-slider:not([data-animate]) { transition: none; }
 :root[data-theme="night"] .ii-filters .seg-slider, :root[data-theme="night"] .ii-filters button[aria-pressed="true"] { background: var(--surface-hover); }
-/* 생산라인 현황 카드 (integrated-inspection.js: /api/lines 실제 값) */
-.ii-lines-card { padding: 12px 16px; }
-.ii-lines-card .ii-bar { margin-bottom: 8px; }
-.ii-lines-card h3 { margin: 0; }
-.ii-lines-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr)); gap: var(--space-2); }
-.ii-line-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; width: 100%; padding: 8px 12px; text-align: left; font-weight: 400;
-  color: var(--ink); background: var(--surface); border: 1px solid var(--card-border); border-radius: var(--radius-md); box-shadow: none; }
-.ii-line-card:hover { border-color: var(--blue-border); box-shadow: none; }
-.ii-line-card[aria-pressed="true"] { border: 2px solid var(--blue); padding: 7px 11px; background: var(--blue-soft); }
-.ii-line-card b { font-size: var(--fs-body); }
-.ii-line-card .ii-lc-name { display: grid; gap: 4px; justify-items: start; flex: 1 0 auto; }
-.ii-line-card .ii-lc-name b { white-space: nowrap; }
-.ii-line-card .ii-lc-stats { display: flex; gap: 12px; margin-left: auto; }
-/* 카드 폭 기준(같은 폭의 카드는 모두 같은 배치): 좁으면 수치 묶음을 아랫줄 양끝으로 */
-.ii-lines-strip > .ii-line-card { container-type: inline-size; }
-@container (max-width: 236px) { .ii-line-card .ii-lc-stats { flex: 1 0 100%; justify-content: space-between; } .ii-line-card .ii-lc-stat { justify-items: start; } .ii-line-card .ii-lc-stat + .ii-lc-stat { justify-items: end; } }
-.ii-line-card .ii-lc-name b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--muted); vertical-align: middle; }
-.ii-line-card[data-state="running"] .ii-lc-name b::before { background: var(--normal-ink); }
-.ii-line-card[data-state="stopped"] .ii-lc-name b::before { background: var(--defect-ink); }
-.ii-line-card .ii-lc-stat { display: grid; justify-items: end; }
-.ii-line-card .ii-lc-stat small { color: var(--muted); font-size: var(--fs-caption); }
-.ii-line-card .ii-lc-stat strong { font-size: var(--fs-section); font-variant-numeric: tabular-nums; }
-
 /* ---------------------------------------------------------------- 검사 이력: 필터 카드 · 목록 카드 · 상세 카드 */
 #panel-history.card { background: transparent; border: 0; box-shadow: none; padding: 0; backdrop-filter: none; }
 #history-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -234,9 +209,6 @@ tbody tr:hover { background: var(--surface-hover); }
   .console-nav-group { border-bottom: 0; margin: 0; padding: 0; }
   .sidebar-section-label { display: none; }
   .console-nav.tabs button { padding: 8px; margin: 0 3px 0 0; }
-  /* 라인 카드는 가로로 넘겨 본다 (세로로 길게 쌓지 않음) */
-  .ii-lines-strip { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(70%, 1fr); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
-  .ii-line-card { scroll-snap-align: start; }
   .console-page-heading .page-icon { width: 28px; height: 28px; }
   .console-page-heading h1 { font-size: var(--fs-heading); }
   .lm-summary { grid-template-columns: minmax(0, 1fr); }

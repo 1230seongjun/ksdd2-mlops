@@ -7,8 +7,9 @@
   const A = window.ZeroDefectAnalysis;
   if (!P?.kit || !A) return;
   const {h, svgEl: svg} = P.kit, DAY = 86400, DEFECT = {brown: '갈적색', black: '흑색', blue: '청색', surface: '표면'};
+  // 수신 상태는 이미지 접수 기록만 본 값이다. 설비가 실제로 돌고 있는지는 수집하지 않으므로 '가동'이라고 쓰지 않는다
   const WAIT = {untyped: '유형 미확정', review: '위치 미확정'};
-  const SUPPLY = {receiving: ['', '가동'], starting: ['', '시작 중'], waiting_input: ['', '투입 대기'], lost: ['warn', '수신 끊김'], planned_stop: ['off', '계획 정지'], unknown: ['unknown', '확인 불가']};
+  const SUPPLY = {receiving: ['', '수신 중'], starting: ['', '수신 시작'], waiting_input: ['', '투입 대기'], lost: ['warn', '수신 끊김'], planned_stop: ['off', '계획 정지'], unknown: ['unknown', '확인 불가']};
   const PROC = {delayed: ['warn', '처리 지연'], stalled: ['fault', '처리 멈춤 의심']};
   const clock = (t, sec = true) => new Date(t).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
   const span = s => s < 60 ? `${Math.round(s)}초` : s < 3600 ? `${Math.floor(s / 60)}분` : s < DAY ? `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분` : `${Math.floor(s / DAY)}일 ${Math.floor(s % DAY / 3600)}시간`;
@@ -19,7 +20,7 @@
   // ctx = {tabs, foot, lane(code): 라인 색, openTrace(id)}
   function build(ctx) {
     const S = {line: 'all', lines: null, linesAt: null, linesFailed: false, alerts: [], sim: null, on: false};
-    const card = (id, title, sub, ...body) => h('section', {className: 'plv-card', 'aria-labelledby': id}, h('div', {className: 'plv-head'}, h('h4', {id, 'aria-level': '2', textContent: title}), sub), ...body);
+    const card = (id, title, sub, ...body) => h('section', {className: 'plv-card', 'aria-labelledby': (ctx.id || '') + id}, h('div', {className: 'plv-head'}, h('h4', {id: (ctx.id || '') + id, 'aria-level': '2', textContent: title}), sub), ...body);
     const small = () => h('small', {className: 'plv-sub'});
     const focus = h('div', {className: 'plv-focus', role: 'status', hidden: true});
     const tableSub = small(), table = h('div', {className: 'plv-scroll', tabIndex: 0, role: 'region', 'aria-label': '라인별 검사 현황 표'});
@@ -37,7 +38,7 @@
     const M = {hour: null, hourState: 'loading', day: null, dayState: 'loading'};
     let watches = [];
     const inScope = x => S.line === 'all' || x.line === S.line, scope = () => (S.lines?.lines || []).filter(inScope);
-    const nameOf = code => S.lines?.lines.find(l => l.line === code)?.name || code || '라인 미확인', scopeName = () => S.line === 'all' ? '전체 라인' : nameOf(S.line);
+    const nameOf = code => S.lines?.lines.find(l => l.line === code)?.name || code || '라인 미확인', scopeName = () => S.line === 'all' ? S.lines?.role === 'worker' ? '배정 라인' : '전체 라인' : nameOf(S.line);
 
     // ------------------------------------------------------------ 우선 확인할 문제: 없으면 줄 자체가 없다. 선택과 무관하게 모든 라인
     function drawFocus() {
@@ -78,14 +79,14 @@
     function drawTable() {
       const ls = S.sim ? S.sim.lines : S.lines?.lines, w = S.lines?.window_minutes ?? 10, m = S.sim ? null : M.hour;
       if (!ls) { if (!same(table, 'none', S.linesFailed)) table.replaceChildren(h('p', {className: 'plv-empty', textContent: S.linesFailed ? '생산라인 조회 실패' : '불러오는 중'})); return; }
-      if (!ls.length) { if (!same(table, 'empty')) table.replaceChildren(h('p', {className: 'plv-empty', textContent: '등록된 활성 생산라인이 없습니다.'})); return; }
+      if (!ls.length) { if (!same(table, 'empty')) table.replaceChildren(h('p', {className: 'plv-empty', textContent: S.lines?.role === 'worker' ? '배정된 생산라인이 없습니다. 관리자에게 라인 배정을 요청하세요.' : '등록된 활성 생산라인이 없습니다.'})); return; }
       tableSub.textContent = S.sim ? '시연 · 가상 값' : `검사 · 불량 ${w}분 / 대기 전체 미해결`;
       if (same(table, ls, S.line, m?.generated_at, M.hourState, !!S.sim)) return;
       const rows = m ? ls.map(l => buckets(m, p => p.line === l.line)) : [], top = Math.max(1, ...rows.flat().map(x => x.total));   // 모든 라인이 같은 척도
       ages = [];
       table.replaceChildren(h('table', {className: 'plv-table'}, h('thead', {}, h('tr', {}, ['라인', '수신 상태', '마지막 수신', `검사 · ${w}분`, `불량 · ${w}분`, '판정 대기', '검사 추이 · 1시간'].map((t, i) => h('th', {scope: 'col', className: i > 2 && i < 6 ? 'num' : '', textContent: t})))),
         h('tbody', {}, ls.map((l, i) => {
-          const [tone, text] = SUPPLY[l.supply_state] || (S.sim ? ['', l.state === 'running' ? '가동' : '수신 없음'] : SUPPLY.unknown), proc = PROC[l.processing_state], age = h('span', {textContent: ageText(l)}), p = m?.pending.find(x => x.line === l.line);
+          const [tone, text] = SUPPLY[l.supply_state] || (S.sim ? ['', l.state === 'running' ? '수신 중' : '수신 없음'] : SUPPLY.unknown), proc = PROC[l.processing_state], age = h('span', {textContent: ageText(l)}), p = m?.pending.find(x => x.line === l.line);
           ages.push([age, l]);
           const wait = S.sim ? l.reviews : m ? p ? pendingOf(p) : 0 : null;
           return h('tr', {'data-line': l.line, 'data-state': proc?.[0] || tone || null, 'aria-current': S.line === l.line ? 'true' : null}, h('th', {scope: 'row'}, h('span', {className: 'ops-lane', style: `--lane:${ctx.lane?.(l.line) || 'var(--muted)'}`, textContent: l.name})),
@@ -197,7 +198,7 @@
       xs.forEach((x, i) => { const hit = svg('rect', {x: (L + i * step).toFixed(1), y: T, width: step.toFixed(1), height: H - T - B, class: `hit${x.t === v.t ? ' on' : ''}${x.total ? ' pick' : ''}`, 'data-t': x.t}), t = svg('title'); t.textContent = `${hourName(x.t)} · ${x.total ? `검사 ${x.total}건 · 불량 ${x.defect}건 · ${rate(x.defect, x.total)}${x.out ? ' · 평소 범위를 벗어남' : ''}` : '검사 없음'}`; hit.append(t); if (x.total) hit.addEventListener('click', () => pickHour(v.line, x.t)); kids.push(hit); });
       const has = xs.filter(x => x.total), at = has.findIndex(x => x.t === v.t), move = n => { const x = has[at + n]; if (x) { pickHour(v.line, x.t); control.querySelector(`[data-move="${n}"]`)?.focus({preventScroll: true}); } };
       const nav = (n, t, label) => h('button', {type: 'button', className: 'plv-link', 'data-move': n, 'aria-label': label, disabled: !has[at + n], textContent: t, onclick: () => move(n)});
-      control.replaceChildren(h('div', {className: 'plv-chart-head'}, h('b', {textContent: `${v.line === 'all' ? '전체 라인' : nameOf(v.line)} 시간별 불량률`}), h('span', {className: 'plv-key'}, ...[['line', '불량률'], ...(v.c.enough ? [['range', '평소 범위'], ['out', '벗어남']] : [])].map(([k, t]) => h('span', {'data-key': k}, h('i'), t))), h('span', {className: 'plv-nav'}, nav(-1, '이전', '이전 시간 분석'), h('b', {textContent: v.t == null ? '' : hourName(v.t)}), nav(1, '다음', '다음 시간 분석'))),
+      control.replaceChildren(h('div', {className: 'plv-chart-head'}, h('b', {textContent: `${v.line === 'all' ? scopeName() : nameOf(v.line)} 시간별 불량률`}), h('span', {className: 'plv-key'}, ...[['line', '불량률'], ...(v.c.enough ? [['range', '평소 범위'], ['out', '벗어남']] : [])].map(([k, t]) => h('span', {'data-key': k}, h('i'), t))), h('span', {className: 'plv-nav'}, nav(-1, '이전', '이전 시간 분석'), h('b', {textContent: v.t == null ? '' : hourName(v.t)}), nav(1, '다음', '다음 시간 분석'))),
         svg('svg', {viewBox: `0 0 ${W} ${H}`, class: 'plv-chart', role: 'img', 'aria-label': `최근 24시간 시간별 불량률. ${v.c.enough ? `평소 ${rate(Math.round(usual * 1000), 1000)}, 벗어난 시간 ${xs.filter(x => x.out).length}개` : '비교할 검사 부족'}`}, ...kids));
     }
     function drawMix(v, e) {
@@ -250,7 +251,7 @@
       if (same(pendList, S.line, total, !!S.sim, Q.failed, !!Q.rows, rows.map(r => [r.id, span(ageOf(r.created_at))]))) return;
       const had = document.activeElement?.closest?.('.plv-pending')?.contains(document.activeElement) ? document.activeElement.dataset.id : null;
       if (S.sim || !total) { pendList.replaceChildren(h('p', {className: 'plv-empty', textContent: S.sim ? '시연 중 · 실제 값 숨김' : total === 0 ? '판정 대기 없음' : M.hourState === 'failed' ? '조회 실패' : '확인 중'})); return; }
-      pendList.replaceChildren(!rows.length ? h('p', {className: 'plv-empty', textContent: Q.failed ? '대기 목록 조회 실패' : '대기 목록 확인 중'}) : h('ul', {}, rows.map(r => h('li', {}, h('button', {type: 'button', 'data-id': r.id, 'aria-label': `${nameOf(r.line)} ${WAIT[r.final_status] || ''} ${span(ageOf(r.created_at))} 대기, 검사 기록 보기`, onclick: () => ctx.openTrace(r.id)},
+      pendList.replaceChildren(!rows.length ? h('p', {className: 'plv-empty', textContent: Q.failed ? '대기 목록 조회 실패' : '대기 목록 확인 중'}) : h('ul', {}, rows.map(r => h('li', {}, h('button', {type: 'button', 'data-id': r.id, 'aria-label': `${nameOf(r.line)} ${WAIT[r.final_status] || ''} ${span(ageOf(r.created_at))} 대기, ${ctx.openPending ? '판정하기' : '검사 기록 보기'}`, onclick: () => (ctx.openPending || ctx.openTrace)(r.id, r.filename)},
         h('b', {textContent: nameOf(r.line)}), h('span', {textContent: WAIT[r.final_status] || r.final_status}), h('time', {dateTime: r.created_at, title: new Date(r.created_at).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul'}), textContent: `${span(ageOf(r.created_at))}째`}))))),
         document.querySelector('[data-tab="history"]:not([hidden])') ? h('button', {type: 'button', className: 'plv-link', textContent: `전체 ${total}건 목록 보기`, onclick: () => P.openHistory({line: S.line, state: 'pending'})}) : '');
       if (had) pendList.querySelector(`[data-id="${had}"]`)?.focus({preventScroll: true});
@@ -268,5 +269,42 @@
       tick() { if (S.on) for (const [n, l] of ages) { const t = ageText(l); if (n.textContent !== t) n.textContent = t; } },
       reset() { Object.assign(M, {hour: null, day: null, hourState: 'loading', dayState: 'loading'}); Object.assign(N, {pick: null, key: '', now: null, base: null, failed: false, seq: N.seq + 1}); Object.assign(Q, {rows: null, key: ''}); S.lines = null; draw(); }};
   }
+  // 작업자: 배정 라인만 담긴 같은 화면. 범위는 서버가 정한 응답 그대로 쓰고, 작업자가 볼 수 없는 인프라 API 는 부르지 않는다
+  function mountWorker() {
+    const host = document.getElementById('worker-monitor'), slot = document.getElementById('wm-view');
+    if (!host || !slot) return;
+    const LANE = ['var(--blue)', 'var(--error-ink)', 'var(--untyped-ink)', 'var(--normal-ink)', 'var(--muted)'], lane = code => LANE[(Number(/^line-(\d+)$/.exec(code)?.[1]) || 0) % LANE.length];
+    const tabs = h('div', {className: 'noc-tabs plain', role: 'group', 'aria-label': '배정 라인 선택'}), stamp = document.getElementById('wm-updated');
+    const st = {line: 'all', lines: null, linesAt: null, linesFailed: false, alerts: []};
+    let view = null, on = false;
+    function show() {
+      const ls = st.lines?.lines || [];
+      if (st.line !== 'all' && !ls.some(l => l.line === st.line)) st.line = 'all';
+      if (!same(tabs, st.line, ls.map(l => [l.line, l.name]))) {
+        const had = tabs.contains(document.activeElement);
+        tabs.replaceChildren(...[['all', '배정 라인 전체'], ...ls.map(l => [l.line, l.name])].map(([id, name]) => h('button', {type: 'button', className: 'noc-tab', 'data-line': id, 'aria-pressed': String(st.line === id), textContent: name, onclick: () => { st.line = id; show(); }})));
+        if (had) tabs.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
+      }
+      tabs.hidden = ls.length < 2;
+      stamp.textContent = st.linesFailed ? `조회 실패${st.linesAt ? ` · ${clock(st.linesAt)} 값` : ''}` : st.linesAt ? `${clock(st.linesAt)} 조회` : '';
+      view?.update({...st});
+    }
+    const lines = P.poll({url: '/api/lines', interval: 10000, success: j => { st.lines = j; st.linesAt = Date.now(); st.linesFailed = false; show(); }, failure: () => { st.linesFailed = true; show(); }});
+    const alerts = P.poll({url: '/api/alerts', interval: 30000, success: j => { st.alerts = (Array.isArray(j.alerts) ? j.alerts : []).filter(a => a.kind === 'defect_rate'); show(); }, failure: () => {}});
+    const sync = () => {
+      const now = !host.hidden && !host.closest('[hidden]'); if (now === on) return; on = now;
+      if (on && !view) { view = build({id: 'wm-', lane, tabs, foot: '', openTrace: id => window.ZeroDefectTrace?.(id), openPending: (id, filename) => window.ZeroDefectInspect?.open(id, filename)}); slot.replaceChildren(view.node); }
+      for (const p of [lines, alerts]) on ? p.start() : p.stop();
+      view?.show(on); if (on) show();
+    };
+    for (const node of [host, document.getElementById('panel-monitor')]) new MutationObserver(sync).observe(node, {attributes: true, attributeFilter: ['hidden']});
+    document.getElementById('wm-refresh').addEventListener('click', () => { lines.refresh(); alerts.refresh(); });
+    setInterval(() => { if (on && !document.hidden) view?.tick(); }, 1000);
+    // 계정이 바뀌면 이전 사람의 라인 값이 남지 않게 비운다
+    const clear = () => { for (const p of [lines, alerts]) p.reset(); Object.assign(st, {line: 'all', lines: null, linesAt: null, linesFailed: false, alerts: []}); view?.reset(); if (on) for (const p of [lines, alerts]) p.start(); };
+    window.addEventListener('session-ready', clear);
+    sync();
+  }
   window.ZeroDefectLineView = {build};
+  mountWorker();
 })();

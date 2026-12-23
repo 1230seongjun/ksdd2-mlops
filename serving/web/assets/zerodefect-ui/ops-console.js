@@ -57,7 +57,7 @@
     }});
 
   // ---------------------------------------------------------------- ③ 라인 타일
-  const SUPPLY = {receiving: ['', '가동'], starting: ['', '시작 중'], waiting_input: ['', '투입 대기'], lost: ['warn', '수신 끊김'], planned_stop: ['off', '계획 정지'], unknown: ['unknown', NO]};
+  const SUPPLY = {receiving: ['', '수신 중'], starting: ['', '수신 시작'], waiting_input: ['', '투입 대기'], lost: ['warn', '수신 끊김'], planned_stop: ['off', '계획 정지'], unknown: ['unknown', NO]};
   P.register('ops.lines', {title: '생산라인 · 공용 검사 셀', needs: ['lines'],
     draw(root, d, o) {
       if (!d.lines) return empty(o);

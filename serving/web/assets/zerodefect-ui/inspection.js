@@ -575,7 +575,7 @@
         ["불량 의심 · 유형 확인", defect, "#be3e36", "known-defect"],
         ["재검토", review, "#ad6800", "review"],
         ["검사 실패", failed, "#7041a1", "error"],
-        ["처리 전·진행 중", total - processed, "#e5e9ef", "incomplete"],
+        ["처리 전·진행 중", total - processed, "var(--input-line)", "incomplete"],
       ]) {
         const segment = document.createElement("span");
         const entry = document.createElement("span");
@@ -586,6 +586,7 @@
         gauge.append(segment);
         const swatch = document.createElement("i");
         swatch.style.backgroundColor = color;
+        entry.hidden = count === 0;
         entry.title = caption;
         entry.setAttribute("aria-label", caption);
         const shortLabels = {normal: "정상", "known-defect": "불량", review: "재검토", error: "실패", incomplete: "대기"};
@@ -624,6 +625,13 @@
     }
 
     function syncControls() {
+      // 이미지가 없으면 이미지 추가만 가운데에 둔다. 넣으면 목록 · 이미지 · 판정 상세를 펼친다
+      const layout = $("manual-inspection-layout"), empty = !items.length;
+      if (layout.dataset.empty !== String(empty)) {
+        const opened = layout.dataset.empty === "true";
+        layout.dataset.empty = String(empty);
+        if (opened) window.ZeroDefectMotion?.stagger(layout.children, {step: 60});
+      }
       const choice = selectedModelChoice();
       const pending = items.some((item) => item.state !== "error" && needsInspection(item, choice));
       const reinspect = !inspectionBatch && !pending && items.some(canReinspect);
@@ -827,6 +835,7 @@
       applyFilter();
       syncControls();
 
+      if (!selected && items.length) select(items[0]);   // 넣자마자 이미지와 판정 상세를 보여 준다
       if (items.length) {
         setStatus("");
       } else {

@@ -1,5 +1,5 @@
-// TX03~06 실시간 이미지 검사: 요약 · 라인 선택(Popover) · 작업대 4열(판정 대기열 · 최근 검사 · 선택한 검사 · 판정 상세) · 최근 완료 이력.
-// 열 순서 = DOM 순서 = 키보드 순서. 일시정지는 이 화면의 자동 갱신만 멈춘다 (라인 수신 · 검사 처리는 서버에서 계속).
+// TX03~06 이미지 검사 작업 공간: 라인 선택(Popover) · 검사 흐름 띠(수신 → 대기 → 검사 → 결과, 방금 끝난 이미지) · 작업대 3열(목록[판정 대기 | 최근 검사] · 이미지 · 판정). 라인별 비교 · 추이는 모니터링, 완료 이력은 검사 이력 화면에 있다.
+// 가장 오래된 판정 대기 건을 먼저 열고, 저장하면 다음 건으로 넘어간다. 열 순서 = DOM 순서 = 키보드 순서. 일시정지는 이 화면의 자동 갱신만 멈춘다 (라인 수신 · 검사 처리는 서버에서 계속).
 // 관리자는 모든 라인, 작업자는 배정 라인만 (서버가 /api/lines* 에서 거른다). 수동 검사(#manual-inspection)는 상단 버튼으로 여는 대화상자다.
 (() => {
   const root = document.getElementById('integrated-inspection');
@@ -13,7 +13,7 @@
   const STRIP = 6, STRIP_MORE = 18;
 
   root.innerHTML = `
-<header class="ii-head"><div><h2 class="ii-title">실시간 이미지 검사</h2></div>
+<header class="ii-head"><div><h2 class="ii-title">판정 작업</h2><small class="ii-status" id="ii-status" role="status">대기 중</small></div>
  <div class="row ii-actions">
   <div class="ii-anchor"><button type="button" class="secondary ii-line-toggle" id="ii-line-toggle" aria-expanded="false" aria-controls="ii-line-pop">전체 허용 라인 ▾</button>
    <section class="ii-pop" id="ii-line-pop" aria-labelledby="ii-lines-title" hidden>
@@ -25,19 +25,15 @@
   <button type="button" class="primary" id="ii-manual" hidden>수동 이미지 검사</button></div></header>
 <div class="ii-impact" id="ii-impact" role="status" aria-live="polite" hidden></div>
 <p class="ii-toast" id="ii-toast" role="status" aria-live="polite" hidden></p>
-<section class="card ii-lines-card" aria-labelledby="ii-strip-title"><div class="ii-bar"><h3 id="ii-strip-title">생산라인 현황</h3><small class="hint">최근 10분 · 검사 수신 기록 기준 (설비 상태 아님)</small></div>
- <div class="ii-lines-strip" id="ii-lines-strip" role="group" aria-labelledby="ii-strip-title"></div></section>
-<section class="ii-summary" aria-label="검사 요약">
- <div><small id="ii-sum-scope">검사 · 최근 10분</small><b id="ii-sum-total">—</b><small id="ii-sum-split"></small></div>
- <div><small>판정 필요 (미분류 + 재검토)</small><b id="ii-sum-pending" class="warn">—</b><small id="ii-sum-pending-split">최종 판정 전까지 대기열에 유지</small></div>
- <div><small>최근 수신</small><b id="ii-sum-last">—</b><small id="ii-sum-lines"></small></div>
- <div><small>갱신</small><b id="ii-sum-updated">—</b><small class="ii-status" id="ii-status" role="status">대기 중</small></div></section>
+<section class="card ii-flow" aria-label="검사 흐름"><ol class="ii-flow-steps" id="ii-flow"></ol><ul class="ii-flow-shots" id="ii-shots" aria-label="방금 끝난 검사"></ul></section>
 <div class="ii-views" role="group" aria-label="작업 영역 선택" id="ii-views">
  <button type="button" class="secondary" data-view="queue" aria-pressed="false">대기열 <span class="badge" data-tone="untyped" id="ii-views-queue">0</span></button>
  <button type="button" class="secondary" data-view="recent" aria-pressed="false">최근 검사</button>
  <button type="button" class="secondary" data-view="work" aria-pressed="true">이미지 · 판정</button></div>
-<div class="ii-work" id="ii-work" data-view="work">
- <aside class="card ii-col ii-queue" data-col="queue" aria-labelledby="ii-queue-title"><div class="ii-bar"><h3 id="ii-queue-title">판정 대기열 <span class="badge" data-tone="untyped" id="ii-queue-count">0건</span></h3>
+<div class="ii-work" id="ii-work" data-view="work" data-list="queue">
+ <div class="card ii-col ii-lists">
+  <div class="ii-tabs" role="group" aria-label="목록 선택" id="ii-tabs"><button type="button" class="secondary" data-list="queue" aria-pressed="true">판정 대기 <b id="ii-tab-queue">—</b></button><button type="button" class="secondary" data-list="recent" aria-pressed="false">최근 검사</button></div>
+ <aside class="ii-queue" data-col="queue" aria-labelledby="ii-queue-title"><div class="ii-bar"><h3 id="ii-queue-title">판정 대기열 <span class="badge" data-tone="untyped" id="ii-queue-count">0건</span></h3>
    <span class="row ii-queue-tools"><select id="ii-queue-filter" aria-label="판정 대기 유형"><option value="all">전체</option><option value="review">재검토</option><option value="untyped">미분류</option></select>
    <button type="button" class="link ii-terms-btn" id="ii-terms-btn" aria-expanded="false" aria-controls="ii-terms">상태 기준</button></span></div>
   <section class="ii-terms" id="ii-terms" aria-labelledby="ii-terms-title" hidden><div class="ii-bar"><h4 id="ii-terms-title">판정 상태 기준</h4><button type="button" class="link" id="ii-terms-close">닫기</button></div>
@@ -50,20 +46,19 @@
     <div><dt>처리 실패</dt><dd>이미지 오류 · 모델 서버 통신 실패 등으로 재시도 후 실패한 작업. 검사 결과가 없으며 불량과 별개입니다.</dd></div>
     <div><dt>AI 판정 · 최종 판정</dt><dd>AI 원판정은 그대로 보존하고, 최종 판정은 작업자가 저장한 값입니다. 재학습에는 작업자가 확정한 기록만 쓰입니다.</dd></div>
    </dl><p class="hint">불량률 = 확정 불량 ÷ 수신 검사 전체(판정 대기 포함) · 근거: run_inference.py · inspection_consumer.py · line_access.py</p></section>
-  <div class="ii-queue-list" id="ii-queue"><div class="zd-skel-list" aria-hidden="true"><div class="zd-skeleton"></div><div class="zd-skeleton"></div><div class="zd-skeleton"></div><div class="zd-skeleton"></div></div></div><small class="hint">오래된 건부터</small></aside>
- <section class="card ii-col ii-recent-col" data-col="recent" aria-labelledby="ii-list-title">
+  <div class="ii-queue-list" id="ii-queue"><div class="zd-skel-list" aria-hidden="true"><div class="zd-skeleton"></div><div class="zd-skeleton"></div><div class="zd-skeleton"></div><div class="zd-skeleton"></div></div></div><small class="hint" id="ii-queue-note">오래된 건부터</small></aside>
+ <section class="ii-recent-col" data-col="recent" aria-labelledby="ii-list-title">
   <div class="ii-bar"><h3 id="ii-list-title">최근 검사</h3><small id="ii-list-count"></small></div>
   <div class="ii-filters" role="group" aria-label="검사 상태 필터" id="ii-categories"></div>
   <div class="ii-strip" id="ii-records" role="list" aria-labelledby="ii-list-title"><div class="zd-skel-list" aria-hidden="true"><div class="zd-skeleton"></div><div class="zd-skeleton"></div><div class="zd-skeleton"></div><div class="zd-skeleton"></div></div></div>
-  <div class="ii-bar"><small class="hint" id="ii-retention">정상 원본은 보존 정책에 따라 정리될 수 있으며 검사 기록은 유지됩니다.</small><button type="button" class="link" id="ii-more">더 보기</button></div></section>
+  <div class="ii-bar"><small class="hint" id="ii-retention">정상 원본은 보존 정책에 따라 정리될 수 있으며 검사 기록은 유지됩니다.</small><button type="button" class="link" id="ii-more">더 보기</button></div></section></div>
  <section class="card ii-col ii-main" data-col="work" aria-labelledby="ii-image-title">
-  <div class="ii-bar"><h3 id="ii-image-title">최신 검사</h3><span class="row"><span id="ii-image-badge"></span><button type="button" class="link" id="ii-follow" hidden>최신 검사 따라가기</button></span></div>
+  <div class="ii-bar"><h3 id="ii-image-title">최신 검사</h3><span class="row"><span id="ii-image-badge"></span><span class="ii-step" id="ii-step"><button type="button" class="secondary" id="ii-prev">이전</button><button type="button" class="secondary" id="ii-next">다음</button></span><button type="button" class="link" id="ii-follow" hidden>최신 검사 따라가기</button></span></div>
   <div class="ii-bar ii-file"><span><b id="ii-file"></b> <small id="ii-file-meta"></small></span><span id="ii-retain" role="status"></span></div>
   <div class="ii-viewer" id="ii-viewer"><p class="hint" id="ii-image-empty">이미지를 선택하세요.</p><img id="ii-image" alt="" hidden><svg id="ii-boxes" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"></svg></div>
   <div class="ii-bar"><small id="ii-image-hint"></small><button type="button" class="secondary" id="ii-clear" hidden>박스 초기화</button></div></section>
- <section class="card ii-col ii-decision" data-col="work" aria-labelledby="ii-decision-title"><div class="ii-bar"><h3 id="ii-decision-title">판정 상세</h3><small id="ii-record-id"></small></div><div class="ii-col-body" id="ii-decision"><p class="hint">선택한 검사 없음</p></div></section>
+ <section class="card ii-col ii-decision" data-col="work" aria-labelledby="ii-decision-title"><div class="ii-bar"><h3 id="ii-decision-title">판정</h3><small id="ii-record-id"></small></div><div class="ii-col-body" id="ii-decision"><p class="hint">선택한 검사 없음</p></div></section>
 </div>
-<section class="card" aria-labelledby="ii-recent-title"><div class="ii-bar"><h3 id="ii-recent-title">최근 완료 이력</h3><button type="button" class="link" id="ii-history-link">전체 이력 보기 →</button></div><div id="ii-recent"></div></section>
 <dialog id="ii-cancel-dialog" aria-labelledby="ii-cancel-title"><h2 id="ii-cancel-title">검사 취소 확인</h2><p>검사 대상 외 이미지로 취소하면 일반 검사 이력에서 제외됩니다.</p>
  <form method="dialog" class="row"><button value="confirm" class="danger">취소 확정</button><button value="back" class="secondary">돌아가기</button></form></dialog>`;
 
@@ -75,10 +70,12 @@
     cancelled: '취소: 검사 대상 외 이미지로 취소되어 일반 이력에서 제외'};
   const tone = status => { const b = el('span', {className: 'badge', textContent: TYPES[status] || '—', title: HELP[status] || ''}); b.dataset.tone = status || ''; return b; };
   const pending = r => r.review_required;
+  const kst = v => new Date(v).toLocaleDateString('ko-KR', {timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric'});
+  const day = v => v && kst(v) !== kst(Date.now()) ? `${kst(v)} ` : '';   // 대기열은 최근 7일이라 오늘이 아니면 날짜를 붙인다
   const time = v => v ? new Date(v).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : '—';
 
   const state = {lines: [], role: null, records: [], line: 'all', category: 'all', selected: null, draft: null,
-                 search: '', live: true, saving: false, lastSuccess: null, missing: new Set(), notice: null, follow: true, more: false, loaded: false,
+                 search: '', live: true, saving: false, lastSuccess: null, missing: new Set(), notice: null, follow: false, list: 'queue', more: false, loaded: false,
                  got: {}, failed: {}, parts: {feed: [], reviews: []}};   // got: 한 번이라도 받은 조회 · failed: 마지막 조회가 실패한 것 · parts: 조회별 마지막 기록
   // 조회 셋(라인 현황 · 최근 검사 · 판정 대기)은 따로 성공 · 실패한다. 받은 적 없는 값은 0 · 없음이 아니라 '—' 와 이유로 보여 준다
   const API = {lines: ['/api/lines', '라인 현황'], feed: ['/api/lines/feed', '최근 검사'], reviews: ['/api/lines/reviews', '판정 대기']};
@@ -102,50 +99,15 @@
   const skeleton = (n = 5) => el('div', {className: 'zd-skel-list', ariaHidden: 'true'}, ...Array.from({length: n}, () => el('div', {className: 'zd-skeleton'})));
   const hint = text => el('p', {className: 'hint', textContent: text});
 
-  // ---------------------------------------------------------------- 생산라인 현황: 상단 카드 줄(목업 V6, 한 줄 요약) + 검색 가능한 Popover(라인이 많을 때)
-  // 카드 값은 /api/lines 실제 값만 쓴다: 상태(수신 중 · 수신 없음 · 정지, 서버 판정) · 최근 10분 검사 수 · 불량률
-  const stripCards = new Map();
-  function renderStrip() {
-    const fresh = !$('lines-strip').children.length;
-    const cards = state.lines.map(l => {
-      const [label, tone] = l.stopped ? LINE_STATE.stopped : LINE_STATE[l.state] || (l.last_seen ? LINE_STATE.running : LINE_STATE.silent);
-      const badge = el('span', {className: 'badge', textContent: label}); badge.dataset.tone = tone;
-      const rate = l.processed ? `${(l.defects / l.processed * 100).toFixed(1)}%` : '—';
-      let card = stripCards.get(l.line);
-      if (!card) { card = el('button', {type: 'button', className: 'ii-line-card'}); stripCards.set(l.line, card); }
-      const previous = card.querySelector('.ii-lc-stat strong')?.textContent;
-      card.replaceChildren(   // 이름 · 상태 | 수치 두 개(묶음). 카드가 좁으면 수치 묶음이 통째로 아랫줄로 내려간다
-        el('span', {className: 'ii-lc-name'}, el('b', {textContent: l.name}), badge, ...(PROC_STATE[l.processing_state] ? [Object.assign(el('span', {className: 'badge', textContent: PROC_STATE[l.processing_state][0]}), {title: `미완료 ${l.waiting}건 · 가장 오래 기다린 이미지 ${Math.round(l.oldest_wait_seconds || 0)}초`})] : [])),
-        el('span', {className: 'ii-lc-stats'},
-          el('span', {className: 'ii-lc-stat'}, el('small', {textContent: '검사 수'}), el('strong', {textContent: String(l.processed ?? 0)})),
-          el('span', {className: 'ii-lc-stat'}, el('small', {textContent: '불량률'}), el('strong', {textContent: rate})),
-          // 검사 작업(inspection_jobs): 대기(PENDING · QUEUED) + 검사 중(RUNNING). 라인 '최근 수신'과 별개. 기록이 없으면 미수집(0 아님)
-          (() => { const j = l.jobs; const v = j == null ? '미수집' : String(j.queued + j.running + j.retry);
-            return el('span', {className: 'ii-lc-stat', title: j == null ? '검사 작업 기록 없음 (비동기 검사 미사용)' : `검사 작업 · 대기 ${j.queued} · 검사 중 ${j.running} · 재시도 대기 ${j.retry} · 실패 ${j.failed}(최근 24시간)`},
-              el('small', {textContent: '진행 작업'}), el('strong', {className: j && (j.failed || j.retry) ? 'warn' : '', textContent: v})); })()));
-      if (previous !== undefined && previous !== String(l.processed ?? 0)) M?.bump(card.querySelector('.ii-lc-stat strong'));
-      card.dataset.state = l.stopped ? 'stopped' : l.state || '';
-      card.setAttribute('aria-pressed', String(state.line === l.line));
-      card.querySelectorAll('.ii-lc-name .badge')[1]?.setAttribute('data-tone', PROC_STATE[l.processing_state]?.[1] || '');
-      card.setAttribute('aria-label', `${l.name} ${label}${PROC_STATE[l.processing_state] ? ` · ${PROC_STATE[l.processing_state][0]}` : ''} · 최근 10분 검사 ${l.processed ?? 0}건 · 불량률 ${rate}${state.line === l.line ? ' · 선택됨, 다시 누르면 전체' : ''}`);
-      // 같은 카드를 다시 누르면 전체 허용 라인으로 돌아간다
-      card.onclick = () => { state.line = state.line === l.line ? 'all' : l.line; state.selected = null; state.draft = null; state.follow = true; render(); };
-      return card;
-    });
-    for (const id of [...stripCards.keys()]) if (!state.lines.some(l => l.line === id)) stripCards.delete(id);
-    place($('lines-strip'), cards, false);
-    $('lines-strip').closest('.ii-lines-card').hidden = !cards.length;
-    if (fresh && cards.length) M?.stagger(cards, {step: 40, max: 6, distance: 6});
-  }
+  // ---------------------------------------------------------------- 생산라인 현황: 검색 가능한 Popover
   function renderLines() {
-    renderStrip();
     const term = state.search.toLowerCase();
     const matches = state.lines.filter(l => `${l.name} ${l.line}`.toLowerCase().includes(term));
     const pendingCount = line => state.got.reviews ? state.records.filter(r => pending(r) && (line === 'all' || r.line === line)).length : '—';
     const row = (id, title, badgeNode, detail) => {
       const button = el('button', {type: 'button', className: 'ii-line-row'}, el('span', {className: 'ii-bar'}, el('b', {textContent: title}), badgeNode), el('small', {textContent: detail}));
       button.setAttribute('aria-pressed', String(state.line === id));
-      button.onclick = () => { state.line = id; state.selected = null; state.draft = null; state.follow = true; setPop(false); render(); $('line-toggle').focus(); };
+      button.onclick = () => { state.line = id; state.selected = null; state.draft = null; state.follow = state.list === 'recent'; setPop(false); render(); $('line-toggle').focus(); };
       return button;
     };
     const all = state.lines, sum = f => all.reduce((n, l) => n + (l[f] || 0), 0);
@@ -171,9 +133,19 @@
   function showView(view) {
     if (!matchMedia('(max-width: 760px)').matches && view === 'work') return;
     $('work').dataset.view = view;
+    if (view !== 'work') setList(view);
     for (const b of $('views').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.view === view));
   }
   $('views').addEventListener('click', e => { const b = e.target.closest('button[data-view]'); if (b) showView(b.dataset.view); });
+  // 목록 전환. 박스를 그리던 판정은 그대로 두고, 아니면 그 목록의 첫 검사로 옮긴다
+  function setList(name) {
+    if (state.list === name) return;
+    state.list = name;
+    if (!state.draft?.boxes.length) { state.selected = null; state.draft = null; state.follow = name === 'recent'; }
+    render();
+    M?.swap($('work').querySelector(`[data-col="${name}"]`), {distance: 6});
+  }
+  $('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-list]'); if (b) setList(b.dataset.list); });
   // 판정 폼을 만지기 시작하면 최신 검사 따라가기를 멈춘다 (새 이미지 수신으로 작업 중인 선택이 바뀌지 않게)
   $('decision').addEventListener('focusin', () => { if (!state.follow || !state.draft) return; state.follow = false; $('follow').hidden = false; $('image-title').textContent = '선택한 검사'; });
   function setPop(open) { $('line-pop').hidden = !open; $('line-toggle').setAttribute('aria-expanded', String(open)); if (open) $('line-search').focus(); }
@@ -245,14 +217,18 @@
   new ResizeObserver(() => placeSlider(false)).observe($('categories'));
   const emptyRecords = hint('표시할 이미지가 없습니다.'), emptyQueue = hint('판정 대기 없음');
   const queueItems = new Map();   // 대기열 항목도 같은 기록이면 같은 노드 (포커스 유지)
+  const queueOf = rows => rows.filter(pending).filter(r => $('queue-filter').value === 'all' || r.status === $('queue-filter').value)
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
   function renderQueue(rows) {
-    const kind = $('queue-filter').value;
-    const waiting = rows.filter(pending).filter(r => kind === 'all' || r.status === kind)
-      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    const waiting = queueOf(rows);
     const qf = $('queue-filter'), qn = k => { const n = rows.filter(pending).filter(r => k === 'all' || r.status === k).length; return state.got.reviews ? n : '—'; };
     for (const o of qf.options) { const t = `${{all: '전체', review: '재검토', untyped: '미분류'}[o.value]} ${qn(o.value)}`; if (o.textContent !== t) o.textContent = t; }
     const listed = rows.filter(pending).length;   // 판정 대기 조회를 못 받았으면 최근 검사에서 찾은 것만 있다 → 전체 건수로 보이지 않게 '일부'
     $('queue-count').textContent = state.got.reviews ? `${listed}건` : listed ? `${listed}건 · 일부` : '—'; $('views-queue').textContent = state.got.reviews ? String(listed) : '—';
+    // 전체 대기 건수(/api/lines/metrics pending, 기간 제한 없음)와 목록(최근 7일 · 최대 100건)은 범위가 다르다. 다르면 그 차이를 적는다
+    const tot = state.pendingTotals?.filter(p => state.line === 'all' || p.line === state.line).reduce((n, p) => n + (p.untyped || 0) + (p.review || 0), 0);
+    $('tab-queue').textContent = tot != null ? String(tot) : state.got.reviews ? String(listed) : '—';
+    $('queue-note').textContent = tot != null && state.got.reviews && tot > listed ? `오래된 건부터 · 전체 ${tot}건 중 최근 7일 ${listed}건` : '오래된 건부터';
     const items = waiting.map(r => {
       let b = queueItems.get(r.id);
       if (!b) {
@@ -260,7 +236,7 @@
         b.onclick = () => { state.selected = r.id; state.draft = null; state.follow = false; showView('work'); render(); };
         queueItems.set(r.id, b);
       }
-      const text = `${lineName(r)} · ${time(r.created_at)}${state.missing.has(r.id) ? ' · 원본 없음' : ''}`;
+      const text = `${lineName(r)} · ${day(r.created_at)}${time(r.created_at)}${state.missing.has(r.id) ? ' · 원본 없음' : ''}`;
       if (b.dataset.status !== r.status || b.dataset.text !== text) {
         b.dataset.status = r.status; b.dataset.text = text;
         b.replaceChildren(el('span', {className: 'ii-bar'}, el('b', {textContent: r.filename.split('/').pop()}), tone(r.status)), el('small', {textContent: text}));
@@ -272,33 +248,49 @@
     emptyQueue.textContent = unknown('reviews') || '판정 대기 없음';
     place($('queue'), items.length ? items : [state.loaded ? emptyQueue : skeleton(5)]);
   }
-  function setNumber(id, value) {
-    const node = $(id), previous = node.textContent;
-    if (previous === value) return;
-    node.textContent = value;
-    if (previous !== '—' && state.loaded) M?.bump(node);
-  }
-  function renderSummary(rows) {
-    const scoped = state.line === 'all' ? state.lines : state.lines.filter(l => l.line === state.line);
-    const sum = f => scoped.reduce((n, l) => n + (l[f] || 0), 0);
-    const last = scoped.map(l => l.last_seen).filter(Boolean).sort().pop();
-    $('sum-scope').textContent = `검사 · 최근 10분${state.line === 'all' ? '' : ' · ' + (scoped[0]?.name || state.line)}`;
-    setNumber('sum-total', state.got.lines ? String(sum('processed')) : '—');
-    // 검사 작업(inspection_jobs) 실제 상태: 대기(PENDING · QUEUED) · 검사 중(RUNNING) · 재시도(RETRY_WAIT) · 실패(최근 24시간 FAILED). 라인 '최근 수신'과 별개
-    const jobs = scoped.some(l => l.jobs) ? ['queued', 'running', 'retry', 'failed'].map(k => scoped.reduce((n, l) => n + (l.jobs?.[k] || 0), 0)) : null;
-    $('sum-split').textContent = unknown('lines') || `불량 ${sum('defects')} · ${jobs ? `작업 대기 ${jobs[0]} · 검사 중 ${jobs[1]} · 재시도 ${jobs[2]} · 실패(24시간) ${jobs[3]}` : '작업 상태 미수집'}`;
-    $('sum-split').title = '작업 상태 = 검사 작업 기록(inspection_jobs) 지금 값 · 실패는 최근 24시간. 라인 "최근 수신"(최근 접수 · 완료 기록)과 다른 값';
-    // 판정 필요 = 미분류 + 재검토 (서로 겹치지 않음, line_access.LINE_EVENTS). 큰 숫자는 서버 전체 대기열(/api/lines/metrics pending, 기간 제한 없음),
-    // 아래 목록은 /api/lines/reviews(최근 7일 · 최대 100건)라 범위가 다르면 그 차이를 적는다. 서버 값을 아직 못 받았으면 목록 기준으로 표시
-    const listed = rows.filter(pending), lu = listed.filter(r => r.status === 'untyped').length, lr = listed.filter(r => r.status === 'review').length;
-    const tot = state.pendingTotals && (state.line === 'all' ? state.pendingTotals : state.pendingTotals.filter(p => p.line === state.line));
-    const tu = tot ? tot.reduce((n, p) => n + (p.untyped || 0), 0) : null, tr = tot ? tot.reduce((n, p) => n + (p.review || 0), 0) : null;
-    setNumber('sum-pending', tot ? String(tu + tr) : state.got.reviews ? String(listed.length) : '—');
-    $('sum-pending-split').textContent = tot
-      ? `미분류 ${tu} · 재검토 ${tr}${!state.got.reviews ? ` · 목록 ${unknown('reviews')}` : tu + tr !== listed.length ? ` · 목록은 최근 7일 최대 100건 중 ${listed.length}건 표시` : ''}`
-      : unknown('reviews') || `미분류 ${lu} · 재검토 ${lr} · 목록 기준 (전체 대기열 조회 전)`;
-    $('sum-last').textContent = last ? time(last) : state.got.lines ? '없음' : '—';
-    $('sum-lines').textContent = unknown('lines') || `수신 라인 ${scoped.filter(l => l.last_seen && Date.now() - Date.parse(l.last_seen) < 600000).length} / ${scoped.length}`;
+  // ---------------------------------------------------------------- 검사 흐름 띠: 고른 라인의 접수 기록 · 검사 작업 · 최근 1시간 결과와 방금 끝난 실제 이미지
+  // 수신은 이미지 접수 기록이다. 설비가 실제로 돌고 있는지는 수집하지 않으므로 '가동'이라고 쓰지 않는다
+  const FLOW_HUE = {normal: ['good', '정상'], defect: ['bad', '불량'], untyped: ['wait', '판정 대기'], review: ['wait', '판정 대기']};
+  const shots = new Map(); let shotSeen = null;
+  const span = v => v < 90 ? `${Math.round(v)}초` : v < 5400 ? `${Math.round(v / 60)}분` : `${Math.round(v / 3600)}시간`;
+  function renderFlow() {
+    const inLine = x => state.line === 'all' || x.line === state.line, ls = state.lines.filter(inLine), sum = f => ls.reduce((n, l) => n + (f(l) || 0), 0);
+    const know = state.got.lines, none = know && !ls.length, jobs = know && !none && ls.every(l => l.jobs), no = !know ? (state.failed.lines ? '조회 실패' : '확인 중') : none ? '라인 없음' : '미수집';
+    const last = Math.max(0, ...ls.map(l => Date.parse(l.last_received || l.last_seen) || 0)), hold = Math.max(0, ...ls.map(l => l.oldest_wait_seconds || 0)), retry = jobs ? sum(l => l.jobs.retry) : 0;
+    const lost = ls.some(l => l.supply_state === 'lost'), proc = ls.some(l => l.processing_state === 'stalled') ? 'bad' : ls.some(l => l.processing_state === 'delayed') ? 'wait' : '';
+    const pts = state.hour?.filter(inLine), tot = k => pts.reduce((n, p) => n + (p[k] || 0), 0);
+    const step = (key, name, value, sub, hue) => ({key, name, value, sub, hue});
+    const steps = [step('in', '이미지 수신', know && !none ? `${ls.filter(l => l.supply_state === 'receiving').length} / ${ls.length} 라인` : no, last ? `${span(Math.max(0, Date.now() - last) / 1000)} 전` : know && !none ? '수신 기록 없음' : '', lost ? 'wait' : ''),
+      step('queue', '검사 대기', jobs ? `${sum(l => l.jobs.queued)}건` : no, jobs && hold ? `최장 ${span(hold)}` : '', proc),
+      step('run', '검사 중', jobs ? `${sum(l => l.jobs.running)}건` : no, retry ? `재시도 ${retry}건` : '', retry ? 'wait' : '')];
+    const out = [['normal', 'good', '정상'], ['defect', 'bad', '불량'], ['pending', 'wait', '판정 대기']].map(([k, hue, name]) => [k, hue, name, pts ? tot(k) : null]);
+    const box = $('flow'), sign = JSON.stringify([steps, out]);
+    if (box.dataset.sign !== sign) {
+      box.dataset.sign = sign; box.removeAttribute('data-go');
+      const bar = el('div', {className: 'ii-flow-split', ariaHidden: 'true'}, ...out.filter(o => o[3]).map(([, hue, , n]) => { const i = el('i'); i.dataset.hue = hue; i.style.flexGrow = n; return i; }));
+      box.replaceChildren(...steps.map(s => { const li = el('li', {}, el('span', {textContent: s.name}), el('b', {textContent: s.value}), el('small', {textContent: s.sub})); if (s.hue) li.dataset.hue = s.hue; return li; }),
+        el('li', {className: 'ii-flow-out'}, el('span', {textContent: '결과 · 1시간'}), bar, el('div', {className: 'ii-flow-res'}, ...out.map(([, hue, name, n]) => { const d = el('span', {}, `${name} `, el('b', {textContent: n == null ? '—' : `${n}건`})); d.dataset.hue = hue; return d; }))));
+    }
+    // 새로 끝난 검사만 한 번 들어오고 그때 단계 사이 점이 한 번 지나간다. 가만히 있을 때는 움직이지 않는다
+    const rows = state.parts.feed.filter(r => inLine(r) && FLOW_HUE[r.status]).slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 8);
+    for (const id of [...shots.keys()]) if (!rows.some(r => r.id === id)) shots.delete(id);
+    const fresh = shotSeen ? rows.filter(r => !shotSeen.has(r.id)) : [];
+    const nodes = rows.map(r => {
+      const [hue, word] = FLOW_HUE[r.status], sig = `${r.status}|${lineName(r)}`; let li = shots.get(r.id);
+      if (!li || li.dataset.sig !== sig) {
+        const img = el('img', {alt: '', decoding: 'async'}), pic = el('span', {className: 'ii-shot-pic'}, img); img.onerror = () => { pic.replaceChildren('—'); pic.title = '원본 확인 불가'; }; img.src = `/api/inference/${encodeURIComponent(r.id)}/image`;
+        const b = el('button', {type: 'button', ariaLabel: `${lineName(r)} ${time(r.created_at)} ${word}, 이미지 열기`}, pic, el('span', {}, el('b', {textContent: word}), el('small', {textContent: lineName(r)}), el('small', {textContent: time(r.created_at)})));
+        b.onclick = () => { const wait = state.records.some(x => x.id === r.id && pending(x)); state.list = wait ? 'queue' : 'recent'; if (wait) $('queue-filter').value = 'all'; else state.category = 'all'; state.selected = r.id; state.draft = null; state.follow = false; showView('work'); render(); if (wait) queueItems.get(r.id)?.scrollIntoView({block: 'nearest'}); };
+        li = el('li', {}, b); li.dataset.sig = sig; li.dataset.hue = hue; shots.set(r.id, li);
+      }
+      li.firstChild.setAttribute('aria-pressed', String(r.id === state.selected));
+      return li;
+    });
+    const list = $('shots'), text = unknown('feed') || '최근 10분 완료 없음';
+    if (!nodes.length) { if (list.textContent !== text) list.replaceChildren(el('li', {className: 'hint', textContent: text})); }
+    else if (nodes.length !== list.children.length || nodes.some((n, i) => list.children[i] !== n)) list.replaceChildren(...nodes);
+    if (state.got.feed) shotSeen = new Set(state.parts.feed.map(r => r.id));
+    if (fresh.length && M && !M.off()) { for (const r of fresh) M.play(shots.get(r.id), [{opacity: 0, transform: 'translateX(-16px)'}, {opacity: 1, transform: 'none'}], {duration: 380, easing: M.EASE.out}); box.removeAttribute('data-go'); void box.offsetWidth; box.setAttribute('data-go', ''); }
   }
 
   // ---------------------------------------------------------------- 이미지 · 박스
@@ -339,7 +331,7 @@
     // 원본을 못 불러온 기록은 다음 자동 갱신에서도 안내를 유지한다 (빈 뷰어로 바뀌지 않게)
     const gone = !!r && state.missing.has(r.id);
     $('image-empty').hidden = !!r && !gone;
-    if (gone) showGone(r); else { delete $('image-empty').dataset.gone; $('image-empty').textContent = r ? '' : '이미지를 선택하세요.'; }
+    if (gone) showGone(r); else { delete $('image-empty').dataset.gone; $('image-empty').textContent = r ? '' : state.list !== 'queue' ? '이미지를 선택하세요.' : unknown('reviews') || '판정할 이미지가 없습니다.'; }
     const phase = !r ? null : state.missing.has(r.id) ? 'failed' : img.dataset.record === r.id && img.complete && img.naturalWidth ? 'loaded' : 'loading';
     const retain = $('retain');
     if (!r) retain.replaceChildren();
@@ -357,7 +349,7 @@
     $('viewer').classList.toggle('editing', editing && state.draft.label === 'defect');
     $('clear').hidden = !editing;
     if (r && img.complete && img.naturalWidth) $('image-hint').textContent = editing
-      ? (state.draft.label === 'defect' ? '끌어서 박스 추가 · 박스를 끌어 이동 · 모서리로 크기 조절 · Delete 삭제 (점선 = AI 원본)' : '정상 판정은 박스를 저장하지 않습니다')
+      ? (state.draft.label === 'defect' ? '끌어서 박스 추가 · 모서리로 크기 조절 · Delete 삭제' : '정상 판정은 박스를 저장하지 않습니다')
       : (r.reviewed_boxes?.length ? '실선 = 작업자 지정 · 점선 = AI 원본 결함 위치' : regionBoxes(r).length ? 'AI 원본 결함 위치 (점선)' : '표시할 결함 위치 없음');
     drawBoxes(r);
   }
@@ -383,34 +375,34 @@
     const score = Number.isFinite(r.anomaly_score) ? r.anomaly_score.toFixed(3) : '—';
     const boxCount = state.draft ? state.draft.boxes.length : (r.reviewed_boxes?.length || regionBoxes(r).length);
     const title = el('div', {className: 'ii-verdict', textContent: TYPES[r.status] || '—'}); title.dataset.tone = r.status;
-    const nodes = [title, el('div', {className: 'ii-keyval'},
+    const nodes = [title], facts = el('div', {className: 'ii-keyval'},
       kv('AI 판정', TYPES[r.ai_prediction]), kv('이상 점수', score), kv('결함 유형', DEFECTS[r.defect_type]),
-      kv('결함 영역', `${boxCount}개`), kv('모델', r.model_choice), kv('판정자', r.reviewer))];
+      kv('결함 영역', `${boxCount}개`), kv('모델', r.model_choice), kv('판정자', r.reviewer));
+    if (!pending(r) || state.missing.has(r.id)) nodes.push(facts);   // 판정할 건은 판정 단추가 먼저, AI 근거 값은 그 아래
     if (pending(r) && state.missing.has(r.id)) {
       state.draft = null;
       nodes.push(el('hr'), el('small', {className: 'hint', textContent: '원본 이미지가 없어 수정할 수 없습니다.'}));
     } else if (pending(r)) {
       if (!state.draft || state.draft.id !== r.id) state.draft = {id: r.id, label: 'defect', type: r.defect_type || 'surface', boxes: []};
       const d = state.draft;
-      const label = el('select', {id: 'ii-label'}, ...[['defect', '불량'], ['normal', '정상']].map(([v, t]) => new Option(t, v, false, d.label === v)));
-      label.onchange = () => { d.label = label.value; render(); };
-      const form = [el('hr'), el('h4', {textContent: '최종 판정 수정'}), el('label', {className: 'ii-field'}, '최종 판정', label)];
+      // 고르는 값이 2 · 4개뿐이라 펼치는 상자 대신 큰 단추(라디오)로 한 번에 고른다
+      const pick = (name, legend, options, value, set) => el('fieldset', {className: 'ii-pick', id: `ii-${name}`}, el('legend', {textContent: legend}),
+        ...options.map(([v, t]) => { const input = el('input', {type: 'radio', name: `ii-${name}`, id: `ii-${name}-${v}`, value: v, checked: v === value}); input.onchange = () => set(v); return el('label', {}, input, el('span', {textContent: t})); }));
+      const form = [pick('label', '최종 판정', [['defect', '불량'], ['normal', '정상']], d.label, v => { d.label = v; render(); })];
       if (d.label === 'defect') {
-        const type = el('select', {id: 'ii-defect'}, ...Object.entries(DEFECTS).map(([v, t]) => new Option(t, v, false, d.type === v)));
-        type.onchange = () => { d.type = type.value; };
         const picked = boxEditor.selected() >= 0;
         const add = el('button', {type: 'button', id: 'ii-box-add', className: 'secondary', textContent: '박스 추가'});
         add.onclick = () => boxEditor.add();
-        const undo = el('button', {type: 'button', id: 'ii-box-remove', className: 'secondary', textContent: picked ? '선택 박스 삭제' : '마지막 박스 제거', disabled: !d.boxes.length});
+        const undo = el('button', {type: 'button', id: 'ii-box-remove', className: 'secondary', textContent: picked ? '선택 박스 삭제' : '박스 제거', disabled: !d.boxes.length});
         undo.onclick = () => { if (boxEditor.selected() >= 0) boxEditor.remove(); else { d.boxes.pop(); render(); } };
-        form.push(el('label', {className: 'ii-field'}, '결함 유형', type), el('div', {className: 'ii-bar'}, el('small', {textContent: `수정 영역 ${d.boxes.length}개`}), el('span', {className: 'row'}, add, undo)));
+        form.push(pick('defect', '결함 유형', Object.entries(DEFECTS), d.type, v => { d.type = v; drawBoxes(r); }), el('div', {className: 'ii-bar'}, el('small', {textContent: `수정 영역 ${d.boxes.length}개`}), el('span', {className: 'row'}, add, undo)));
       }
-      const save = el('button', {type: 'button', className: 'primary ii-wide', textContent: state.saving ? '저장 중…' : '최종 판정 확정', disabled: state.saving});
+      const save = el('button', {type: 'button', className: 'primary ii-wide', textContent: state.saving ? '저장 중…' : '판정 저장', disabled: state.saving});
       save.onclick = () => submit(r, d.label === 'defect' ? {label: 'defect', defect_type: d.type, boxes: d.boxes} : {label: 'normal'});
       const cancel = el('button', {type: 'button', className: 'danger ii-wide', textContent: '검사 대상 아님 · 취소', disabled: state.saving});
       cancel.onclick = () => { $('cancel-dialog').returnValue = ''; $('cancel-dialog').showModal(); };
       form.push(save, cancel, el('small', {className: 'hint', textContent: 'AI 원본 판정은 유지하고 최종 판정만 저장합니다.'}));
-      nodes.push(...form);
+      nodes.push(...form, el('hr'), facts);
     } else {
       nodes.push(el('hr'), el('small', {className: 'hint', textContent: r.review_status === 'finalized' ? `판정 완료 · ${time(r.reviewed_at)}` : '자동 판정 완료'}));
     }
@@ -427,6 +419,7 @@
 
   async function submit(r, body) {
     if (state.saving) return;
+    const order = queueOf(filtered().rows).map(x => x.id), at = order.indexOf(r.id);   // 저장한 뒤 넘어갈 다음 건
     state.saving = true; render();
     let message;
     try {
@@ -438,40 +431,23 @@
       }
       const saved = await response.json();
       if (saved.review_status === 'cancelled') {
-        state.records = state.records.filter(x => x.id !== r.id); state.selected = null; message = '검사 취소 · 일반 이력에서 제외했습니다.';
+        state.records = state.records.filter(x => x.id !== r.id); message = '검사 취소 · 일반 이력에서 제외했습니다.';
       } else {
         Object.assign(r, {review_required: false, review_status: 'finalized', status: saved.reviewed_label,
           defect_type: saved.reviewed_defect_type, reviewed_boxes: saved.reviewed_boxes, reviewed_at: saved.reviewed_at, reviewer: '나'});
         message = '최종 판정을 저장했습니다.';
       }
       state.draft = null;
+      if (state.selected === r.id && state.list === 'queue') state.selected = at < 0 ? null : order[at + 1] || order[at - 1] || null;
       query.refresh();
     } catch (error) {
       message = error.message;
     } finally {
       state.notice = {id: r.id, text: message}; state.saving = false; render();
       $('toast').textContent = `${r.filename.split('/').pop()} · ${message}`; $('toast').hidden = false;
+      clearTimeout(state.toastTimer); state.toastTimer = setTimeout(() => { $('toast').hidden = true; }, 5000);   // 저장 실패 문구는 판정 칸에도 남는다
     }
   }
-
-  // ---------------------------------------------------------------- 최근 이력
-  function renderRecent(rows) {
-    const recent = rows.filter(r => !pending(r)).slice(0, 5);
-    if (!recent.length) { $('recent').replaceChildren(el('p', {className: 'hint', textContent: unknown('feed') || '최근 10분 동안 판정 완료된 검사가 없습니다.'})); return; }
-    const head = el('tr', {}, ...['검사 시각 (KST)', '라인', '파일명', 'AI 판정', '최종 상태', '판정자'].map(t => el('th', {scope: 'col', textContent: t})));
-    const body = recent.map(r => el('tr', {},
-      el('td', {textContent: time(r.created_at)}), el('td', {textContent: state.lines.find(l => l.line === r.line)?.name || r.line}),
-      el('td', {textContent: r.filename.split('/').pop()}), el('td', {}, tone(r.ai_prediction)), el('td', {}, tone(r.status)),
-      el('td', {textContent: r.reviewer || '—'})));
-    $('recent').replaceChildren(el('div', {className: 'table-wrap'}, el('table', {}, el('thead', {}, head), el('tbody', {}, ...body))));
-  }
-
-  $('history-link').onclick = () => {
-    const select = document.getElementById('history-line');
-    if (select) select.value = state.line === 'all' ? '' : state.line;
-    document.querySelector('[data-tab="history"]')?.click();
-    document.getElementById('history-search')?.requestSubmit();
-  };
 
   // ---------------------------------------------------------------- 전체 렌더
   const current = () => state.records.find(r => r.id === state.selected);
@@ -479,20 +455,26 @@
   function render(fromPoll = false) {
     renderLines();
     const {rows, list} = filtered();
-    // 최신 검사 따라가기: 사용자가 이미지를 고르거나 판정을 시작하면 멈춘다 (새 이미지 수신으로 선택이 바뀌지 않음)
-    if ((state.follow && list[0] && state.selected !== list[0].id) || !list.some(r => r.id === state.selected)) { state.selected = list[0]?.id || null; state.draft = null; }
+    const queue = queueOf(rows), inQueue = state.list === 'queue';
+    // 판정 대기: 가장 오래된 건부터. 고른 건은 다른 작업자가 먼저 확정해도 화면에서 갑자기 바뀌지 않는다
+    if (inQueue) { if (!rows.some(r => r.id === state.selected) && (state.got.reviews || state.failed.reviews)) { state.selected = (queue.find(r => !state.missing.has(r.id)) || queue[0])?.id || null; state.draft = null; } }
+    // 최근 검사 따라가기: 사용자가 이미지를 고르거나 판정을 시작하면 멈춘다 (새 이미지 수신으로 선택이 바뀌지 않음)
+    else if ((state.follow && list[0] && state.selected !== list[0].id) || !(state.draft?.boxes.length ? rows : list).some(r => r.id === state.selected)) { state.selected = list[0]?.id || null; state.draft = null; }
+    $('work').dataset.list = state.list;
+    for (const b of $('tabs').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.list === state.list));
     renderList(list);
     renderQueue(rows);
-    renderSummary(rows);
-    $('follow').hidden = state.follow;
-    $('image-title').textContent = state.follow ? '최신 검사' : '선택한 검사';
-    const r = current();
+    renderFlow();
+    const r = current(), turn = queue.findIndex(x => x.id === state.selected);
+    $('follow').hidden = state.follow || inQueue;
+    $('image-title').textContent = inQueue ? turn < 0 ? '판정할 이미지' : `판정할 이미지 ${turn + 1} / ${queue.length}` : state.follow ? '최신 검사' : '선택한 검사';
+    $('step').hidden = !inQueue || queue.length < 2;
+    $('prev').disabled = turn <= 0; $('next').disabled = turn < 0 || turn >= queue.length - 1;
     // 자동 갱신 때 편집 중인 판정 폼은 다시 그리지 않는다 (열린 선택 상자 · 입력 보존)
     if (!(fromPoll && state.draft && state.draft.id === r?.id)) renderDecision(r);
     // 다른 검사를 고르면 판정 상세가 새 내용으로 떠오른다 (같은 검사의 자동 갱신에는 움직이지 않음)
     if ((r?.id || null) !== shownDecision) { if (shownDecision !== undefined && r) M?.swap($('decision'), {distance: 6, duration: 260}); shownDecision = r?.id || null; }
     renderImage(r);
-    renderRecent(rows);
     $('live').textContent = !state.live ? '화면 갱신 멈춤' : state.failing ? '갱신 실패' : '● 실시간';
     $('pause-note').hidden = state.live;
     $('live').dataset.tone = !state.live ? '' : state.failing ? 'defect' : 'normal';
@@ -502,17 +484,17 @@
   function syncHistoryLines() {
     const select = document.getElementById('history-line');
     if (!select) return;
-    const ids = JSON.stringify(state.lines.map(l => l.line));
+    const ids = JSON.stringify([state.role, ...state.lines.map(l => l.line)]);
     if (select.dataset.ids === ids) return;
     const chosen = select.value;
-    select.replaceChildren(new Option('전체 허용 라인', ''), ...state.lines.map(l => new Option(l.name, l.line)));
+    select.replaceChildren(new Option(state.role === 'admin' ? '전체 라인' : '배정 라인 전체', ''), ...state.lines.map(l => new Option(l.name, l.line)));
     select.dataset.ids = ids;
     if (state.lines.some(l => l.line === chosen)) select.value = chosen;
   }
 
   // 전체 판정 대기열 건수 (서버 집계, 라인별 미분류 · 재검토). 목록(최근 7일 · 최대 100건)과 범위가 달라 따로 30초마다 받는다
-  const totals = ZeroDefectQuery.poll({interval: () => 30000, read: signal => ZeroDefectQuery.json('/api/lines/metrics?trend_minutes=10', {signal}),
-    success: body => { state.pendingTotals = Array.isArray(body?.pending) ? body.pending : null; render(true); }, failure: () => { state.pendingTotals = null; }});
+  const totals = ZeroDefectQuery.poll({interval: () => 30000, read: signal => ZeroDefectQuery.json('/api/lines/metrics?trend_minutes=60', {signal}),
+    success: body => { state.pendingTotals = Array.isArray(body?.pending) ? body.pending : null; state.hour = Array.isArray(body?.trend?.points) ? body.trend.points : null; render(true); }, failure: () => { state.pendingTotals = null; state.hour = null; renderFlow(); }});
   const query = ZeroDefectQuery.poll({interval: () => 3000, read: async signal => {
     const keys = Object.keys(API), results = await Promise.allSettled(keys.map(k => ZeroDefectQuery.json(API[k][0], {signal})));
     if (results.every(r => r.status === 'rejected')) throw results[0].reason;
@@ -534,8 +516,7 @@
     if (!missed.length) state.lastSuccess = at;
     state.loaded = true; state.failing = false; if (state.got.lines) syncHistoryLines(); render(true); renderImpact();
     if (missed.length) { $('status').textContent = `${missed.map(k => API[k][1]).join(' · ')} 조회 실패 · 나머지는 3초 간격 갱신`; return; }
-    $('sum-updated').textContent = at.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false});
-    $('status').textContent = '3초 간격 자동 갱신';
+    $('status').textContent = `${at.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false})} 갱신`;
   }, failure: error => {
     state.failing = true; state.loaded = true; for (const k of Object.keys(API)) state.failed[k] = true;
     render(true); renderImpact();   // 이전 데이터 · 선택 · 작성 중 판정은 지우지 않는다
@@ -552,7 +533,10 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('line-pop').hidden) { setPop(false); $('line-toggle').focus(); } });
   $('follow').onclick = () => { state.follow = true; state.draft = null; render(); };
   $('more').onclick = () => { state.more = !state.more; render(); };
-  $('queue-filter').onchange = () => render();
+  $('queue-filter').onchange = () => { state.selected = null; state.draft = null; render(); };
+  const step = n => { const q = queueOf(filtered().rows), next = q[q.findIndex(r => r.id === state.selected) + n]; if (!next) return; state.selected = next.id; state.draft = null; render(); queueItems.get(next.id)?.scrollIntoView({block: 'nearest'}); };
+  $('prev').onclick = () => step(-1);
+  $('next').onclick = () => step(1);
   // 대기열 열은 넘침을 자르므로 버튼 기준 고정 위치로 띄운다 (스크롤 · 크기 변경 시 닫음)
   const setTerms = open => {
     const t = $('terms'); t.hidden = !open; $('terms-btn').setAttribute('aria-expanded', String(open));
@@ -650,12 +634,12 @@
   }
   // 검사 이력 상세의 "실시간 검사에서 판정 수정" (history-review.js)
   window.ZeroDefectInspect = {open(id, filename) {
-    Object.assign(state, {line: 'all', category: 'pending', selected: id, draft: null, live: true, follow: false, lookup: filename ? {id, filename} : null});
+    Object.assign(state, {line: 'all', list: 'queue', category: 'all', selected: id, draft: null, live: true, follow: false, lookup: filename ? {id, filename} : null});
     document.querySelector('[data-tab="inspect"]')?.click();
     sync(); query.refresh(); render();
     root.scrollIntoView({block: 'start'});
   }};
   new MutationObserver(sync).observe(document.getElementById('inspection-screen'), {attributes: true, subtree: true, attributeFilter: ['hidden', 'style']});
-  window.addEventListener('session-ready', () => { Object.assign(impactState, {prev: null, recover: null, demo: null, key: ''}); state.failing = false; state.lastSuccess = null; renderImpact(); state.line = 'all'; state.selected = null; state.draft = null; state.records = []; state.follow = true; state.loaded = false; Object.assign(state, {got: {}, failed: {}, parts: {feed: [], reviews: []}, lines: [], pendingTotals: null}); thumbs.clear(); queueItems.clear(); stripCards.clear(); sync(); render(); });
+  window.addEventListener('session-ready', () => { Object.assign(impactState, {prev: null, recover: null, demo: null, key: ''}); state.failing = false; state.lastSuccess = null; renderImpact(); state.line = 'all'; state.selected = null; state.draft = null; state.records = []; state.follow = false; state.list = 'queue'; state.loaded = false; Object.assign(state, {got: {}, failed: {}, parts: {feed: [], reviews: []}, lines: [], pendingTotals: null, hour: null}); shots.clear(); shotSeen = null; thumbs.clear(); queueItems.clear(); sync(); render(); });
   sync();
 })();

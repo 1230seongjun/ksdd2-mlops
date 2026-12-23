@@ -757,6 +757,7 @@
   const gap = (a, b) => { const ms = Date.parse(b) - Date.parse(a); return Number.isFinite(ms) && ms >= 0 ? secs(ms / 1000) : null; };
   const msec = v => v == null ? '소요 시간 기록 없음' : `${Math.round(v)} ms`;
   // ids: 1건이면 그 검사, 여러 건(공정도에서 'N건' 으로 묶인 표시)이면 위에서 고를 수 있다
+  window.ZeroDefectTrace = id => openTrace([id]);   // 작업자 화면(line-view.js)도 같은 상세를 연다. 권한은 서버가 라인 배정으로 확인한다
   async function openTrace(ids, id = ids[0]) {
     const seq = ++traceSeq;
     if (!traceDialog.open) traceDialog.showModal();

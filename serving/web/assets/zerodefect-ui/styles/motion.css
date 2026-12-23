@@ -30,8 +30,8 @@ body { background: var(--app-bg); }
 .console-nav.tabs button:hover:not([aria-pressed="true"]) .nav-icon { transform: translateX(1px) scale(1.06); }
 
 /* ---------------------------------------------------------------- 누름 · 호버 피드백 (비활성 버튼 제외) */
-:is(.console-nav.tabs button, .header-actions button, button.primary, button.secondary, .ii-thumb, .ii-queue-item, .ii-line-card):active:not(:disabled) { transform: scale(.97); }
-:is(button.primary, button.secondary, .ii-line-card, .ii-queue-item) {
+:is(.console-nav.tabs button, .header-actions button, button.primary, button.secondary, .ii-thumb, .ii-queue-item):active:not(:disabled) { transform: scale(.97); }
+:is(button.primary, button.secondary, .ii-queue-item) {
   transition: background-color var(--motion-interaction) var(--ease-change), border-color var(--motion-interaction) var(--ease-change),
     color var(--motion-interaction) var(--ease-change), box-shadow var(--motion-interaction) var(--ease-change), transform var(--motion-fast) var(--ease-change);
 }
@@ -126,7 +126,7 @@ dialog[open] { box-shadow: var(--shadow-overlay); }
 /* ---------------------------------------------------------------- 모션 감소 */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::backdrop { transition-duration: 1ms !important; transition-delay: 0s !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
-  :is(.console-nav.tabs button, .header-actions button, button.primary, button.secondary, .ii-thumb, .ii-queue-item, .ii-line-card):active:not(:disabled) { transform: none; }
+  :is(.console-nav.tabs button, .header-actions button, button.primary, button.secondary, .ii-thumb, .ii-queue-item):active:not(:disabled) { transform: none; }
   .console-nav.tabs button:hover .nav-icon, .ii-thumb:hover .ii-thumb-img img { transform: none; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }

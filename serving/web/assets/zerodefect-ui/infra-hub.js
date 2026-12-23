@@ -41,7 +41,7 @@
       const t = d.trend, line = t?.status === 'ok' && t.points ? spark(t.points, 'done', '최근 1시간 검사 완료량 추세') : null, peak = line ? Math.max(...t.points.map(x => x.done ?? 0)) : null;
       return h('div', {}, lead(head[0], `핵심 검사 서비스 ${up} / ${core.length} 응답${a && a.state !== 'ok' && a.why ? ` · ${a.why}` : ''}`, head[1]),
         h('dl', {className: 'hub-metrics'}, metric(`E2E p95 · ${k?.window_minutes ?? 5}분`, k ? k.e2e_p95_seconds == null ? '완료 없음' : secs(k.e2e_p95_seconds) : NA, k?.e2e_p50_seconds != null ? `p50 ${secs(k.e2e_p50_seconds)}` : ''),
-          metric(`처리 실패 · ${f?.hours ?? 24}시간`, f ? `${f.total}건` : bad(o, 'ops') ? '조회 실패' : d.ops ? '비동기 미사용' : '확인 중', k ? k.failure_rate == null ? '최근 5분 처리 없음' : `최근 5분 실패율 ${k.failure_rate ? pct(k.failure_rate) : '0%'}` : '', k?.failure_rate > FAIL_LIMIT ? 'fault' : '')),
+          metric(`처리 실패 · ${f?.hours ?? 24}시간`, f ? `${f.total}건` : bad(o, 'ops') ? '조회 실패' : d.ops ? '비동기 미사용' : '확인 중', k ? k.failure_rate == null ? '최근 5분 처리 없음' : `최근 5분 실패율 ${k.failure_rate ? pct(k.failure_rate) : '0%'}${k.failure_rate > FAIL_LIMIT ? ` · 기준 ${pct(FAIL_LIMIT)} 초과` : ''}` : '', k?.failure_rate > FAIL_LIMIT ? 'fault' : '')),
         viz(line || small(bad(o, 'trend') || t && t.status !== 'ok' ? '추세 조회 실패' : t ? '추세 미수집' : '추세 확인 중'), line ? small(`최근 1시간 완료량 · 최고 ${num(peak)}건/분`) : ''));
     },
     node(d, o) {
@@ -74,7 +74,7 @@
       if (p?.status !== 'ok') return h('div', {}, lead('미수집', `파이프라인 지표${p?.reason ? ` · ${p.reason}` : ''}`, 'neutral'));
       const st = id => STAGE_ST[p.stages.find(s => s.id === id)?.status] || 'neutral', tone = {warn: 'warn', fault: 'fault'}[st('queue')] || (k.oldest_wait_seconds > WAIT_LIMIT ? 'warn' : ''), SAY = {ok: '정상', warn: '지연', fault: '장애', neutral: NA, off: NA};
       const steps = [['intake', 'API'], ['outbox', 'DB'], ['publisher', '발행'], ['queue', '큐'], ['consumer', '처리'], ['result', '저장']], pairSt = ['consumer', 'model'].map(st), off = pairSt.find(s => s === 'fault') || pairSt.find(s => s === 'warn');
-      return h('div', {}, lead(k.queue_ready == null ? NA : `${num(k.queue_ready, 0)}건`, `큐 대기 · 처리 중 ${num(k.queue_unacked, 0)} · 최장 ${k.oldest_wait_seconds === 0 ? '없음' : secs(k.oldest_wait_seconds)}`, k.queue_ready == null ? 'neutral' : tone),
+      return h('div', {}, lead(k.queue_ready == null ? NA : `${num(k.queue_ready, 0)}건`, `큐 대기 · 처리 중 ${num(k.queue_unacked, 0)} · 최장 ${k.oldest_wait_seconds === 0 ? '없음' : secs(k.oldest_wait_seconds)}${k.oldest_wait_seconds > WAIT_LIMIT ? ` · 기준 ${WAIT_LIMIT}초 초과` : ''}`, k.queue_ready == null ? 'neutral' : tone),
         viz(h('ol', {className: 'hub-steps'}, steps.map(([id, name]) => h('li', {'data-state': st(id), title: `${name}: ${SAY[st(id)]}`, 'aria-label': `${name} ${SAY[st(id)]}`, textContent: name}))),
           h('p', {className: 'hub-note', 'data-state': off || null, textContent: `Consumer ↔ Model Server${st('model') === 'neutral' ? ' · 모델 지표 미수집' : off ? ` · ${st('model') === off ? 'Model Server' : 'Consumer'} ${SAY[off]}` : ''}`})),
         h('dl', {className: 'hub-metrics'}, metric(`검사 완료량 · ${k.window_minutes}분`, k.throughput_per_min == null ? NA : `${num(k.throughput_per_min)}건/분`), metric(`접수량 · ${k.window_minutes}분`, k.intake_per_min == null ? NA : `${num(k.intake_per_min)}건/분`)));
@@ -86,8 +86,8 @@
       const vol = [...pvc.map(x => ({name: `볼륨 ${x.name}`, used: x.used_bytes, all: x.capacity_bytes})), ...(pvc.length ? [] : fs.map(x => ({name: 'API 컨테이너 파일시스템', used: x.used_bytes, all: x.total_bytes})))].filter(x => x.used != null && x.all).sort((a, b) => b.used / b.all - a.used / a.all);
       const top = vol[0], q = top && top.used / top.all, tone = q > .9 ? 'fault' : q > .8 ? 'warn' : '';   // noc.js resourceBase('storage') 와 같은 기준
       const nets = [...Object.values(r.traffic?.nodes || {}), ...(r.traffic?.nodes ? [] : (r.pod_network?.interfaces || []).filter(i => i.scope === 'external'))].filter(x => x.rx_bps != null && x.tx_bps != null), sum = f => nets.reduce((n, x) => n + x[f], 0);
-      return h('div', {}, top ? lead(pct(q), `${top.name}${vol.length > 1 ? ` · ${vol.length}개 중 최고` : ''}`, tone) : lead('미수집', '저장소 사용량', 'neutral'),
-        viz(top ? bar([[tone || 'ok', q]], `${top.name} 사용률 ${pct(q)}`) : '', top ? pair(`${bytes(top.used)} / ${bytes(top.all)}`, '사용 / 전체') : '', small(nets.length ? `네트워크 ↓ ${bps(sum('rx_bps'))} · ↑ ${bps(sum('tx_bps'))}` : '네트워크 트래픽 미수집')));
+      return h('div', {}, top ? lead(pct(q), `${top.name}${vol.length > 1 ? ` · ${vol.length}개 중 최고` : ''}${tone ? ` · 기준 ${tone === 'fault' ? 90 : 80}% 초과` : ''}`, tone) : lead('미수집', '저장소 사용량', 'neutral'),
+        viz(top ? h('div', {className: 'hub-limit'}, bar([[tone || 'ok', q]], `${top.name} 사용률 ${pct(q)}, 기준 80% · 90%`), h('i', {style: 'left:80%', title: '기준 80%'}), h('i', {style: 'left:90%', title: '기준 90%'})) : '', top ? pair(`${bytes(top.used)} / ${bytes(top.all)}`, '사용 / 전체') : '', small(nets.length ? `네트워크 ↓ ${bps(sum('rx_bps'))} · ↑ ${bps(sum('tx_bps'))}` : '네트워크 트래픽 미수집')));
     },
     incident(d, o) {
       const open = d.incidents?.incidents, recent = d.recent?.incidents;
@@ -112,16 +112,31 @@
 
   // areas = {구역: [기존 패널 노드]}. onShow(구역|null) = 팝업이 그 구역을 열었거나 닫혔다
   function build({areas, onShow}) {
-    const panels = {}, openers = {}, cards = {};
+    const panels = {}, openers = {}, cards = {}, boxes = {}, badges = {}, tally = h('small', {role: 'status'});
     const title = h('h3', {id: 'iv-detail-title', 'aria-level': '2', tabIndex: -1}), where = h('small', {textContent: '인프라 모니터링'}), close = h('button', {type: 'button', className: 'secondary', textContent: '닫기', onclick: () => hide()});
     const dialog = h('dialog', {className: 'noc-detail iv-dialog', id: 'iv-detail', 'aria-labelledby': 'iv-detail-title'}, h('div', {className: 'noc-d-head'}, h('div', {}, where, title), close),
       h('div', {className: 'iv-dialog-body'}, AREAS.map(([k]) => (panels[k] = h('div', {className: 'iv-area', id: `iv-area-${k}`, hidden: true}, ...areas[k])))));
     const grid = h('div', {className: 'iv-hub'}, AREAS.map(([k, name]) => {
       const box = h('div', {className: 'hub-body'});
+      boxes[k] = box; badges[k] = h('span', {className: 'hub-badge', hidden: true});
       cards[k] = P.render(`hub.${k}`, box);
       openers[k] = h('button', {type: 'button', className: 'hub-open', 'data-area': k, 'aria-haspopup': 'dialog', 'aria-label': `${name} 상세 보기`, onclick: () => show(k)}, h('span', {textContent: '상세 보기 →'}));
-      return h('article', {className: 'hub-card', 'data-card': k}, glyph(k), box, openers[k]);
+      return h('article', {className: 'hub-card', 'data-card': k}, glyph(k), badges[k], box, openers[k]);
     }));
+    // 카드 강조: 카드 안에 실제로 표시된 값의 상태 중 가장 심한 것을 카드 테두리 · 글자로 올린다. 지난 24시간 띠(과거)와 미수집은 세지 않는다. 자리는 바꾸지 않는다
+    function mark() {
+      const n = {fault: 0, warn: 0};
+      for (const [k] of AREAS) {
+        const xs = [...boxes[k].querySelectorAll('.mp-body [data-state]')].filter(e => !e.closest('.hub-strip')).map(e => e.dataset.state), level = xs.includes('fault') ? 'fault' : xs.includes('warn') ? 'warn' : '', card = boxes[k].parentElement;
+        if (level) n[level]++;
+        if ((card.dataset.level || '') === level) continue;
+        if (level) card.dataset.level = level; else delete card.dataset.level;
+        badges[k].hidden = !level; badges[k].textContent = level === 'fault' ? '장애' : level ? '주의' : '';
+      }
+      const text = n.fault || n.warn ? [n.fault && `장애 ${n.fault}개 영역`, n.warn && `주의 ${n.warn}개 영역`].filter(Boolean).join(' · ') : '카드를 누르면 상세 표시';
+      if (tally.textContent !== text) { tally.textContent = text; tally.dataset.level = n.fault ? 'fault' : n.warn ? 'warn' : ''; }
+    }
+    const watcher = new MutationObserver(mark); for (const [k] of AREAS) watcher.observe(boxes[k], {childList: true, subtree: true, attributes: true, attributeFilter: ['data-state']}); mark();
     let area = null, from = null;
     function show(k) {
       if (!panels[k]) return;
@@ -135,7 +150,7 @@
     // ESC · 닫기 · 바깥 누르기 모두 close 이벤트로 모인다. 초점은 연 카드로 돌려준다
     dialog.addEventListener('close', () => { area = null; from?.focus({preventScroll: true}); from = null; onShow?.(null); });
     dialog.addEventListener('click', e => { if (e.target !== dialog) return; const r = dialog.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) hide(); });
-    const node = h('section', {className: 'iv-main', 'aria-labelledby': 'iv-main-t'}, h('div', {className: 'iv-main-head'}, h('h4', {id: 'iv-main-t', 'aria-level': '2', textContent: '관측 영역'}), h('small', {textContent: '6개 영역 · 카드를 누르면 상세 표시'})), grid, dialog);
+    const node = h('section', {className: 'iv-main', 'aria-labelledby': 'iv-main-t'}, h('div', {className: 'iv-main-head'}, h('h4', {id: 'iv-main-t', 'aria-level': '2', textContent: '관측 영역'}), tally), grid, dialog);
     return {node, show, hide, area: () => area, overall: v => cards.sum.update({overall: v})};
   }
   window.ZeroDefectInfraHub = {build};

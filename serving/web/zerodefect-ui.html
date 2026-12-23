@@ -119,7 +119,7 @@
 <section id="panel-inspect"><div id="integrated-inspection" hidden></div><dialog id="manual-inspection" class="manual-dialog" aria-labelledby="manual-title"><div class="manual-head"><div><h2 id="manual-title">수동 이미지 검사</h2><p class="hint">생산라인 자동 검사와 별도 실행 · 결과는 라인 통계에 반영되지 않음</p></div><button type="button" class="secondary" id="manual-close">닫기</button></div><div class="layout" id="manual-inspection-layout">
 <!-- 검사 이미지 -->
 <section class="card side">
-<div class="inspection-heading"><h2>검사 이미지</h2><div class="selection-tools"><label><input checked id="follow-progress" type="checkbox"/> 검사 진행 따라가기</label></div></div>
+<div class="inspection-heading"><h2 id="manual-list-title">검사 이미지</h2><div class="selection-tools"><label><input checked id="follow-progress" type="checkbox"/> 검사 진행 따라가기</label></div></div>
 <p class="mi-model" id="manual-model" role="status">운영 모델(@champion) 확인 중</p>
 <div id="drop-zone" class="mi-intake">
 <div class="mi-buttons">
@@ -153,6 +153,9 @@
   <button class="secondary" hidden id="inspection-action" type="button">검사 중단</button>
   <p aria-live="polite" class="status" id="status" role="status" hidden></p>
 </div>
+<div id="inspection-left">
+<section class="inspection-list-panel" aria-label="검사 이미지 목록">
+<input type="hidden" id="type-filter" value="all"/><div id="counts" class="inspection-stats" aria-label="검사 현황"></div><div aria-label="결과 분류" class="categories" id="category-tabs"></div><select id="category-select" aria-label="검사 결과 유형"></select><p class="hint" id="list-empty">선택한 이미지가 없습니다.</p><div class="list" id="list"></div></section></div>
 <button class="secondary" id="clear-button" type="button" disabled>이미지 삭제</button>
 <details class="mi-advanced" id="manual-advanced">
 <summary>고급 설정</summary>
@@ -168,18 +171,15 @@
 <p class="hint" id="model-info" role="status" hidden></p>
 <button class="secondary" id="mi-use-champion" type="button">운영 모델로 되돌리기</button>
 <button class="secondary" id="swap-inspection-panels" type="button" aria-pressed="false"><span aria-hidden="true">⇄</span> <span id="swap-inspection-label">목록을 가운데로</span></button>
-</details>
-<div id="inspection-left">
-<section class="inspection-list-panel" aria-label="검사 이미지 목록">
-<input type="hidden" id="type-filter" value="all"/><h3 class="list-title" aria-level="2">검사 이미지 목록</h3><div aria-label="결과 분류" class="categories" id="category-tabs"></div><select id="category-select" aria-label="검사 결과 유형"></select><p class="hint" id="list-empty">선택한 이미지가 없습니다.</p><div class="list" id="list"></div></section></div></section>
-<div id="inspection-center"><section class="card image-panel"><h2>이미지 상세</h2><div id="counts" class="inspection-stats" aria-label="검사 현황"></div><p class="hint" id="viewer-empty">
+</details></section>
+<div id="inspection-center"><section class="card image-panel" aria-label="검사한 이미지"><div class="image-caption"><p id="selected-name">선택된 이미지 없음</p></div><p class="hint" id="viewer-empty">
             표시할 이미지 없음
           </p><div class="viewer" hidden="" id="viewer">
 <div class="review-image">
   <canvas aria-label="바운딩 박스가 표시된 이미지" id="canvas-boxed"></canvas>
   <svg id="review-overlay" viewBox="0 0 184 597" preserveAspectRatio="none" aria-label="결함 위치 표시" hidden></svg>
 </div>
-</div><div class="image-caption"><p id="selected-name">선택된 이미지 없음</p></div></section></div><aside aria-label="검사 판정 상세" class="card result-panel"><div class="panel">
+</div></section></div><aside aria-label="검사 판정 상세" class="card result-panel"><div class="panel">
 <h3>판정 상세</h3>
 <p id="verdict-message" role="status"></p>
 <dl id="info"></dl>
@@ -204,14 +204,18 @@
 </div>
 <details id="verdict-details" hidden><summary>판정 근거</summary><div id="verdict-extra"></div></details>
 <button class="secondary" disabled id="download-image" type="button">이미지 JSON 저장</button>
-<details open id="json-panel"><summary>응답 JSON</summary><pre id="json"></pre></details>
+<details id="json-panel"><summary>응답 JSON</summary><pre id="json"></pre></details>
 </div></aside></div></dialog></section>
 <!-- Grafana 모니터링 -->
 <section aria-labelledby="history-title" class="card history" hidden="" id="panel-history">
 <h2 id="history-title">검사 이력</h2>
 <form id="history-search" class="row">
+  <div class="hf-period" role="group" aria-label="검사 기간">
+    <span class="hf-label">기간</span>
+    <div class="hf-quick" id="history-quick"><button type="button" data-days="" aria-pressed="true">전체</button><button type="button" data-days="1" aria-pressed="false">오늘</button><button type="button" data-days="7" aria-pressed="false">7일</button><button type="button" data-days="30" aria-pressed="false">30일</button></div>
+  </div>
   <details id="history-period">
-    <summary>기간 설정 (KST)</summary>
+    <summary id="history-period-label">직접 설정</summary>
     <div id="history-period-fields">
       <fieldset class="history-datetime">
         <legend>시작 일시 (KST)</legend>
@@ -231,9 +235,9 @@
       </fieldset>
     </div>
   </details>
-  <label>생산라인 <select name="line" id="history-line"><option value="">전체 허용 라인</option></select></label>
+  <label>생산라인 <select name="line" id="history-line"><option value="">전체 라인</option></select></label>
   <label>검사 구분 <select name="source"><option value="line" selected>생산라인</option><option value="manual">수동 검사</option><option value="">전체</option></select></label>
-  <label>검사 상태 <select name="state"><option value="">전체</option><option value="normal">정상</option><option value="defect">불량</option><option value="pending">미분류 · 재검토</option></select></label>
+  <label>판정 상태 <select name="state"><option value="done" selected>판정 완료</option><option value="normal">정상</option><option value="defect">불량</option><option value="pending">판정 대기</option><option value="">전체 (대기 포함)</option></select></label>
   <label class="history-filename-filter">파일명 <input name="filename" type="search" maxlength="255" placeholder="파일명 일부"></label>
   <div class="hf-actions">
     <button id="load-history" type="submit">조회</button>
@@ -252,9 +256,9 @@
     </select>
   </label>
   <label id="history-worker-field" hidden>
-    작업자
+    접수 계정
     <select name="worker_id" id="history-worker-select" disabled>
-      <option value="">전체 작업자</option>
+      <option value="">전체 계정</option>
     </select>
   </label>
   <div id="history-scores">
@@ -279,8 +283,7 @@
   </details>
   <p id="history-advanced-summary" class="hf-summary" hidden><span id="history-advanced-text"></span> <button id="history-advanced-reset" type="button" class="link">고급 필터 초기화</button></p>
 </form>
-<p id="history-status" role="status"></p>
-<div id="history-summary" class="hr-summary" hidden></div>
+<div class="hr-bar"><div id="history-summary" class="hr-summary" hidden></div><p id="history-status" role="status"></p></div>
 <div id="history-layout">
 <div id="history-list">
 <div id="history-table-scroll">
@@ -294,7 +297,7 @@
 <th scope="col">최종 상태</th>
 <th scope="col">결함 종류</th>
 <th scope="col">판정자</th>
-<th scope="col">작업자</th>
+<th scope="col">접수 계정</th>
 </tr>
 </thead>
 <tbody id="history-rows"></tbody>
@@ -395,9 +398,7 @@
 <section id="worker-monitor" class="sm" aria-labelledby="wm-title" hidden>
   <div class="ii-bar"><h3 id="wm-title">배정 라인 현황</h3>
     <div class="row"><span id="wm-updated" class="hint" role="status"></span><button type="button" class="secondary" id="wm-refresh">새로고침</button></div></div>
-  <div id="wm-lines"></div>
-  <section aria-labelledby="wm-reviews-title"><h4 id="wm-reviews-title">검토 대기</h4><ul id="wm-reviews" class="sm-alert-list"></ul></section>
-  <p class="hint">배정된 라인만 표시합니다. 처리량 · 불량률 · 처리 지연은 최근 10분, 실패는 최근 24시간 기준입니다.</p>
+  <div id="wm-view" class="noc"><p class="hint" role="status">배정 라인 현황을 불러오는 중입니다.</p></div>
 </section>
 <div id="admin-monitor-dashboard" hidden>
   <div class="row gf-bar"><label>대시보드 <select id="grafana-dashboard">
