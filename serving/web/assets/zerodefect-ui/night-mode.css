@@ -13,7 +13,7 @@
   .model-options label:has(input:checked),.selection-tools label:has(input:checked),
   #panel-training .training-table tbody tr[data-selected="true"],#history-rows tr:has(.history-view-button[aria-pressed="true"])){background:var(--soft)}
 :root[data-theme="night"] :is(tbody tr:hover,#history-rows tr:hover,#panel-training .training-table tbody tr:hover,
-  .model-options label:has(input:enabled):hover){background:#1a2533}
+  .model-options label:has(input:enabled):hover){background:var(--surface-hover)}
 :root[data-theme="night"] :is(#drop-zone,.side #swap-inspection-panels,#drop-zone #pick-files){background:var(--soft);border-color:#3f5f9c;color:#bcd0ff}
 :root[data-theme="night"] :is(#drop-zone.drag-over,#drop-zone #pick-files:not(:disabled):is(:hover,[aria-expanded="true"])){background:#26406e;color:#e2e8f0}
 :root[data-theme="night"] #drop-zone #added-image-count{color:#bcd0ff}

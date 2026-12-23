@@ -1,4 +1,4 @@
-// 인프라 모니터링 6구역 패널 (요약 · 노드 · 서비스와 파드 · 검사 파이프라인 · 저장소와 네트워크 · 장애와 이벤트).
+// 인프라 모니터링 6구역 상세 패널 (infra-hub.js 의 팝업 안. 요약 · 노드 · 서비스와 파드 · 검사 파이프라인 · 저장소와 네트워크 · 장애와 이벤트).
 // monitor-panels.js 의 공유 조회를 그대로 쓴다: 보이는 구역만 조회하고, 같은 주소는 한 번만 읽는다. 쓰기 요청 없음.
 // 값 규칙: 못 읽은 값은 '미수집' (0 으로 채우거나 합계에 넣지 않는다). 관측한 영향과 추정한 영향은 칸을 나눈다.
 (() => {
@@ -7,6 +7,12 @@
   const {h, k8sOn, bytes, bps, fmtAgo, fmtTime, STAGE_ST, STATE_TEXT} = P.kit;
   const NA = '미수집';
   const STATE = {ok: '정상', warn: '확인 필요', fault: '장애', neutral: NA, off: '해당 없음'};
+  // 구역 · 공정 단계 아이콘 (24px 선). 항상 글자와 함께 쓴다
+  const GLYPH = {sum: 'M3 12h4l3-7 4 14 3-7h4', node: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z', svc: 'm12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9', pipe: 'M3 3h7v7H3zM14 14h7v7h-7zM6.5 10v7.5H14M10 6.5h7.5V14',
+    store: 'M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0', incident: 'M4 5h16v16H4zM8 3v4M16 3v4M4 10h16M8 14h8M8 17h5', alert: 'M12 4 2.5 20h19ZM12 10v4M12 17h.01',
+    intake: 'm8 7-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14', outbox: 'M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0', publisher: 'M21 3 3 10.5l7 3.5 3.5 7ZM10 14 21 3', queue: 'M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z', consumer: 'm12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9',
+    result: 'M5 3h11l3 3v15H5zM8 3v5h7V3M8 13h8v8H8z', model: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4'};
+  const glyph = name => P.kit.svgEl('svg', {class: 'zd-glyph', viewBox: '0 0 24 24', 'aria-hidden': 'true'}, P.kit.svgEl('path', {d: GLYPH[name]}));
   const pill = (state, text) => h('span', {className: 'noc-pill', 'data-state': state}, h('i'), text || STATE[state]);
   const num = (v, d = 1) => v == null ? NA : Number(v).toFixed(Number.isInteger(v) ? 0 : d);
   const secs = v => v == null ? NA : v < 1 ? `${Math.round(v * 1000)} ms` : `${v < 10 ? v.toFixed(1) : Math.round(v)}초`;
@@ -202,5 +208,5 @@
         src('노드 트래픽', '노드 수신 · 송신', 'resources', u.traffic?.status === 'ok', u.traffic?.reason), src('Hubble', '서비스 사이 통신', 'resources', u.hubble?.status === 'ok', u.hubble?.reason),
         src('장애 기록', '발생 · 확인 · 해소', 'incidents', !!d.incidents, d.incidents?.sync?.last_error ? `동기화 실패 · ${d.incidents.sync.last_error}` : ''), src('경보 규칙', '규칙 · Alertmanager 연결', 'alertRules', d.alertRules?.source?.status === 'ok', '운영자에게 전달됐는지는 수집하지 않음')]));
     }});
-  window.ZeroDefectInfraView = {issues, blind, pill, num, secs, pct, since, table, two, note, readyNodes, NA};
+  window.ZeroDefectInfraView = {glyph, issues, blind, pill, num, secs, pct, since, table, two, note, readyNodes, NA};
 })();

@@ -4,7 +4,7 @@
 (() => {
   const P = window.ZeroDefectMonitorPanels, V = window.ZeroDefectInfraView, S = window.ZeroDefectOpsState;
   if (!P?.register || !V || !S) return;
-  const {h, svgEl: svg, k8sOn, STATE_TEXT} = P.kit, {issues, num, secs, since} = V, NO = '확인 불가';
+  const {h, svgEl: svg, k8sOn, firingAlerts, STATE_TEXT} = P.kit, {issues, glyph, num, secs, since} = V, NO = '확인 불가';
   const clock = (t, sec = true) => new Date(t).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
   const span = s => s == null ? NO : s < 60 ? `${Math.round(s)}초` : s < 3600 ? `${Math.floor(s / 60)}분` : s < 86400 ? `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분` : `${Math.floor(s / 86400)}일 ${Math.floor(s % 86400 / 3600)}시간`;
   const ageOf = iso => (Date.now() - Date.parse(iso)) / 1000;
@@ -27,25 +27,27 @@
       const kpi = (label, value, sub, state) => h('div', {className: 'ops-kpi', 'data-state': state || null}, h('span', {textContent: label}), h('strong', {textContent: value}), h('small', {textContent: sub}));
       const SYS = {ok: '정상', warn: '주의', fault: '장애', unknown: NO}, dead = ['expired', 'loading'].includes(r.state);
       return h('div', {className: 'ops-top'},
-        h('div', {className: 'ops-state', 'data-state': r.tone, 'data-overall': r.state, role: 'status'}, h('b', {className: 'ops-env', textContent: r.env || '환경 확인 중'}), h('strong', {textContent: r.title}), h('span', {textContent: why}),
+        h('div', {className: 'ops-state', 'data-state': r.tone, 'data-overall': r.state, role: 'status'}, h('span', {}, '종합 상태 ', h('b', {className: 'ops-env', textContent: r.env || '환경 확인 중'})), h('strong', {textContent: r.title}), h('small', {textContent: why}),
           r.state === 'expired' ? h('button', {type: 'button', className: 'primary', textContent: '다시 로그인', onclick: () => location.reload()}) : ''),
-        h('div', {className: 'ops-kpis'},
-          kpi('검사 시스템', dead ? NO : SYS[r.system], d.overview?.pipeline?.kpis ? v('overview', `완료 ${num(d.overview.pipeline.kpis.throughput_per_min)}건/분`) : '처리량 확인 불가', dead ? '' : r.system === 'unknown' ? 'warn' : r.system),
-          kpi('라인 수신', L.known ? `${L.receiving.length} / ${L.planned.length}` : NO, L.known ? v('lines', `수신 / 가동 예정${L.unknown.length ? ` · 계획 미확인 ${L.unknown.length}` : ''}${L.stopped.length ? ` · 계획 정지 ${L.stopped.length}` : ''}`) : '생산라인 조회 실패', L.allLost ? 'fault' : L.lost.length ? 'warn' : ''),
-          kpi('사람 판정 대기', w ? `${num(w.total, 0)}건` : NO, w ? v('ops', w.oldest_at ? `최장 ${span(ageOf(w.oldest_at))} · 24시간 내 ${w.last_24h}건` : '밀린 판정 없음') : '조회 실패'),
-          kpi('처리 실패', f ? `${f.total}건` : NO, f ? v('ops', `최근 ${f.hours}시간${f.total ? ` · 재검사 안 됨 ${f.open}건` : ''}`) : d.ops ? '비동기 검사 미사용' : '조회 실패', f?.open ? 'warn' : ''),
-          kpi('기준 시각', base ? clock(base) : NO, r.state === 'offline' ? '마지막 갱신 · 화면 연결 끊김' : r.state === 'expired' ? '마지막 갱신 · 로그인 만료' : '모든 조회가 성공한 시각', r.state === 'offline' ? 'warn' : '')));
+        kpi('검사 시스템', dead ? NO : SYS[r.system], d.overview?.pipeline?.kpis ? v('overview', `완료 ${num(d.overview.pipeline.kpis.throughput_per_min)}건/분`) : '처리량 확인 불가', dead ? '' : r.system === 'unknown' ? 'warn' : r.system),
+        kpi('라인 수신', L.known ? `${L.receiving.length} / ${L.planned.length}` : NO, L.known ? v('lines', `수신 / 가동 예정${L.unknown.length ? ` · 계획 미확인 ${L.unknown.length}` : ''}${L.stopped.length ? ` · 계획 정지 ${L.stopped.length}` : ''}`) : '생산라인 조회 실패', L.allLost ? 'fault' : L.lost.length ? 'warn' : ''),
+        kpi('사람 판정 대기', w ? `${num(w.total, 0)}건` : NO, w ? v('ops', w.oldest_at ? `최장 ${span(ageOf(w.oldest_at))} · 24시간 내 ${w.last_24h}건` : '밀린 판정 없음') : '조회 실패'),
+        kpi('처리 실패', f ? `${f.total}건` : NO, f ? v('ops', `최근 ${f.hours}시간${f.total ? ` · 재검사 안 됨 ${f.open}건` : ''}`) : d.ops ? '비동기 검사 미사용' : '조회 실패', f?.open ? 'warn' : ''),
+        kpi('기준 시각', base ? clock(base) : NO, r.state === 'offline' ? '마지막 갱신 · 화면 연결 끊김' : r.state === 'expired' ? '마지막 갱신 · 로그인 만료' : '모든 조회 성공 기준', r.state === 'offline' ? 'warn' : ''));
     }});
 
   // ---------------------------------------------------------------- ② 우선 확인할 문제: 없으면 한 줄, 있으면 펼친다
   P.register('ops.focus', {title: '우선 확인할 문제', needs: JUDGE,
     draw(root, d, o) {
-      const r = judge(d, o), max = o.limit || 3;
-      if (r.state === 'loading') return h('p', {className: 'ops-clear', textContent: '확인 중'});
+      const r = judge(d, o), max = o.limit || 3, F = firingAlerts(d);
+      // 경보 건수는 인프라 화면의 활성 경보와 같은 원천이다. 가동 계획 미확인 같은 OPS 판정 사유는 여기에 더하지 않는다
+      const frame = (...body) => h('div', {className: 'ops-focus'}, h('div', {className: 'ops-focus-head'}, glyph('alert'), h('b', {textContent: '우선 확인'}),
+        F.known && !old(o, 'overview') ? [['경보 심각', F.critical, 'fault'], ['경고', F.warning, 'warn']].map(([t, n, st]) => h('span', {'data-state': n ? st : null, textContent: `${t} ${n}`})) : h('span', {textContent: r.state === 'loading' ? '경보 확인 중' : '경보 확인 불가'})), h('div', {}, ...body));
+      if (r.state === 'loading') return frame(h('p', {className: 'ops-clear', textContent: '확인 중'}));
       const gone = ['expired', 'offline'].includes(r.state), miss = gone ? h('p', {className: 'ops-clear', 'data-state': 'warn', textContent: `최신 상태를 확인할 수 없습니다.${r.problems.length ? ' 아래는 마지막으로 확인한 문제입니다.' : ''}`}) : r.blind.length ? h('p', {className: 'ops-clear', 'data-state': 'warn', textContent: `조회가 최신이 아님: ${r.blind.join(', ')}. 아래 목록이 전부가 아닐 수 있습니다.`}) : '';
-      if (!r.problems.length) return miss || h('p', {className: 'ops-clear', textContent: '확인할 문제 없음'});
+      if (!r.problems.length) return frame(miss || h('p', {className: 'ops-clear', textContent: '확인할 문제 없음'}));
       const detail = x => x.kind !== '라인' || x.plan ? x.now : `${x.at ? `마지막 접수 ${clock(x.at)} · ${span(ageOf(x.at))} 전` : x.now}${x.heartbeat ? ' · 상태 보고는 정상' : x.heartbeat === false ? ' · 상태 보고도 끊김' : ''}`;
-      return h('div', {}, miss, h('ul', {className: 'ops-issues'}, r.problems.slice(0, max).map(x => h('li', {'data-state': x.sev}, h('b', {textContent: x.sev === 'fault' ? '장애' : x.sev === 'warn' ? '주의' : '정보'}),
+      return frame(miss, h('ul', {className: 'ops-issues'}, r.problems.slice(0, max).map(x => h('li', {'data-state': x.sev}, h('b', {textContent: x.sev === 'fault' ? '장애' : x.sev === 'warn' ? '주의' : '정보'}),
         h('strong', {textContent: `${x.where} · ${x.what}`}), h('span', {textContent: [detail(x), x.guess ? `추정: ${x.guess}` : ''].filter(Boolean).join(' · ')}), h('small', {textContent: x.kind !== '라인' && x.at ? `${since(x.at)}부터` : ''}),
         x.plan ? '' : link('상세', () => x.line ? o.onLine?.(x.line) : o.onGo?.(x), `${x.where} ${x.what} 상세`)))),
         r.problems.length > max ? h('p', {className: 'ops-clear'}, `외 ${r.problems.length - max}건 `, link('장애와 이벤트에서 모두 보기', () => o.onGo?.({tab: 'incident'}))) : '');
@@ -58,21 +60,23 @@
   const MARK = {good: x => svg('circle', {cx: x + 6, cy: 7, r: 4}), bad: x => svg('rect', {x: x + 1.5, y: 2.5, width: 9, height: 9}), wait: x => svg('path', {d: `M${x + 6} 1.5l5.5 5.5-5.5 5.5-5.5-5.5z`})};
   const mark = (k, x = 0) => { const m = MARK[k](x); m.setAttribute('class', k); return m; };
   function dots(rows, slots) {
-    const xs = [...new Map(rows.map(x => [String(x.id), x])).values()].slice(0, slots).reverse(), n = k => xs.filter(x => kind(x) === k).length;
-    return svg('svg', {class: 'ops-dots', viewBox: `0 0 ${slots * 14} 14`, role: 'img', 'aria-label': xs.length ? `최근 검사 ${xs.length}건: 양품 ${n('good')}, 불량 ${n('bad')}, 판정 대기 ${n('wait')}` : '최근 검사 없음'}, ...xs.map((x, i) => mark(kind(x), i * 14)));
+    const xs = [...new Map(rows.map(x => [String(x.id), x])).values()].slice(0, slots).reverse(), n = k => xs.filter(x => kind(x) === k).length, per = 10;
+    const cell = (k, i) => { const m = mark(k); m.setAttribute('transform', `translate(${i % per * 15} ${Math.floor(i / per) * 15})`); return m; };
+    return svg('svg', {class: 'ops-dots', viewBox: `0 0 ${per * 15} ${Math.ceil(slots / per) * 15}`, role: 'img', 'aria-label': xs.length ? `최근 검사 ${xs.length}건: 양품 ${n('good')}, 불량 ${n('bad')}, 판정 대기 ${n('wait')}` : '최근 검사 없음'}, ...xs.map((x, i) => cell(kind(x), i)));
   }
   P.register('ops.lines', {title: '생산라인', needs: ['lines', 'ops'],
     draw(root, d, o) {
       if (!d.lines) return empty(o);
       const w = d.lines.window_minutes, L = S.lines(d), slots = d.ops?.per_line || 20;
-      return h('div', {}, h('div', {className: 'ops-legend', 'aria-hidden': 'true'}, ...[['good', '양품'], ['bad', '불량'], ['wait', '판정 대기']].map(([k, t]) => h('span', {}, svg('svg', {class: 'ops-dots', viewBox: '0 0 12 14'}, mark(k)), t)), h('span', {textContent: `최근 ${slots}건 · 오른쪽이 최신`})),
+      return h('div', {}, h('div', {className: 'ops-legend', 'aria-hidden': 'true'}, ...[['good', '양품'], ['bad', '불량'], ['wait', '판정 대기']].map(([k, t]) => h('span', {}, svg('svg', {class: 'ops-dots', viewBox: '0 0 12 14'}, mark(k)), t)), h('span', {textContent: `최근 최대 ${slots}건 · 마지막 칸이 최신`})),
         h('ul', {className: 'ops-tiles'}, L.all.map(l => {
-          const s = l.supply_state || 'unknown', [tone, text] = SUPPLY[s] || SUPPLY.unknown, recent = d.ops?.recent?.[l.line], at = l.last_received || l.last_seen, no = /(\d+)$/.exec(l.line)?.[1];
+          const s = l.supply_state || 'unknown', [tone, text] = SUPPLY[s] || SUPPLY.unknown, recent = d.ops?.recent?.[l.line], at = l.last_received || l.last_seen;
           const why = s === 'unknown' ? (l.plan ? '상태 보고 없음' : '계획 미확인') : s === 'lost' ? (l.heartbeat_fresh ? '상태 보고는 정상' : '상태 보고도 끊김') : l.failed ? `처리 실패 ${l.failed}건 · ${d.lines.failed_hours}시간` : '';
           return h('li', {}, h('button', {type: 'button', className: 'ops-tile', 'data-line': l.line, 'data-supply': s, 'data-state': s === 'lost' && L.allLost ? 'fault' : tone || null, title: l.name || l.line, onclick: () => o.onLine?.(l.line)},
-            h('span', {className: 'ops-tile-top'}, h('b', {'aria-label': l.name || l.line, textContent: no ?? l.name ?? l.line}), h('strong', {textContent: old(o, 'lines') ? `${text} (이전 값)` : text}), h('small', {textContent: why})),
-            h('span', {className: 'ops-tile-row'}, h('span', {textContent: at ? `마지막 수신 ${ageOf(at) < 86400 ? clock(at) : `${span(ageOf(at))} 전`}` : '수신 기록 없음'}),
-              h('span', {textContent: l.processed ? `불량 ${(100 * l.defects / l.processed).toFixed(l.defects && l.defects / l.processed < .1 ? 1 : 0)}% · ${l.defects}/${l.processed}건 (${w}분)` : `${w}분간 검사 없음`})),
+            h('span', {className: 'ops-tile-top'}, h('b', {textContent: l.name || l.line}), h('strong', {}, h('i'), old(o, 'lines') ? `${text} (이전 값)` : text)),
+            h('span', {className: 'ops-tile-count'}, h('strong', {textContent: l.processed == null ? NO : String(l.processed)}), ` 건 / ${w}분`),
+            h('span', {className: 'ops-tile-row', textContent: l.processed ? `불량 ${l.defects}/${l.processed} · ${(100 * l.defects / l.processed).toFixed(l.defects && l.defects / l.processed < .1 ? 1 : 0)}%` : '불량 —'}),
+            h('span', {className: 'ops-tile-row', textContent: at ? `최종 수신 ${ageOf(at) < 86400 ? clock(at) : `${span(ageOf(at))} 전`}` : '최종 수신 기록 없음'}), why ? h('small', {textContent: why}) : '',
             d.ops ? recent?.length ? dots(recent, slots) : h('small', {textContent: `최근 ${d.ops.hours}시간 검사 없음`}) : h('small', {textContent: `최근 검사 ${NO}`}))); })));
     }});
 
@@ -94,7 +98,7 @@
       M.list.replaceChildren(...STAGES.map(([id, name, text]) => {
         const s = stages.find(x => x.id === id), ts = s?.targets || [], up = ts.filter(t => t.health === 'up').length, i = order.indexOf(id), blind = !s || s.status === 'disconnected' || s.status === 'unavailable' && !up, bad = r.blocked[id];
         const sub = bad ? (bad === 'fault' ? '멈춤' : s.status === 'failed' ? '응답 확인 필요' : '지연') : blind ? NO : ts.length > 1 ? `${up}/${ts.length} 응답` : i > stop && stop >= 0 ? '앞 단계에서 멈춤' : '';
-        return h('li', {'data-stage': id, 'data-state': bad || (blind ? 'unknown' : ts.length > 1 && up < ts.length ? 'warn' : null), 'data-cut': stop >= 0 && i >= stop ? '' : null}, id === 'model' ? h('span', {className: 'ops-ask', textContent: '요청 ↓ ↑ 응답'}) : '', h('b', {textContent: name}), h('span', {textContent: s ? text(s.metrics || {}) : NO}), h('small', {textContent: sub}));
+        return h('li', {'data-stage': id, 'data-state': bad || (blind ? 'unknown' : ts.length > 1 && up < ts.length ? 'warn' : null), 'data-cut': stop >= 0 && i >= stop ? '' : null}, id === 'model' ? h('span', {className: 'ops-ask', textContent: '요청 ↓ ↑ 응답'}) : '', glyph(id), h('b', {textContent: name}), h('span', {textContent: s ? text(s.metrics || {}) : NO}), h('small', {textContent: sub}));
       }));
       M.text.textContent = M.note || (r.state === 'expired' || lost ? '지표가 이전 값입니다. 흐름의 정지를 뜻하지 않습니다.' : stop >= 0 ? `${STAGES[stop][1]} 단계에서 멈춤 · 완료를 기다리는 검사 ${waiting}건` : '새 검사가 완료되면 실제 기록을 재생합니다.');
       replay(M, d, o);
@@ -137,7 +141,7 @@
     const url = `/api/inference/${encodeURIComponent(x.id)}/image`, frame = h('span', {className: 'ops-shot'}), img = new Image(), type = DEFECT[x.defect_type] || '유형 없음';
     img.onload = () => frame.replaceChildren(svg('svg', {viewBox: `0 0 ${img.naturalWidth} ${img.naturalHeight}`, role: 'img', 'aria-label': `${type} 불량 이미지, 표시한 위치 ${boxes.length}곳`}, svg('image', {href: url, width: img.naturalWidth, height: img.naturalHeight}), ...boxes.map(([x, y, width, height]) => svg('rect', {x, y, width, height, class: mine ? 'mine' : 'ai'}))));
     img.onerror = () => { frame.textContent = '이미지 미보관'; }; img.src = url;
-    const node = h('button', {type: 'button', className: 'ops-defect', onclick: () => { o.onLeave?.(); window.ZeroDefectNav?.go({tab: 'inspect', type: 'inspection', id: x.id}); }}, frame, h('b', {textContent: type}), h('small', {textContent: `${x.line} · ${clock(x.reviewed_at || x.created_at, false)}`}));
+    const node = h('button', {type: 'button', className: 'ops-defect', onclick: () => { o.onLeave?.(); window.ZeroDefectNav?.go({tab: 'inspect', type: 'inspection', id: x.id}); }}, frame, h('b', {textContent: type}), h('small', {textContent: `${x.line}\n${clock(x.reviewed_at || x.created_at, false)}`}));
     node.title = `${x.reviewed_at ? '사람 판정' : 'AI 판정'} ${new Date(x.reviewed_at || x.created_at).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul'})}`;
     shots.set(key, node); return node;
   }
@@ -150,13 +154,13 @@
     }});
 
   // ---------------------------------------------------------------- ⑤ 추세 (서버에 저장된 최근 1시간)
-  P.register('ops.trend', {title: '최근 1시간 추세', needs: ['trend'],
+  P.register('ops.trend', {title: '최근 1시간 추세', needs: ['trend'], fluid: true,
     draw(root, d, o) {
       const t = d.trend; if (!t) return empty(o);
       if (t.status !== 'ok' || !t.points) return h('p', {className: 'noc-note', 'data-state': 'warn', textContent: `추세를 읽지 못했습니다${t.reason ? ` · ${t.reason}` : ''}`});
-      const pts = t.points.map(p => ({...p, at: p.at * 1000})), has = f => pts.filter(p => p[f] != null).length > 1;
+      const pts = t.points.map(p => ({...p, at: p.at * 1000})), W = root.clientWidth || 800, /* 열 수 기준은 noc.css .ops-charts 와 같다 */ w = Math.round(W > 480 ? (W - 40) / 3 : Math.max(240, W)), has = f => pts.filter(p => p[f] != null).length > 1;
       const one = (title, unit, series) => h('div', {className: 'ops-chart'}, h('div', {className: 'noc-chart-head'}, h('b', {textContent: title}), series.length > 1 ? h('div', {className: 'noc-legend'}, series.map(s => h('span', {className: s.cls}, h('i'), s.label))) : ''),
-        series.some(s => has(s.field)) ? o.chart(pts, series, {unit, w: 400, h: 128}) : h('p', {className: 'noc-note', textContent: '미수집'}));
+        series.some(s => has(s.field)) ? o.chart(pts, series, {unit, w, h: 128}) : h('p', {className: 'noc-note', textContent: '미수집'}));
       return h('div', {className: 'ops-charts'}, one('접수와 완료', '건/분', [{field: 'intake', label: '접수', cls: 's1'}, {field: 'done', label: '완료', cls: 's2'}]), one('큐 대기', '건', [{field: 'queue', label: '큐 대기', cls: 's1'}]),
         one(`접수에서 완료까지 p95 · ${t.goal_seconds == null ? '목표 미설정' : `목표 ${secs(t.goal_seconds)}`}`, '초', [{field: 'e2e', label: 'p95', cls: 's1'}]));
     }});
