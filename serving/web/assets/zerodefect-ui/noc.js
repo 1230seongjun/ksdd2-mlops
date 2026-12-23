@@ -1446,7 +1446,7 @@
   // 복사하지 않고 실제 요소를 옮겨 보여 주고 unmount() 때 제자리로 돌려놓는다 → 값 · 모양 · 동작이 이 화면과 늘 같다
   // parts: 필요한 조각만 보인다 (없으면 전부). 나머지는 data-off 로 가렸다가 돌려줄 때 푼다
   const PARTS = {line: {lines: [lineCards], flow: [procMode, stage]}, infra: {stage: [flow, tDetail]}};
-  const partsOf = v => v === 'line' ? [procMode, lineTabs, ctxBar, lineCards, stage, stageStrip.parentElement, steps] : [topoPanel.querySelector('.noc-topology-note'), flow, tDetail, tChart];
+  const partsOf = v => v === 'line' ? [procMode, lineTabs, ctxBar, lineCards, stage, stageStrip.parentElement, steps] : [flow, tDetail, tChart];
   function lend(v, panel, host, {stage: wanted, lines} = {}, parts) {
     lent.get(v)?.();
     const mark = document.createComment(`${v} 그림 빌려줌`), before = v === 'line' ? selLine : selStage;

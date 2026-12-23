@@ -352,3 +352,20 @@ def test_every_panel_has_a_registered_part():
     noc, panels = ((web / f).read_text(encoding="utf-8") for f in ("noc.js", "monitor-panels.js"))
     assert "const PARTS = {line: {lines: " in noc and "flow: [procMode, stage]" in noc and "infra: {stage: " in noc
     assert "o.parts?.includes('facts')" in panels and "part.includes('pods')" in panels
+
+
+def test_short_follow_up_uses_the_previous_question():
+    follows = lambda q: llm_focus.follows(q, llm_focus.focus(q, admin=True, inventory=CLUSTER))   # noqa: E731
+    for q in ("어디?", "왜?", "그럼 몇 개야?", "원인이 뭐야?", "더 자세히"):
+        assert follows(q), q
+    for q in ("뭐가 문제야?", "에러 있어?", "라인상태", "어느 노드야?", "왜 1번 라인이 멈췄어?", "안녕", "더워?"):
+        assert not follows(q), q
+
+
+def test_manual_run_is_named_like_the_training_tab():
+    now = datetime(2026, 12, 23, 9, 0, tzinfo=llm_focus.KST)
+    for trigger, name in (("manual", "직접 실행 (일별)"), ("schedule", "일별")):
+        runs = [{**run("daily"), "trigger": trigger}]
+        facts, _, title = llm_focus.training_facts(runs, [], None, [], now)
+        assert title.startswith(f"{name} 학습 #") and facts[0][1].startswith(f"{name} 학습 #")
+        assert llm_focus.training_visuals(runs, [], None, now)["steps"]["title"] == f"{name} 학습 완료"

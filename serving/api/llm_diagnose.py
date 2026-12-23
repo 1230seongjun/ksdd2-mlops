@@ -103,7 +103,7 @@ def _workloads(inventory: dict, down: set, now: float) -> list[dict]:
             if broken and not (full and p.get("node") in down):
                 bad.append(p)
                 signals |= found
-        short = spec and not full and not pods
+        short = spec and not full and not any(p["health"] != "failed" for p in pods)   # 옛 실패 기록만 남고 실제 파드는 없는 것도 포함
         if not bad and not short:
             continue
         now_bad = short or any(p["health"] != "running" or p.get("node") in down for p in bad)
@@ -118,6 +118,14 @@ def _workloads(inventory: dict, down: set, now: float) -> list[dict]:
         level = "bad" if short or any(p["health"] in ("crashloop", "failed") or p.get("node") in down for p in bad) else "warn"
         out.append(_finding("workload", name, note, level, signals, app=(spec or {}).get("labels", {}).get("app") or name, pods=[p["name"] for p in bad]))
     return out
+
+
+def pod_state(inventory: dict, now: float | None = None) -> tuple[list[dict], list[dict], list[dict]]:
+    """(문제 있는 워크로드, 지난 실패 기록 파드, 막 뜨는 중인 파드). 서버 자원 요약도 진단과 같은 기준으로 센다."""
+    found = _workloads(inventory, {n["name"] for n in inventory.get("nodes") or [] if not n["ready"]}, now or time.time())
+    named = {name for f in found for name in f["pods"]}
+    rest = [p for p in inventory.get("pods") or [] if p["name"] not in named and p["health"] not in ("running", "succeeded")]
+    return found, [p for p in rest if p["health"] == "failed"], [p for p in rest if p["health"] != "failed"]
 
 
 def find(inventory: dict, prom: dict, pipeline: dict, storage: float | None, storage_limit: float, now: float | None = None) -> list[dict]:
