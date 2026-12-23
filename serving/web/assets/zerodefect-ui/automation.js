@@ -228,16 +228,80 @@
     return view;
   }
 
+  let archive;
+  function logTable() {
+    if (!Array.isArray(job?.history)) return box(title('실행 이력'), jobInfo());
+    const key = JSON.stringify([job.before, job.history[0], job.state, job.target]);
+    if (archive?.key === key) return archive.view;
+    if (archive && archive.area.scrollTop > 0) {
+      archive.alert.hidden = false;
+      return archive.view;
+    }
+    const count = h('span','op-count');
+    const alert = button('최신 기록 다시 보기',()=>{archive=null;render();});
+    alert.hidden = true;
+    const body = h('tbody','');
+    const table = h('table','op-log',h('thead','',h('tr','',
+      ...['요청 시각 (KST)','대상 노드','작업','결과','상세 내용','소요 시간','요청자'].map(s=>h('th','',s)))),body);
+    const area = h('div','op-scroll',table);
+    area.tabIndex=0;
+    const foot = h('div','op-foot');
+    const view = box(h('div','op-row',title('실행 이력'),alert,count),area,foot);
+    if (running()) view.append(note((job.target || '')+' 작업 진행 중'));
+    const current = archive = {view,area,alert,key};
+    let cursor=job.before, total=0, loading=false;
+    const time = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'medium'});
+    function append(rows) {
+      for (const e of rows) {
+        const name=e.target || 'zd-worker-04.novalocal';
+        const role=name.includes('worker')?'Worker':name.includes('gpu')?'GPU':'Control Plane';
+        const done=e.state==='done', ok=e.state==='inspected' && e.message?.endsWith('kubelet active');
+        const label=done?'복구 성공':ok?(e.action==='recover'?'변경 없음':'점검 완료'):e.state==='failed'?'실행 실패':'확인 필요';
+        const date=new Date(Number(e.at)*1000);
+        const [day,clock]=isNaN(date)?['—','']:time.format(date).split(' ');
+        const td=(...v)=>h('td','',...v);
+        body.append(h('tr','',td(h('b','',clock),h('small','',day)),
+          td(h('b','',name.replace(/\.novalocal$/,'')),h('small','',role)),
+          td(e.action==='recover'?'kubelet 복구':'상태 점검'),
+          td(h('span','op-pill '+(done?'op-restored':ok?'op-ok':'op-error'),'● '+label)),
+          h('td','op-desc',done?'kubelet 정상 · Heartbeat 갱신 · Ready':ok?'kubelet 정상 · 서비스 변경 없음':e.message || '—'),
+          td(e.seconds?e.seconds+'초':'—'),td('관리자 ID '+(e.actor || '—'))));
+      }
+      total+=rows.length;
+      const more=Number(cursor)>0;
+      count.textContent='최신순  ·  '+total+'건'+(more?' 표시 중':'');
+      foot.replaceChildren(more?button('이전 기록 더 보기',load):!cursor?'이전 기록 조회를 위해 Runner 업데이트가 필요합니다.':total?'모든 기록을 불러왔습니다.':'아직 실행 기록이 없습니다.');
+    }
+    async function load() {
+      if(loading || !(Number(cursor)>0) || archive!==current) return;
+      loading=true;
+      foot.textContent='이전 기록 불러오는 중…';
+      try {
+        for(let i=0;i<24;i++){
+          if(current!==archive) return;
+          const res=await fetch(endpoint+'/history/page?before='+encodeURIComponent(cursor),
+            {method:'POST',cache:'no-store',credentials:'same-origin'});
+          const data=await res.json();
+          if(!res.ok) throw Error();
+          if(data.waiting){await new Promise(resolve=>setTimeout(resolve,900));continue;}
+          if(!Array.isArray(data.rows) || !(Number(data.before)<Number(cursor))) throw Error();
+          cursor=data.before;
+          append(data.rows);
+          loading=false;
+          return;
+        }
+        throw Error();
+      } catch {
+        foot.replaceChildren('이전 기록을 불러오지 못했습니다. ',button('다시 시도',()=>{loading=false;load();}));
+      }
+    }
+    area.onscroll=()=>{if(area.scrollHeight-area.scrollTop-area.clientHeight<250) load();};
+    append(job.history);
+    return view;
+  }
   function historyView() {
     const view = box(title('실행 이력'),note(local ? '이번 화면의 모의 기록입니다. 화면을 떠나면 초기화됩니다.' : '실제 실행 이력 저장소는 아직 연결되지 않았습니다.'));
-    if (stage) {
-      const entries=job?.history || [];
-      const list=box(title('전체 노드 · 최근 실행 '+entries.length+'건'));
-      if (!entries.length || running()) list.append(jobInfo());
-      if (!entries.length) list.append(note('아직 불러온 실행 기록이 없습니다.'));
-      else list.append(h('div','op-history-grid',...entries.map(e=>jobInfo(e))));
-      return list;
-    }
+    if (stage) return logTable();
     for (const l of logs) view.append(h('details','op-item',h('summary','',[l.time,l.task,l.target,l.result].join('　')),h('p','',l.detail)));
     if (local && !logs.length) view.append('아직 실행한 작업이 없습니다.');
     return view;
@@ -256,7 +320,10 @@
       b.setAttribute('aria-pressed',String(i===tab));
       return b;
     }));
+    if (tab!==3) archive=null;
+    const old=archive?.area, y=old?.scrollTop, x=old?.scrollLeft;
     panel.replaceChildren(head,summary,nav,tab===0 ? nodeView() : tab===3 ? historyView() : checks(tab===2));
+    if(old && old===archive?.area){old.scrollTop=y;old.scrollLeft=x;}
   }
   function unavailable() {
     nodes = null;
@@ -276,6 +343,7 @@
     failure:unavailable
   });
   function sync() {
+    archive=null;
     generation++;
     clearTimeout(timer);
     job = null;

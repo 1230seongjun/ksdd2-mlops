@@ -93,21 +93,69 @@ def run(d):
         return "failed", "결과 확인 불가 · 노드 상태 확인 필요"
 
 
-def history():
-    from collections import deque
-    rows = []
+def page(before=0):
+    """Read backwards from a byte boundary so new appends never shift a page."""
     path = Path.home() / "zd-worker04.jsonl"
-    if path.exists():
-        with path.open() as stream:
-            for line in reversed(deque(stream, maxlen=20)):
+    if not path.exists() and not before:
+        return [], 0
+    rows = []
+    with path.open("rb") as f:
+        end = f.seek(0, 2)
+        if before:
+            if not 0 < before <= end:
+                raise ValueError("stale cursor")
+            f.seek(before - 1)
+            if f.read(1) != b"\n":
+                raise ValueError("invalid boundary")
+            end = before
+        while end and len(rows) < 20:
+            start = max(0, end - 16384)
+            f.seek(start)
+            chunk = f.read(end - start)
+            i = chunk.rfind(b"\n", 0, len(chunk) - int(chunk.endswith(b"\n")))
+            if i < 0 and start:
+                raise ValueError("oversized row")
+            end = start + i + 1
+            try:
+                item = json.loads(chunk[i+1:])
+                item.setdefault("target", "zd-worker-04.novalocal")
+                rows.append({k: str(item.get(k, ""))[:160] for k in
+                             ("target", "at", "actor", "action", "state", "seconds", "message")})
+            except (ValueError, AttributeError):
+                continue
+    return rows, end
+
+
+def snapshot():
+    try:
+        rows, offset = page()
+    except (ValueError, OSError):
+        return dict(history="[]", before="")
+    return dict(history=json.dumps(rows, ensure_ascii=False), before=str(offset))
+
+
+def archive_loop():
+    # Separate resource and thread. Never touch the recovery session here.
+    name = "zd-node-history"
+    while True:
+        try:
+            cm = kube("get", "cm", name, "--ignore-not-found")
+            if not cm:
+                save({"apiVersion": "v1", "kind": "ConfigMap",
+                      "metadata": {"name": name, "namespace": "stage"}, "data": {}}, cursor="", page="")
+            elif cm["data"].get("cursor") and not cm["data"].get("page"):
                 try:
-                    row = json.loads(line)
-                    row.setdefault("target", "zd-worker-04.novalocal")
-                    rows.append({k: str(row.get(k, ""))[:160] for k in
-                                 ("target", "at", "actor", "action", "state", "seconds", "message")})
-                except (ValueError, AttributeError):
-                    continue
-    return json.dumps(rows, ensure_ascii=False)
+                    offset = int(cm["data"]["cursor"])
+                    if offset <= 0:
+                        raise ValueError()
+                    rows, older = page(offset)
+                    payload = dict(rows=rows, before=str(older))
+                except (ValueError, OSError):
+                    payload = dict(error=True)
+                save(cm, page=json.dumps(payload, ensure_ascii=False))
+        except Exception as exc:
+            print("history:", type(exc).__name__, flush=True)
+        time.sleep(2)
 
 
 def main():
@@ -125,9 +173,12 @@ def main():
     audit = Path.home() / ".zd-worker04-audit.json"
     continuous = os.getenv("ZD_CONTINUOUS") == "1"
     save(cm, protocol="nodes-v1", state="armed", session=session, until=str(end), message="한 번 실행 가능",
-         history=history(), audit=audit.read_text() if audit.exists() else "{}",
+         **snapshot(), audit=audit.read_text() if audit.exists() else "{}",
          mode="service" if continuous else "manual")
     print("Nodes | 상시 대기" if continuous else "Nodes | 10분간 1건 대기", flush=True)
+    if continuous:
+        import threading
+        threading.Thread(target=archive_loop, daemon=True).start()
     while continuous or time.time() < end:
         time.sleep(2)
         cm = read()
@@ -162,7 +213,7 @@ def main():
         cm["data"].update(state=state, message=message, seconds=seconds)
         with (Path.home() / "zd-worker04.jsonl").open("a") as log:
             print(json.dumps({k: cm["data"].get(k) for k in ("target", "at", "actor", "action", "state", "seconds", "message")}, ensure_ascii=False), file=log)
-        save(cm, history=history())
+        save(cm, **snapshot())
         print(message, seconds, "초")
         return
 

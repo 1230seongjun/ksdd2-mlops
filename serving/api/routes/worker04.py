@@ -46,7 +46,7 @@ def kube(path, patch=None):
 
 def public(cm):
     d = cm["data"]
-    result = {k: d.get(k, "") for k in ("protocol", "target", "state", "message", "actor", "at", "seconds", "session", "mode", "action")}
+    result = {k: d.get(k, "") for k in ("before", "protocol", "target", "state", "message", "actor", "at", "seconds", "session", "mode", "action")}
     result.update(history=[], audit={})
     try:
         rows = json.loads(d.get("history", "[]"))
@@ -95,3 +95,26 @@ def start(action: str, request: Request, user=Depends(require_admin)):
                             "data": {"target": target, "state": "pending", "message": "요청 접수", "action": action,
                                      "actor": str(user[0]), "at": str(now), "until": str(now + 20),
                                      "uid": node["metadata"]["uid"], "transition": ready.get("lastTransitionTime", "")}}))
+
+
+@router.post("/history/page")
+def history_page(before: int, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    if not in_stage() or request.headers.get("origin") != "https://stage.zerodefect.bond":
+        raise HTTPException(403, "Stage 전용입니다.")
+    if not 0 < before < 2**63:
+        raise HTTPException(400, "조회 위치 오류")
+    path = "namespaces/stage/configmaps/zd-node-history"
+    cm = kube(path)
+    data = cm["data"]
+    if data.get("cursor") == str(before) and data.get("page"):
+        result = json.loads(data["page"])
+        if result.get("error"):
+            raise HTTPException(409, "목록을 새로고침하세요.")
+        return result
+    if data.get("cursor") != str(before):
+        if not data.get("page") and time.time() - int(data.get("since", "0")) < 10:
+            return {"waiting": True}
+        kube(path, {"metadata": {"resourceVersion": cm["metadata"]["resourceVersion"]},
+                    "data": {"cursor": str(before), "since": str(int(time.time())), "page": ""}})
+    return {"waiting": True}
