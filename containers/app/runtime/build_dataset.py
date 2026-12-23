@@ -22,6 +22,8 @@ model/run_training.sh 가 PREPARE_DATASET_CMD 로 호출한다 (로컬 실행에
   BASE_DATASET_DIR     이미지에 들어 있는 기본 데이터셋
   INFERENCE_IMAGE_DIR  추론 API 가 저장한 검사 이미지 (requests/<요청 ID>.png)
   INFERENCE_DB_*       검사 이력 DB (추론 API 와 같은 값)
+  TRAINING_DATA_SINCE · TRAINING_DATA_UNTIL   더할 검사 기록의 기간 (검사한 시각, 시작 이상 끝 미만). 둘 다 없으면 전체.
+                       기본 데이터셋은 기간과 상관없이 항상 들어간다. 학습 서버(gpu_training_api.py)가 넘긴다
 """
 import json
 import os
@@ -45,6 +47,8 @@ def png_files(folder: Path) -> list[Path]:
 def reviewed_requests() -> list[dict]:
     """작업자가 확정한 검사: 요청 ID, 판정, 유형, 박스, 저장된 이미지 경로"""
     image_dir = Path(os.environ["INFERENCE_IMAGE_DIR"]) / "requests"
+    since, until = os.environ.get("TRAINING_DATA_SINCE"), os.environ.get("TRAINING_DATA_UNTIL")
+    period, values = (" AND created_at >= %s::timestamptz AND created_at < %s::timestamptz", (since, until)) if since and until else ("", ())
     with psycopg.connect(
         host=os.environ["INFERENCE_DB_HOST"], port=os.environ.get("INFERENCE_DB_PORT", "5432"),
         dbname=os.environ["INFERENCE_DB_NAME"], user=os.environ["INFERENCE_DB_USER"],
@@ -52,7 +56,7 @@ def reviewed_requests() -> list[dict]:
     ) as conn:
         rows = conn.execute(
             "SELECT id::text, reviewed_label, reviewed_defect_type, reviewed_boxes FROM inference_requests "
-            "WHERE review_status = 'finalized' AND reviewed_label IN ('normal', 'defect')"
+            "WHERE review_status = 'finalized' AND reviewed_label IN ('normal', 'defect')" + period, values
         ).fetchall()
     found = []
     for request_id, label, defect_type, boxes in rows:

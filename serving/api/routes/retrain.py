@@ -7,7 +7,7 @@ from typing import Literal
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 import retrain_engine
@@ -24,10 +24,17 @@ class SchedulePayload(BaseModel):
 
 class RunPayload(BaseModel):
     kind: Literal["daily", "weekly"]
+    since: AwareDatetime | None = None   # 학습에 더할 검사 기록의 기간 (주별만). 비우면 전체
+    until: AwareDatetime | None = None
 
 
 class SettlePayload(BaseModel):
     action: Literal["promote", "abort"]
+
+
+def check_period(since, until):
+    if (since is None) != (until is None) or (since and since >= until):
+        raise HTTPException(422, "데이터 기간의 끝은 시작보다 늦어야 합니다.")
 
 
 async def guarded(fn, *args):
@@ -64,7 +71,20 @@ async def put_schedule(kind: Literal["daily", "weekly"], payload: SchedulePayloa
 
 @router.post("/retrain/runs", status_code=202)
 async def post_run(payload: RunPayload, user=Depends(require_admin)):
-    return await guarded(retrain_engine.queue_manual_run, payload.kind, user[0])
+    check_period(payload.since, payload.until)
+    return await guarded(retrain_engine.queue_manual_run, payload.kind, user[0], payload.since, payload.until)
+
+
+@router.delete("/retrain/runs/{run_id}")
+async def delete_run(run_id: int, user=Depends(require_admin)):
+    await guarded(retrain_engine.delete_run, run_id)
+    return {"status": "ok"}
+
+
+@router.get("/retrain/data-count", dependencies=[Depends(require_admin)])
+async def data_count(since: AwareDatetime | None = None, until: AwareDatetime | None = None):
+    check_period(since, until)
+    return await guarded(retrain_engine.usable_count, since, until)
 
 
 @router.post("/retrain/rollouts", status_code=202)

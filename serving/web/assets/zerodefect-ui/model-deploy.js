@@ -126,64 +126,115 @@
     return `운영 모델 ${pair(v.det.champion, v.cls.champion)} 사용 중${r ? ` · 마지막 배포 ${(ROLL[r.status] || [r.status])[0]}${r.reason ? ` (${r.reason})` : ''}` : ''}`;
   }
 
-  // ---------------------------------------------------------------- 접힌 자세히: 비교 표 · 별칭 · 배포 기록
-  function compareDetail() {
-    const c = data.canary_live || {}, s = data.settings;
-    const models = c.models || (c.stable ? {[c.compared_by || 'detector']: {stable: c.stable, canary: c.canary}} : {});
-    const NAME = {detector: '이상 탐지', classifier: '결함 분류'};
-    const rows = Object.entries(models).flatMap(([key, m]) => [['운영', m.stable], ['시험', m.canary]].map(([who, g]) => [
-      `${NAME[key]} · ${who}`, ver(g.version), String(g.samples ?? 0), key === 'detector' ? pct(g.defect_rate) : '—',
-      key === 'detector' ? pct(g.review_rate) : '—', key === 'detector' && g.reviewed ? `${g.missed ?? 0}/${g.reviewed}` : '—',
-      ms(g.latency_ms), ms(g.p95_ms)]));
-    return el('details', {className: 'rt-log'}, el('summary', {textContent: '비교 자세히 (판단 기준)'}),
-      table(['', '버전', '라인 검사 수', '불량 판정', '재검토 요청', '확정 미검출', '평균 시간', 'P95 시간'], rows),
-      ...(c.notes || []).map(n => el('small', {className: 'hint', textContent: n})),
-      el('small', {className: 'hint', textContent: `판단 기준: 라인 검사만(수동 · 후보 모델 검사 제외) 운영 · 시험 각 ${s.min_samples}건 이상 · 불량 판정 비율 +${Math.round(s.max_defect_rise * 100)}%p / -${Math.round((s.max_defect_drop ?? 0) * 100)}%p 이내 · 재검토 요청 +${Math.round((s.max_review_rise ?? 0) * 100)}%p 이내 · 평균 · P95 검사 시간 ${s.max_latency_ratio}배 이하 · 작업자 확정 ${s.min_reviewed ?? '—'}건 이상이면 미검출 비교. 통과해도 운영 반영은 사람이 버튼으로 합니다.`}));
+  // ---------------------------------------------------------------- 모델 배포 보기: 재학습 보기와 같은 틀 (요약 4칸 · 4단계 그림 · 결과 칸 · 기록)
+  const NAME = {detector: '이상 탐지', classifier: '결함 분류'};
+  const changed = r => ['detector', 'classifier'].filter(k => r[k + '_to'] && r[k + '_to'] !== r[k + '_from']);
+  const versions = (r, side) => changed(r).map(k => `${NAME[k].slice(-2)} ${ver(r[`${k}_${side}`])}`).join(' · ') || pair(r['detector_' + side], r['classifier_' + side]);
+  const badgeOf = r => r.status === 'canary' && r.result?.verdict === 'passed' ? ['반영 대기', 'normal'] : ROLL[r.status] || [r.status, ''];
+
+  function facts(v) {
+    const cell = (label, value, note, tone = '') => { const n = el('div', {className: 'mp-kpi'}, el('span', {className: 'mp-kpi-label', textContent: label}), el('strong', {textContent: value}), el('small', {textContent: note})); n.dataset.tone = tone; return n; };
+    const news = [['이상 탐지', v.det], ['결함 분류', v.cls]].filter(([, m]) => m.challenger && m.challenger !== m.champion);
+    const prev = [v.det, v.cls].some(m => m.previous && m.previous !== m.champion);
+    return el('div', {className: 'rt-facts'},
+      cell('운영 모델', `${ver(v.det.champion)} · ${ver(v.cls.champion)}`, '이상 탐지 · 결함 분류'),
+      cell('새 후보', news.map(([, m]) => ver(m.challenger)).join(' · ') || '없음', news.length ? `${news.length === 1 ? `${news[0][0]}만` : '이상 탐지 · 결함 분류'} · ${v.waiting ? '시험 통과' : v.live ? '시험 중' : v.fresh ? '시험 전' : '시험해 봄'}` : '재학습이 기준을 통과하면 생김', news.length ? 'ok' : ''),
+      cell('이전 모델', prev ? `${ver(v.det.previous || v.det.champion)} · ${ver(v.cls.previous || v.cls.champion)}` : '없음', prev ? '문제가 생기면 되돌릴 모델' : '되돌릴 모델이 없음'),
+      cell('마지막 배포', v.r ? badgeOf(v.r)[0] : '없음', v.r ? kit.brief(v.r.finished_at || v.r.started_at) : '아직 배포 기록 없음', v.r?.status === 'promoted' ? 'ok' : ''));
   }
 
-  function aliasTable() {
-    const a = data.aliases;
-    if (!a) return el('p', {className: 'sm-na'}, badge('MLflow 조회 실패', 'defect'));
-    return table(['모델', '운영 @champion', '후보 @challenger', '시험 @canary', '이전 @previous'], [['이상 탐지', a.detector || {}], ['결함 분류', a.classifier || {}]]
-      .map(([label, m]) => [label, ver(m.champion), m.challenger && m.challenger !== m.champion ? badge(ver(m.challenger), 'review') : '없음',
-        m.canary ? badge(ver(m.canary), 'untyped') : '—', ver(m.previous)]));
+  const STEP_PATH = {t: 'M185 100 H250', c: 'M450 100 H535', p: 'M595 100 H690'};
+  function stepFlow(v) {
+    const {live, waiting, done, st, sub} = v;
+    const cmp = live && !waiting ? 'pending' : st.cmp === 'skipped' ? 'pending' : st.cmp;
+    const prod = waiting ? 'waiting' : done?.status === 'aborted' ? 'pending' : st.prod;
+    const test = done?.status === 'aborted' && cmp === 'failed' ? 'succeeded' : st.test;
+    const e = {t: into(test), c: into(cmp), p: into(prod)};
+    const svg = `<svg viewBox="0 0 870 178" class="rt-map rt-map-train" role="img">
+      ${['1단계', '2단계', '3단계', '4단계'].map((t, i) => `<text x="${[100, 350, 565, 775][i]}" y="40" class="rt-step">${t}</text>`).join('')}
+      ${lines(STEP_PATH, e)}
+      ${box('cand', 15, 72, 170, 56, '새 모델 후보', live || (done && done.status !== 'rolled_back') ? versions(live || done, 'to') : [['탐지', v.det], ['분류', v.cls]].filter(([, m]) => m.challenger && m.challenger !== m.champion).map(([n, m]) => `${n} ${ver(m.challenger)}`).join(' · ') || '없음', st.cand)}
+      ${box('test', 250, 72, 200, 56, '시험 서버 1대', live ? sub.test : test === 'succeeded' ? '시험 끝' : done?.status === 'aborted' ? '시험 취소' : '실제 검사 일부로 시험', test)}
+      <g class="rt-n" data-state="${cmp}" data-key="cmp"><polygon points="565,72 595,100 565,128 535,100" class="rt-shape"/><path d="M554 100 l7 7 l13 -14" class="rt-check"/></g>
+      ${under(565, 152, '운영과 비교', live && !waiting ? sub.cmp : cmp === 'pending' ? '시험 뒤 자동' : sub.cmp, cmp)}
+      ${box('prod', 690, 72, 170, 56, '운영 반영', waiting ? '사람이 결정할 차례' : done?.status === 'aborted' ? '운영 모델 그대로' : prod === 'succeeded' ? sub.prod : '사람이 눌러야 바뀜', prod)}
+      ${Object.entries(e).filter(([, x]) => x === 'on').map(([k]) => pulses(STEP_PATH[k], 2, 1.4)).join('')}
+    </svg>`;
+    return picture(svg, `모델 배포 흐름: 시험 ${sub.test}, 비교 ${sub.cmp}, 운영 반영 ${sub.prod}`);
   }
 
-  function history() {
-    if (!data.rollouts.length) return el('p', {className: 'hint', textContent: '배포 기록이 없습니다.'});
-    return table(['시작', '상태', '이상 탐지', '결함 분류', '사유'], data.rollouts.map(r => {
-      const [text, tone] = r.status === 'canary' && r.result?.verdict === 'passed' ? ['반영 대기', 'normal'] : ROLL[r.status] || [r.status, ''];
-      const change = (a, b) => a === b ? ver(a) : `${ver(a)} → ${ver(b)}`;
-      return [when(r.started_at), badge(text, tone), change(r.detector_from, r.detector_to), change(r.classifier_from, r.classifier_to), r.reason || '—'];
-    }));
+  // 비교 점검: 서버의 판단 기준(retrain_canary.check_pair)과 같은 항목을 화면용으로 계산한다. 최종 판단은 서버가 한다
+  function checks(c, s) {
+    const models = Object.values(c?.models || {}), d = c?.models?.detector;
+    if (!models.length) return [];
+    const least = Math.min(...models.flatMap(m => [m.stable.samples || 0, m.canary.samples || 0])), enough = least >= s.min_samples;
+    const pp = x => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%p`, limit = x => Math.round((x ?? 0) * 100);
+    const list = [{label: '검사 수', value: `${least}건`, note: '운영과 시험 중 적은 쪽', ok: enough || null, limit: `${s.min_samples}건 이상`}];
+    if (d) {
+      const rise = d.canary.defect_rate - d.stable.defect_rate, more = d.canary.review_rate - d.stable.review_rate;
+      list.push({label: '불량 판정 비율', value: d.canary.defect_rate == null || d.stable.defect_rate == null ? '—' : pp(rise), note: `운영 ${pct(d.stable.defect_rate)} · 시험 ${pct(d.canary.defect_rate)}`, ok: enough ? rise <= s.max_defect_rise && -rise <= s.max_defect_drop : null, limit: `-${limit(s.max_defect_drop)} ~ +${limit(s.max_defect_rise)}%p`},
+        {label: '재검토 요청', value: d.canary.review_rate == null || d.stable.review_rate == null ? '—' : pp(more), note: `운영 ${pct(d.stable.review_rate)} · 시험 ${pct(d.canary.review_rate)}`, ok: enough ? more <= s.max_review_rise : null, limit: `+${limit(s.max_review_rise)}%p까지`});
+      if (Math.min(d.stable.reviewed || 0, d.canary.reviewed || 0) >= s.min_reviewed) list.push({label: '놓친 불량', value: `${d.canary.missed} / ${d.canary.reviewed}건`, note: `운영 ${d.stable.missed} / ${d.stable.reviewed}건`, ok: enough ? d.canary.missed / d.canary.reviewed <= d.stable.missed / d.stable.reviewed : null, limit: '운영보다 늘지 않기'});
+    }
+    const ratios = models.flatMap(m => ['latency_ms', 'p95_ms'].map(k => m.stable[k] && m.canary[k] ? m.canary[k] / m.stable[k] : null)).filter(Boolean);
+    const m = d || models[0], slow = ratios.length ? Math.max(...ratios) : null;
+    list.push({label: '검사 시간', value: slow ? `${slow.toFixed(2)}배` : '—', note: `운영 ${ms(m.stable.latency_ms)} · 시험 ${ms(m.canary.latency_ms)}`, ok: enough && slow ? slow <= s.max_latency_ratio : null, limit: `${s.max_latency_ratio}배까지`});
+    return list;
+  }
+  const checkRow = list => el('div', {className: 'rt-checks'}, ...list.map(c => {
+    const node = el('div', {className: 'rt-check-card'}, el('small', {textContent: c.label}), el('strong', {textContent: c.value}), el('span', {textContent: c.note}), c.limit ? el('span', {className: 'rt-limit', textContent: `기준 ${c.limit}`}) : '');
+    node.dataset.tone = c.ok == null ? '' : c.ok ? 'ok' : 'bad';
+    return node;
+  }));
+  function card(tone, word, small, main, note, ...buttons) {
+    const node = el('div', {className: 'rt-verdict'}, el('span', {className: 'rt-verdict-word', textContent: word}), el('div', {}, el('small', {textContent: small}), el('strong', {textContent: main}), el('p', {textContent: note})),
+      buttons.length ? el('div', {className: 'rt-verdict-actions'}, ...buttons) : '');
+    node.dataset.tone = tone;
+    return node;
+  }
+
+  function history(back) {
+    const rows = data.rollouts.slice(0, 5).map(r => {
+      const why = (r.reason || '').split(' · '), [text, tone] = badgeOf(r);
+      return [when(r.started_at), `${versions(r, 'from')} → ${changed(r).map(k => ver(r[k + '_to'])).join(' · ') || '같음'}`, badge(text, tone), r.status === 'canary' ? '—' : why.length > 1 ? `${why[0]} 외 ${why.length - 1}건` : why[0].split(' (')[0] || '—',
+        el('span', {className: 'rt-row-actions'}, el('button', {type: 'button', className: 'secondary rt-remove', textContent: '보기', onclick: () => record(r)}))];
+    });
+    return el('section', {className: 'rt-history'}, el('div', {className: 'rt-history-head'}, el('h4', {ariaLevel: '3', textContent: '최근 배포'}), back),
+      rows.length ? table(['시각', '바뀐 모델', '결과', '이유', ''], rows) : el('p', {className: 'hint', textContent: '배포 기록이 없습니다.'}));
+  }
+  function record(r) {
+    const [text] = badgeOf(r), list = checks(r.status === 'canary' && data.canary_live ? data.canary_live : r.result, data.settings);
+    kit.dialog('rt-rollout', `모델 배포 #${r.id}`, when(r.started_at),
+      card(r.status === 'promoted' ? 'ok' : r.status === 'aborted' ? 'bad' : '', text, '새 모델', versions(r, 'to'), r.reason || '진행 중'),
+      list.length ? checkRow(list) : el('p', {className: 'rt-note', textContent: '비교 기록이 없습니다.'}));
   }
 
   // ---------------------------------------------------------------- 그리기
   function render(next) {
     data = next;
     if (!data?.enabled) { root.replaceChildren(); return; }
-    const v = state();
-    const start = el('button', {type: 'button', className: 'primary', textContent: '시험 시작', disabled: !!v.live || !v.hasCand});
-    start.title = !v.hasCand ? '시험할 새 후보가 없습니다. 재학습에서 학습하면 생깁니다.' : '';
-    start.onclick = ask(`새 후보를 시험할까요?\n모델 서버 1대만 새 모델로 검사하고, ${data.settings.canary_minutes}분 뒤 운영 서버와 비교합니다. 기준을 통과해도 운영 반영은 따로 눌러야 합니다.`,
-      () => send('/api/retrain/rollouts', 'POST', null, '시험을 시작했습니다. 시험 서버가 30초 안에 새 모델로 바뀝니다.', message));
-    // 운영 반영: 비교 판단에서 기준을 통과한 뒤에만 (비교를 건너뛰는 즉시 확정은 없음)
-    const confirm = el('button', {type: 'button', className: 'primary', textContent: '운영 반영', hidden: !v.waiting});
-    confirm.onclick = ask('기준을 통과한 새 모델을 운영(@champion)에 반영할까요? 모든 모델 서버가 30초 안에 바뀝니다.', () => send('/api/retrain/rollouts/current', 'POST', {action: 'promote'}, '운영 모델을 바꿨습니다.', message));
-    const abort = el('button', {type: 'button', className: 'secondary', textContent: v.waiting ? '반영 안 함' : '시험 취소', hidden: !v.live});
-    abort.onclick = ask('시험을 멈추고 운영 모델만 쓰게 할까요?', () => send('/api/retrain/rollouts/current', 'POST', {action: 'abort'}, '시험을 취소했습니다.', message));
-    const back = el('button', {type: 'button', className: 'secondary', textContent: '이전 모델로 되돌리기', disabled: !!v.live});
-    back.onclick = ask('운영 모델을 @previous 로 되돌릴까요? 모든 모델 서버가 30초 안에 바뀝니다.', () => send('/api/retrain/rollback', 'POST', null, '이전 모델로 되돌렸습니다.', message));
+    const v = state(), minutes = data.settings.canary_minutes;
+    const button = (className, textContent, text, url, body, done) => el('button', {type: 'button', className, textContent, onclick: ask(text, () => send(url, 'POST', body, done, message))});
+    const start = button('primary', v.hasCand && !v.fresh ? '다시 시험' : '시험 시작', `새 후보를 시험할까요?\n모델 서버 1대만 새 모델로 검사하고, ${minutes}분 뒤 운영 서버와 비교합니다. 기준을 통과해도 운영 반영은 따로 눌러야 합니다.`, '/api/retrain/rollouts', null, '시험을 시작했습니다. 시험 서버가 30초 안에 새 모델로 바뀝니다.');
+    start.disabled = !v.hasCand; start.title = v.hasCand ? '' : '시험할 새 후보가 없습니다. 재학습에서 학습하면 생깁니다.';
+    const cancel = text => button('secondary', text, '시험을 멈추고 운영 모델만 쓰게 할까요?', '/api/retrain/rollouts/current', {action: 'abort'}, '시험을 끝냈습니다. 운영 모델은 그대로입니다.');
+    const confirm = button('primary', '운영 반영', '기준을 통과한 새 모델을 운영에 반영할까요? 모든 모델 서버가 30초 안에 바뀝니다.', '/api/retrain/rollouts/current', {action: 'promote'}, '운영 모델을 바꿨습니다.');
+    const canBack = !v.live && [v.det, v.cls].some(m => m.previous && m.previous !== m.champion);
+    const back = canBack ? button('secondary', '이전 모델로 되돌리기', '운영 모델을 이전 모델로 되돌릴까요? 모든 모델 서버가 30초 안에 바뀝니다.', '/api/retrain/rollback', null, '이전 모델로 되돌렸습니다.') : '';
+    const live = v.live, list = checks(live ? (v.waiting ? live.result : data.canary_live) : null, data.settings);
+    let result = '';
+    if (v.waiting) result = card('ok', '통과', '시험 결과', `${versions(live, 'to')}, 운영에 반영할까요?`, '누르기 전에는 운영 모델이 바뀌지 않습니다.', cancel('반영 안 함'), confirm);
+    else if (live) {
+      const total = new Date(live.decide_at) - new Date(live.started_at), bar = el('progress', {max: 100, value: Math.min(100, (Date.now() - new Date(live.started_at)) / total * 100)});
+      bar.setAttribute('aria-label', '시험 진행');
+      result = card('run', '시험 중', '시험 서버 1대', `${versions(live, 'to')} (운영은 ${versions(live, 'from')})`, `비교 판단까지 ${span(Math.max(0, (new Date(live.decide_at) - Date.now()) / 1000))}`, cancel('시험 취소'));
+      result.append(bar);
+    } else if (v.done?.status === 'aborted') result = card('bad', '반영 안 함', '마지막 시험', `운영 모델 ${pair(v.det.champion, v.cls.champion)} 유지`, v.done.reason || '');
+    else if (v.done?.status === 'promoted') result = card('ok', '반영됨', '마지막 배포', `${versions(v.done, 'to')} 사용 중`, v.done.reason || '');
     root.replaceChildren(el('section', {className: 'card rt-pipe'},
-      el('div', {className: 'ii-bar'}, el('h3', {ariaLevel: '2', textContent: '모델 배포'}), v.live ? badge(v.waiting ? '반영 대기' : '시험 중', v.waiting ? 'normal' : 'review') : '', kit.explain('새 모델 운영에 반영해도 돼?')),
-      el('p', {className: 'rt-status', textContent: status(v)}),
-      el('div', {className: 'rt-flow-head'}, el('span', {textContent: '새 모델은 시험 서버 1대에서 먼저 검사하고, 운영 서버와 비교한 뒤 사람이 반영합니다'}),
-        el('small', {textContent: '움직이는 점 = 지금 진행 중인 구간'})),
-      flow(v), tiles(v),
-      el('div', {className: 'rt-actions'}, start, confirm, abort, back), message,
-      v.live ? compareDetail() : '',
-      el('details', {className: 'rt-log'}, el('summary', {textContent: '모델 버전 (MLflow 별칭)'}), aliasTable()),
-      el('details', {className: 'rt-log'}, el('summary', {textContent: `배포 기록 (최근 ${data.rollouts.length}건)`}), history())));
+      el('div', {className: 'ii-bar'}, el('h3', {ariaLevel: '2', textContent: '모델 배포'}), el('span', {className: 'rt-auto-badge'}, live ? badge(v.waiting ? '반영 대기' : '시험 중', v.waiting ? 'normal' : 'review') : badge(v.fresh ? '새 후보 있음' : v.hasCand ? '시험해 본 후보' : '새 후보 없음', v.fresh ? 'normal' : '')),
+        kit.explain('새 모델 운영에 반영해도 돼?'), live ? '' : start),
+      facts(v), stepFlow(v), result, live && list.length ? checkRow(list) : '', message, history(back)));
   }
 
   kit.deploy = {root, render};
