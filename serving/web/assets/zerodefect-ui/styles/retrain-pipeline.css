@@ -161,3 +161,10 @@
 .rt-check-card[data-tone="bad"] { border-color: var(--defect-ink); }
 .rt-check-card[data-tone="bad"] strong { color: var(--defect-ink); }
 #model-deploy .rt-history-head button { width: auto; margin: 0; }
+/* 모델 배포: 학습 때 점수(운영 · 새 모델) · 실제 라인 시험 */
+.rt-block { display: grid; gap: var(--space-2); min-width: 0; }
+.rt-block h4, .rt-block .hint { margin: 0; }
+.rt-score { display: grid; gap: var(--space-2); min-width: 0; overflow-x: auto; }
+.rt-diff { font-weight: 700; }
+.rt-diff[data-tone="ok"] { color: var(--normal-ink); }
+.rt-diff[data-tone="bad"] { color: var(--defect-ink); }

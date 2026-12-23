@@ -20,11 +20,11 @@
   RETRAIN_TICK_SECONDS     30    몇 초마다 일정 · 진행 · 카나리를 확인할지
   RETRAIN_GRACE_MINUTES    10    예정 시각보다 이만큼 늦게 알면 실행하지 않고 '건너뜀'으로 남긴다 (API 가 꺼져 있던 경우)
   RETRAIN_QUEUE_MINUTES    120   다른 학습이 끝나길 기다리는 최대 시간
-  CANARY_MINUTES           30    카나리로 지켜보는 시간 (발표 때는 3 정도)
+  CANARY_MINUTES           30    카나리로 지켜보는 시간 (발표 때는 10 정도)
   CANARY_WARMUP_SECONDS    60    카나리 서버가 새 모델을 올리는 시간. 이 뒤의 검사만 비교한다
-  CANARY_MIN_SAMPLES       20    판단에 필요한 카나리 검사 수
+  CANARY_MIN_SAMPLES       200   판단에 필요한 카나리 검사 수
   CANARY_MAX_DEFECT_RISE   0.15  불량 판정 비율이 기존보다 이만큼(비율 차이) 넘게 오르면 취소
-  CANARY_MAX_LATENCY_RATIO 1.5   검사 시간이 기존의 몇 배를 넘으면 취소
+  CANARY_MAX_LATENCY_RATIO 1.5   검사 시간 참고값. 판단에는 쓰지 않는다 (배포 · CPU 등 모델 밖의 영향을 받음)
 """
 import os
 import threading
@@ -35,7 +35,7 @@ from psycopg.rows import dict_row
 import db
 from retrain_common import log, ENABLED, now, locked, aliases
 from retrain_schedule import KINDS, next_due, plan_schedules, advance_runs, queue_manual_run, update_schedule, delete_run, usable_count
-from retrain_canary import CANARY_WARMUP_SECONDS, CANARY_MIN_SAMPLES, CANARY_MAX_DEFECT_RISE, CANARY_MAX_LATENCY_RATIO, CANARY_MAX_DEFECT_DROP, CANARY_MAX_REVIEW_RISE, CANARY_MIN_REVIEWED, compare, passed
+from retrain_canary import CANARY_WARMUP_SECONDS, CANARY_MIN_SAMPLES, CANARY_MAX_DEFECT_RISE, CANARY_MAX_LATENCY_RATIO, CANARY_MAX_DEFECT_DROP, compare, passed
 from retrain_rollout import CANARY_MINUTES, decide_rollout, start_rollout, settle_rollout, rollback
 # queue_manual_run · update_schedule · delete_run · usable_count · start_rollout · settle_rollout · rollback 은 routes/retrain.py 가 retrain_engine.이름 으로 부른다 (나누기 전과 같은 경로)
 
@@ -69,8 +69,8 @@ def overview():
         "rollouts": rollouts, "canary_live": live, "aliases": current, "traffic_1m": traffic,
         "settings": {"canary_minutes": CANARY_MINUTES, "warmup_seconds": CANARY_WARMUP_SECONDS,
                      "min_samples": CANARY_MIN_SAMPLES, "max_defect_rise": CANARY_MAX_DEFECT_RISE,
-                     "max_defect_drop": CANARY_MAX_DEFECT_DROP, "max_review_rise": CANARY_MAX_REVIEW_RISE,
-                     "max_latency_ratio": CANARY_MAX_LATENCY_RATIO, "min_reviewed": CANARY_MIN_REVIEWED},
+                     "max_defect_drop": CANARY_MAX_DEFECT_DROP,
+                     "max_latency_ratio": CANARY_MAX_LATENCY_RATIO},
         "last_tick": _state["last_tick"], "last_error": _state["last_error"],
     }
 
