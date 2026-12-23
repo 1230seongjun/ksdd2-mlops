@@ -60,5 +60,29 @@ window.ZeroDefectMotion = (() => {
   function bump(node) {
     return play(node, [{transform: 'scale(1)'}, {transform: 'scale(1.16)', offset: .35}, {transform: 'scale(1)'}], {duration: 360, easing: EASE.change, fill: 'none'});
   }
-  return {reduce, EASE, play, stagger, flip, swap, bump, off};
+  // 값이 바뀌면 이전 값에서 새 값으로 이어 그린다. 화면이 노드를 새로 만들어도 key 가 같으면 이어지고, 처음 그릴 때와 모션 감소에서는 바로 최종 값이다
+  const TWEEN = 650, tweens = new Map();
+  let tweenRaf = 0;
+  const tweenAt = (s, now) => { const p = Math.min(1, (now - s.t0) / TWEEN); return p >= 1 ? s.to : s.from + (s.to - s.from) * (1 - (1 - p) ** 3); };
+  function tweenStep(now) {
+    tweenRaf = 0; let live = false;
+    for (const s of tweens.values()) if (s.run) { const jump = off(), v = jump ? s.to : tweenAt(s, now); if (v === s.to) s.run = false; else live = true; s.paint(v, s.to); }
+    if (live) tweenRaf = requestAnimationFrame(tweenStep);
+  }
+  function tween(key, to, paint) {
+    const now = performance.now(), s = tweens.get(key);
+    if (!s || off()) { tweens.set(key, {from: to, to, t0: 0, run: false, paint}); paint(to, to); return; }
+    if (s.to !== to) { s.from = s.run ? tweenAt(s, now) : s.to; s.to = to; s.t0 = now; s.run = true; }
+    s.paint = paint; paint(s.run ? tweenAt(s, now) : to, to);
+    if (s.run && !tweenRaf) tweenRaf = requestAnimationFrame(tweenStep);
+  }
+  // 글자 속 첫 숫자만 움직인다. 숫자가 없거나(조회 실패 등) 단위가 바뀌면 바로 바꾼다
+  function count(node, key, text) {
+    const m = /\d[\d,]*(\.\d+)?/.exec(text); node.textContent = text; if (!m) { for (const k of tweens.keys()) if (k.startsWith(`${key}|`)) tweens.delete(k); return node; }
+    const digits = (m[1] || '.').length - 1, head = text.slice(0, m.index), rest = text.slice(m.index + m[0].length), comma = m[0].includes(',');
+    tween(`${key}|${text.replace(/\d[\d,.]*/g, '#')}`, Number(m[0].replace(/,/g, '')), (v, to) => { node.textContent = v === to ? text : head + (comma ? Math.round(v).toLocaleString('ko-KR') : v.toFixed(digits)) + rest; });
+    return node;
+  }
+  const fill = (node, key, ratio) => { tween(key, Math.min(1, Math.max(0, ratio)), v => { node.style.transform = `scaleX(${v.toFixed(4)})`; }); return node; };
+  return {reduce, EASE, play, stagger, flip, swap, bump, off, count, fill};
 })();
