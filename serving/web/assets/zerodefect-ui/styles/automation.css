@@ -85,3 +85,9 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Worker 상세 실행 영역 간격 */
+#panel-automation .op-grid > .card > button + h3 {
+  margin-top: 24px;
+  margin-bottom: 14px;
+}
