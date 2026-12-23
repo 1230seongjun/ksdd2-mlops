@@ -1,4 +1,3 @@
-/* TX03~06 실시간 이미지 검사 · 생산라인 관리 · 라인 배정. 토큰만 사용, 그림자 없음 (DESIGN.md). */
 #panel-inspect { display:block; min-width:0; }
 #integrated-inspection { display:grid; gap:var(--space-3); margin-bottom:var(--space-4); }
 #integrated-inspection h3, .line-manage h3 { margin:0; font-size: var(--fs-section); }
@@ -13,7 +12,6 @@
 #ii-line-find { flex-wrap:nowrap; gap:var(--space-2); }
 #ii-line-find input { width:160px; }
 
-/* 상태 배지: 의미별 상태색 토큰 */
 .badge[data-tone="normal"] { color:var(--normal-ink); background:var(--normal-bg); }
 .badge[data-tone="defect"] { color:var(--defect-ink); background:var(--defect-bg); }
 .badge[data-tone="untyped"] { color:var(--untyped-ink); background:var(--untyped-bg); }
@@ -31,7 +29,7 @@
 .ii-viewer.editing svg { pointer-events:auto; cursor:crosshair; }
 .ii-viewer #ii-image[hidden] + svg { display:none; }
 .ii-viewer rect { fill:none; stroke:var(--defect-ink); stroke-width:2; vector-effect:non-scaling-stroke; }
-/* 결함 박스 (V8): AI 원본 = 선명한 빨간 실선 + 어두운 외곽선(밝은 · 어두운 결함 모두에서 보임), 편집 불가.
+/* 결함 박스: AI 원본 = 선명한 빨간 실선 + 어두운 외곽선(밝은 · 어두운 결함 모두에서 보임), 편집 불가.
    작업자 = 파란 실선 + 옅은 채움, 선택 = 굵게 + 모서리 손잡이. 색 외에 라벨 글자(AI · 작업자)로도 구분한다 */
 .ii-viewer rect.box-halo { stroke:rgb(10 14 22 / .78); stroke-width:5; pointer-events:none; }
 .ii-viewer rect.box-ai { stroke:var(--box-ai); stroke-width:2.5; pointer-events:none; }
@@ -66,7 +64,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
 .checkline { display:inline-flex; gap:var(--space-1); align-items:center; }
 
-/* 생산라인 관리 */
 .line-manage { display:grid; gap:var(--space-3); }
 .lm-form { align-items:flex-end; gap:var(--space-2); flex-wrap:wrap; }
 .lm-form label { display:grid; gap:var(--space-1); }
@@ -75,7 +72,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 
 @media (max-width:560px) { #ii-line-find { flex-wrap:wrap; } .ii-status { margin-left:0; } }
 
-/* TX07~09 검사 이력 요약 · 상세 판정 / TX08 수동 입력 */
 .hr-summary { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:var(--space-2); margin-block:var(--space-3); }
 .hr-metric { border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-3); display:grid; gap:2px; background:var(--surface); }
 .hr-metric small { color:var(--muted); }
@@ -97,7 +93,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 #manual-fit { margin-bottom:var(--space-2); }
 @media (max-width:700px) { .hr-summary { grid-template-columns:repeat(2, minmax(0, 1fr)); } .hr-grid { grid-template-columns:minmax(0, 1fr); } }
 
-/* ---- UI 마감: 검사 이력 필터 · 표 · 상세 ---- */
 #history-search { display:grid; grid-template-columns:repeat(auto-fill, minmax(10rem, 1fr)); gap:var(--space-2) var(--space-3); align-items:end; }
 #history-search > label, #history-period { min-width:0; flex:none; }
 #history-period summary { min-height:var(--control-height); }
@@ -122,7 +117,7 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 #history-table th:nth-child(3) { width:4rem; }
 #history-table th:nth-child(4), #history-table th:nth-child(5) { width:3.75rem; }
 #history-table th:nth-child(6) { width:4.75rem; }
-#history-table th:nth-child(7), #history-table th:nth-child(8) { width:4.5rem; }   /* 판정자 · 작업자 (원본은 파일명 칸으로 통합) */
+#history-table th:nth-child(7), #history-table th:nth-child(8) { width:4.5rem; }
 /* 머리글 고정: 표가 작업 영역에 다 들어가는 폭에서만 (가로 스크롤 상자 안에서는 sticky 가 페이지 기준으로 붙지 않음).
    top 은 실제 머리글 높이(console-shell.js 가 --console-header-height 를 측정해 갱신) */
 @container workspace (min-width: 860px) {
@@ -139,7 +134,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .hr-more .history-detail-card { padding:var(--space-2) 0; }
 .hr-more .history-detail-grid { gap:var(--space-2); }
 
-/* ---- UI 마감: 수동 이미지 검사 ---- */
 .mi-model { margin:0 0 var(--space-2); font-size: var(--fs-label); color:var(--ink); font-weight:600; overflow-wrap:anywhere; }
 #drop-zone.mi-intake { padding:var(--space-2); display:grid; gap:var(--space-2); }
 #drop-zone .mi-buttons { display:flex; flex-wrap:wrap; gap:var(--space-1); }
@@ -155,7 +149,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .mi-advanced > * + * { margin-top:var(--space-2); }
 .mi-advanced button { width:100%; }
 .mc-video { max-width:100%; }
-/* 처음(이미지 없음): 이미지 추가와 맞춤 선택만 가운데. 이미지를 넣으면 목록 | 이미지 + 판정 상세 */
 .manual-dialog:has(#manual-inspection-layout[data-empty="true"]) { width:min(600px, calc(100vw - 32px)); }
 #manual-inspection-layout[data-empty="true"] { grid-template-columns:minmax(0, 1fr); }
 #manual-inspection-layout[data-empty="true"] > :not(.side), #manual-inspection-layout[data-empty="true"] :is(.inspection-heading, #manual-model, #clear-button, #manual-advanced, #inspection-left),
@@ -189,7 +182,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 }
 @container workspace (max-width: 639px) { #inspection-center #viewer-empty { height:160px; } }
 
-/* TX17 모니터링 > 시스템 상태: 기존 hr-metric · badge · 표 토큰 재사용, 장식 없음 */
 .sm { display:grid; gap:var(--space-3); margin-top:var(--space-3); }
 .sm > * { min-width:0; }   /* 넓은 표 · 그래프는 안쪽 스크롤로 (화면 전체가 가로로 밀리지 않게) */
 .sm h4 { margin:0; font-size: var(--fs-section); }
@@ -205,7 +197,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .sm-table th, .sm-table td { padding:var(--space-2); border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
 .sm-table td:last-child { white-space:normal; overflow-wrap:anywhere; }
 
-/* TX04 후속 계정 관리: 검색 · 필터 · 표 (기존 토큰) */
 .acc-filter { display:grid; grid-template-columns:repeat(auto-fill, minmax(11rem, 1fr)); gap:var(--space-2) var(--space-3); margin-block:var(--space-2); }
 .acc-filter label { display:grid; gap:4px; min-width:0; }
 .acc-scroll { overflow-x:auto; max-width:100%; }
@@ -213,14 +204,12 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .acc-table th, .acc-table td { padding:var(--space-2); border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
 #profile-lines { display:block; max-width:16rem; white-space:normal; overflow-wrap:anywhere; }
 
-/* TX09 후속 재학습: 모델 · 데이터 · 비교 (시스템 상태 표 스타일 재사용) */
 #training-insight { align-items:start; }
 #training-insight .ii-keyval { margin-bottom:var(--space-2); }
 #training-insight h4, #training-compare h4 { margin:var(--space-3) 0 var(--space-1); font-size: var(--fs-body); }
 .tr-policy { margin:var(--space-1) 0 0; padding-left:var(--space-5); display:grid; gap:var(--space-1); font-size: var(--fs-label); }
 #training-compare { display:grid; gap:var(--space-2); margin-bottom:var(--space-3); }
 
-/* 모니터링 운영 콘솔: 리소스 · 토폴로지 · 로그 (기존 표 · 배지 · 테두리 토큰) */
 .rm-sources { display:flex; flex-wrap:wrap; gap:var(--space-2) var(--space-4); align-items:center; }
 .rm-layout { display:grid; gap:var(--space-4); grid-template-columns:minmax(0, 1fr); }
 @container workspace (min-width:1040px) { .rm-layout { grid-template-columns:minmax(0, 1fr) minmax(18rem, 22rem); } }
@@ -243,7 +232,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .sm-table td.lg-line { white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono, monospace); font-size: var(--fs-caption); }
 .gf-bar { gap:var(--space-3); align-items:end; margin-bottom:var(--space-2); flex-wrap:wrap; }
 
-/* 파이프라인 흐름 (모니터링 > 파이프라인): KPI 6개 + 단계 노드 · 연결선. 색은 상태 표현에만 쓴다 */
 .pl-kpis { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:var(--space-2); }
 .pl-kpis .hr-metric strong { font-size: var(--fs-heading); }
 .hr-metric strong[data-tone=""] { color:var(--muted); font-size: var(--fs-section); }
@@ -271,7 +259,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
   .pl-flow { grid-template-columns:minmax(0, 1fr); gap:var(--space-2); }
 }
 
-/* 인프라 (클러스터 배치 · 네트워크 · 목록): 상태는 data-* 로, 색은 기존 상태 토큰만 사용 */
 .ix-icon { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
 .ix-kpis { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:var(--space-2); }
 .ix-kpis .hr-metric .rm-usage meter { width:100%; }
@@ -302,7 +289,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .ix-pvc { display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap; text-align:left; padding:var(--space-2); border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface-subtle); color:var(--ink); min-width:0; }
 .ix-pvc > span { flex:1; min-width:0; overflow-wrap:anywhere; }
 .ix-pvc[data-problem="true"] { border-color:var(--defect-ink); }
-/* 선택 강조: 연결된 것은 파란 테두리, 나머지는 흐리게 */
 [data-related="false"]:is(.ix-pod, .ix-node, .ix-pvc, li) { opacity:.45; }
 [data-related="true"]:is(.ix-pod, .ix-pvc, li) { outline:2px solid var(--blue); outline-offset:1px; }
 [aria-current="true"]:is(.ix-pod, .ix-node, .ix-pvc, li) { outline:3px solid var(--blue); outline-offset:1px; }
@@ -322,7 +308,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .ix-gnode:focus-visible circle { stroke:var(--focus); stroke-width:3; }
 
 #rm-detail h4 { display:flex; align-items:center; gap:var(--space-1); }
-/* 장애·복구 */
 .pl-impact { color:var(--untyped-ink); }
 .pl-stage[data-impacted="true"] { border-style:dashed; border-color:var(--untyped-ink); }
 @container workspace (max-width:900px) {
@@ -330,7 +315,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 }
 #rm-spof td:last-child { min-width:16rem; }
 
-/* 실시간 검사 작업대: 요약 · 라인 Popover · 이미지 뷰어와 판정 · 최근 이미지 스트립 · 판정 대기열 */
 .ii-actions { gap:var(--space-2); }
 .ii-anchor { position:relative; }
 .ii-line-toggle { font-weight:600; }
@@ -371,11 +355,10 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .ii-shot-pic { display:grid; place-items:center; height:46px; overflow:hidden; border:2px solid var(--hue); border-radius:var(--radius-sm); background:var(--viewer-bg); } .ii-shot-pic img { width:100%; height:100%; object-fit:cover; }
 .ii-flow-shots button > span:last-child { display:grid; min-width:0; } .ii-flow-shots b { color:var(--hue); font-size:var(--fs-caption); white-space:nowrap; } .ii-flow-shots small { color:var(--muted); font-size:var(--fs-caption); font-variant-numeric:tabular-nums; white-space:nowrap; }
 @media (max-width:1400px) { #integrated-inspection > .ii-flow { grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr); gap:var(--space-3); } .ii-belt { grid-template-columns:66px minmax(0, 1fr) minmax(0, 136px) 70px; gap:6px; } .ii-flow-res { gap:0 9px; } }
-@media (min-width:1101px) and (max-width:1500px) { .ii-flow-now { display:none; } .ii-flow-res { flex-wrap:nowrap; } }   /* 대기 · 검사 중은 벨트의 상자로 보인다 */
+@media (min-width:1101px) and (max-width:1500px) { .ii-flow-now { display:none; } .ii-flow-res { flex-wrap:nowrap; } }
 @media (max-width:1100px) { #integrated-inspection > .ii-flow { grid-template-columns:minmax(0, 1fr); gap:var(--space-2); } }
 @media (max-width:680px) { .ii-belt { grid-template-columns:66px minmax(0, 1fr) 70px; } .ii-belt:is([data-hue=""], :not([data-hue])) .ii-belt-text { display:none; } .ii-belt:not([data-hue=""]) { grid-template-columns:66px minmax(0, 1fr) max-content; } .ii-belt:not([data-hue=""]) .ii-belt-left { display:none; } .ii-flow-now { margin-left:0; } }
 @media (prefers-reduced-motion:reduce) { .ii-belt[data-run] .ii-belt-run { animation:none; } }
-/* 검사 작업대 3열: 목록(판정 대기 | 최근 검사) · 이미지 · 판정. DOM · 키보드 순서와 같다. 각 열은 같은 높이의 카드이며 목록은 열 안에서 스크롤한다 */
 .ii-views { display:none; gap:var(--space-1); }
 .ii-views button { flex:1 1 0; padding:6px 8px; border-color:var(--line); font-size: var(--fs-label); }
 .ii-views button[aria-pressed="true"] { border-color:var(--blue); background:var(--blue-soft); color:var(--blue-ink); }
@@ -387,7 +370,7 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .ii-tabs { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-1); flex:0 0 auto; }
 .ii-tabs button { padding:8px; border-color:var(--line); } .ii-tabs b { margin-inline-start:4px; font-variant-numeric:tabular-nums; }
 #integrated-inspection .ii-tabs button[aria-pressed="true"], .ii-pick label:has(input:checked) { border-color:var(--blue); background:var(--blue-soft); color:var(--blue-ink); }
-.ii-queue #ii-queue-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }   /* 이름과 건수는 위 단추에 있다 */
+.ii-queue #ii-queue-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .ii-queue-tools { flex:1; justify-content:space-between; } .ii-queue-tools > * { flex:0 0 auto; }
 .ii-step { display:inline-flex; gap:var(--space-1); } .ii-step[hidden] { display:none; } .ii-step button { width:auto; padding:5px 12px; }
 .ii-pick { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-2); min-width:0; margin:0; padding:0; border:0; }
@@ -419,14 +402,13 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .ii-recent-col .ii-filters button { padding:3px 7px; font-size: var(--fs-caption); }
 .ii-queue-list { flex:1 1 auto; display:grid; gap:var(--space-1); align-content:start; overflow:auto; min-height:0; }
 /* 대기열 · 최근 검사: 중립 표면 + 얇은 테두리. 상태는 작은 배지(텍스트)로만, 선택 항목만 파란 테두리 + 옅은 배경.
-   왼쪽 강조선 · 그림자는 쓰지 않는다 (V8: 반복 강조가 경고 피로를 만들고 선택 표시와 겹쳤다). Hover(배경) 와 키보드 포커스(링)는 따로 보인다 */
+   왼쪽 강조선 · 그림자는 쓰지 않는다 (반복 강조가 경고 피로를 만들고 선택 표시와 겹쳤다). Hover(배경) 와 키보드 포커스(링)는 따로 보인다 */
 .ii-queue-item { display:grid; gap:2px; width:100%; text-align:left; padding:var(--space-2); border:1px solid var(--card-border, var(--line)); border-radius:var(--radius-sm); background:var(--surface); color:var(--ink); font-weight:400; box-shadow:none; }
 .ii-queue-item:hover { background:var(--surface-hover); }
 .ii-queue-item b { font-weight:600; overflow-wrap:anywhere; }
 .ii-queue-item small { color:var(--muted); font-variant-numeric:tabular-nums; }
 .ii-queue-item[aria-pressed="true"] { border-color:var(--blue); background:var(--blue-soft); box-shadow:inset 0 0 0 1px var(--blue); }
 :is(.ii-queue-item, .ii-thumb):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
-/* 수동 이미지 검사 대화상자 (기존 화면 DOM 그대로) */
 .manual-dialog { container:workspace / inline-size; width:min(1280px, calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:0; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--bg); color:var(--ink); overflow:auto; }
 .manual-dialog::backdrop { background:var(--scrim); }
 .manual-head { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:flex-start; gap:var(--space-3); padding:var(--space-3) var(--space-4); border-bottom:1px solid var(--line); background:var(--surface); }
@@ -437,7 +419,7 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 @media (max-height:800px) and (min-width:761px) { .ii-pick#ii-label label { min-height:33px; } .ii-pick label { min-height:28px; } .ii-decision .ii-verdict { min-height:28px; padding-block:0; font-size:var(--fs-title); } #integrated-inspection { margin-bottom:0; } #integrated-inspection > .ii-flow { padding-block:4px; } .ii-belts { gap:1px; } .ii-belt { height:calc(17px * var(--text-scale, 1)); } .ii-belt-track { height:14px; } .ii-belt-wait, .ii-belt-done { top:0; } .ii-work { --ii-col-h:clamp(350px, calc(100dvh - var(--console-header-height) - 300px - var(--ii-notice, 0px)), 1000px); } }
 @media (min-width:761px) { .ii-work[data-list="queue"] [data-col="recent"], .ii-work[data-list="recent"] [data-col="queue"] { display:none; } }
 @media (max-width:1100px) { .ii-work { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); } .ii-lists { grid-column:1 / -1; height:300px; } }
-@media (max-width:760px) {   /* 전환 버튼으로 한 영역씩 */
+@media (max-width:760px) {
   .ii-views { display:flex; }
   .ii-work { grid-template-columns:minmax(0, 1fr); }
   .ii-work > .ii-col { height:auto; overflow:visible; }
@@ -449,7 +431,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
   .ii-pop { right:auto; left:0; }
 }
 @media (prefers-reduced-motion: reduce) { .ii-pop, .manual-dialog[open] { animation:none; } }
-/* 계정 관리: 계정 목록이 주 화면, 계정 발급 · 라인 설정 · 라인 배정 · 사용자 상세는 대화상자 */
 #panel-invite .acc-head { display:flex; justify-content:space-between; align-items:center; gap:var(--space-3); flex-wrap:wrap; margin-bottom:var(--space-3); }
 #panel-invite .acc-head h3 { margin:0; }
 .acc-actions, .acc-manage, .acc-dialog-foot { display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; }
@@ -471,7 +452,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .acc-checks { display:grid; gap:var(--space-2); }
 .acc-checks .checkline { gap:var(--space-2); }
 .acc-dialog-foot { justify-content:flex-end; margin-top:var(--space-3); }
-/* 확인 대화상자 (line-admin.js confirmAction): 라인 정지 · 활성 변경 · 배정 해제 */
 .acc-dialog.zd-confirm { width:min(440px, calc(100vw - 32px)); background:var(--surface); }
 .zd-confirm h2 { margin:0 0 var(--space-2); font-size: var(--fs-title); }
 .zd-confirm-body p { margin:0 0 var(--space-2); color:var(--ink); overflow-wrap:anywhere; }
@@ -483,7 +463,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .acc-detail dd { margin:0; overflow-wrap:anywhere; }
 #user-detail-actions { margin-top:0; padding-top:var(--space-3); border-top:1px solid var(--line); justify-content:flex-start; }
 #user-detail-actions .hint { margin:0; }
-/* 계정 발급: 왼쪽 = 발급 방법 · 입력 · 결과, 오른쪽 = 발급 내역. 카드를 겹치지 않고 세로 구분선만 쓴다. 좁으면 위아래로 쌓는다 */
 .issue-layout { display:grid; grid-template-columns:minmax(0, 1fr); gap:var(--space-5); }
 .issue-main, .issue-history { min-width:0; }
 .issue-main { display:grid; align-content:start; gap:var(--space-4); }
@@ -524,7 +503,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 @container accdialog (max-width:480px) { .acc-detail { grid-template-columns:minmax(0, 1fr); } .acc-detail dd { margin-bottom:var(--space-2); } }
 .acc-dialog[open] { animation:zd-toast-in var(--motion-component) var(--ease-enter); }
 @media (prefers-reduced-motion: reduce) { .acc-dialog[open] { animation:none; } }
-/* 재학습: 상단 새 학습 버튼 → 학습 설정 대화상자, 본문은 모델 현황 · 진행 → 성능 비교 · 이력 → 학습 데이터 */
 #panel-training .tr-head { display:flex; justify-content:space-between; align-items:center; gap:var(--space-3); flex-wrap:wrap; margin-bottom:var(--space-3); }
 #panel-training .tr-head .hint { margin:0; flex:1 1 28em; }
 #panel-training .tr-head button { flex:0 0 auto; width:auto; margin:0; }
@@ -536,7 +514,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 #training-dialog #training-dialog-feedback { margin:var(--space-3) 0 0; }
 #training-dialog #training-dialog-feedback:empty { display:none; }
 
-/* ---- 검사 이력 (후속): 한 줄 필터(고급 · 기간은 Popover) · 한 줄 통계 · 전체 폭 표 · 행을 고른 뒤에만 상세 ---- */
 #panel-history #history-search { display:flex; flex-wrap:wrap; align-items:end; gap:var(--space-2); }
 #panel-history #history-search > label { flex:1 1 8rem; max-width:11rem; }
 #panel-history #history-search > .history-filename-filter { flex:1.4 1 10rem; max-width:15rem; }
@@ -572,7 +549,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
   #panel-history .hf-advanced-fields #history-scores { grid-template-columns:repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); }
   #panel-history .hf-advanced-fields :is(select, input, output) { min-width:0; max-width:100%; }
 }
-/* V8 판정 상태 기준 (대기열 머리의 '상태 기준' · 코드로 확인한 정의만) */
 .ii-queue-tools { gap:var(--space-1); flex-wrap:nowrap; }
 .ii-terms-btn { font-size: var(--fs-caption); white-space:nowrap; }
 .ii-terms { position:fixed; z-index:40; top:0; left:0; width:min(24rem, calc(100vw - 32px)); max-height:min(70vh, 30rem); overflow:auto; padding:var(--space-3); border:1px solid var(--card-border, var(--line)); border-radius:var(--radius-md); background:var(--glass-strong, var(--surface)); box-shadow:var(--shadow-overlay); }
@@ -583,7 +559,7 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .ii-terms dd { margin:0; color:var(--ink-2, var(--ink)); font-size: var(--fs-label); line-height:1.45; }
 .ii-terms .hint { margin:0; font-size: var(--fs-caption); }
 
-/* 처리 영향 배너 (V8): 상태 점 + 제목 + 업무 영향 문장. 색만으로 구분하지 않도록 제목 글자에 상태를 적는다. 시연은 점선 + '시연 · 가상' */
+/* 처리 영향 배너: 상태 점 + 제목 + 업무 영향 문장. 색만으로 구분하지 않도록 제목 글자에 상태를 적는다. 시연은 점선 + '시연 · 가상' */
 .ii-impact { display: grid; gap: 6px; }
 .ii-impact[hidden] { display: none; }
 .ii-impact-item { --tone: var(--blue-ink); --tone-bg: var(--blue-soft); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 12px;
@@ -599,7 +575,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .ii-impact-item[data-level="info"] { --tone: var(--muted); --tone-bg: var(--surface-subtle); }
 .ii-impact-item[data-sim] { border-style: dashed; border-width: 1.5px; }
 
-/* CSV 내보내기 Popover (V8): 범위 · 열 선택. 표 위에 고정 위치로 띄워 레이아웃을 밀지 않는다 */
 .hr-export { position: fixed; z-index: 45; width: min(420px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; display: grid; gap: 10px; padding: 14px;
   border: 1px solid var(--input-line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px -12px rgb(16 24 40 / .28); }
 .hr-export[hidden] { display: none; }
@@ -622,7 +597,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .hr-pick, .hr-pick-all { width: 16px; height: 16px; margin: 0 6px 0 0; vertical-align: -3px; accent-color: var(--blue); }
 .hr-pick-count { align-self: center; }
 
-/* ---- 검사 이력: 완료 결과 조회 화면 (2026-12-23) ---- */
 .hf-period { display:grid; gap:4px; flex:0 0 auto; }
 .hf-label { font-size:var(--fs-label); font-weight:600; }
 .hf-quick { display:inline-flex; height:var(--control-height); border:1px solid var(--input-line); border-radius:var(--radius-sm); overflow:hidden; background:var(--surface); }
@@ -639,15 +613,13 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 #panel-history .hr-bar .hr-metric small:last-child { display:inline; }
 #panel-history .hr-bar .hr-metric strong { font-size:var(--fs-title); }
 .hr-changed { margin-left:6px; color:var(--blue-ink); font-size:var(--fs-caption); font-weight:600; }
-/* 넓은 화면: 남는 폭을 파일명 한 칸이 다 갖지 않게 나눈다 */
 #history-table th:nth-child(2) { width:17%; } #history-table th:nth-child(3) { width:9%; } #history-table th:nth-child(4) { width:9%; }
 #panel-history #history-table th:nth-child(5) { width:8.6rem; } #history-table th:nth-child(6), #history-table th:nth-child(7), #history-table th:nth-child(8) { width:10%; }
 #history-layout:has(#history-detail-data:not([hidden])) #history-table { min-width:0; }
-#history-layout:has(#history-detail-data:not([hidden])) #history-table :is(th, td):nth-child(8) { display:none; }   /* 접수 계정은 상세에 있다 */
+#history-layout:has(#history-detail-data:not([hidden])) #history-table :is(th, td):nth-child(8) { display:none; }
 #history-layout:has(#history-detail-data:not([hidden])) #history-table th:nth-child(2) { width:10rem; }
 #history-layout:has(#history-detail-data:not([hidden])) #history-rows tr:has(.history-view-button[aria-pressed="true"]) td:nth-child(7) { box-shadow:inset -2px 2px 0 var(--blue), inset 0 -2px 0 var(--blue); }
 @media (min-width:1101px) and (min-height:640px) {
-  /* 조건 · 목록 · 상세가 한 화면에 있고 목록만 스크롤된다 */
   #panel-history #history-layout { --hr-h:max(440px, calc(100dvh - var(--console-header-height) - 274px)); align-items:stretch; }
   #panel-history #history-list { display:flex; flex-direction:column; height:var(--hr-h); }
   #panel-history #history-table-scroll { position:relative; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
@@ -670,7 +642,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .hr-changes li::before { content:""; position:absolute; left:0; top:6px; width:9px; height:9px; border-radius:50%; background:var(--blue); }
 .hr-changes li:not(:last-child)::after { content:""; position:absolute; left:4px; top:17px; bottom:-4px; width:1px; background:var(--input-line); }
 .hr-step { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px var(--space-2); } .hr-step time { color:var(--muted); font-size:var(--fs-caption); font-variant-numeric:tabular-nums; }
-/* 상세를 연 좁은 화면: 표는 찾는 데 필요한 열만 남긴다 (나머지는 상세에 있다) */
 @container workspace (min-width:900px) and (max-width:1240px) {
   #history-layout:has(#history-detail-data:not([hidden])) #history-table :is(th, td):is(:nth-child(4), :nth-child(6), :nth-child(7)) { display:none; }
   #history-layout:has(#history-detail-data:not([hidden])) #history-rows tr:has(.history-view-button[aria-pressed="true"]) td:nth-child(5) { box-shadow:inset -2px 2px 0 var(--blue), inset 0 -2px 0 var(--blue); }

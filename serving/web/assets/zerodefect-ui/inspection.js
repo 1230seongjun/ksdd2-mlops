@@ -1,4 +1,3 @@
-
   function formatInspectionBox(box) {
     const values = Array.isArray(box) ? box : [box?.x, box?.y, box?.w, box?.h];
     if (values.length !== 4 || !values.every(Number.isFinite)) return "—";
@@ -68,8 +67,6 @@
 
     const bucketLabel = (id) => id === "review" ? "재검토" : BUCKETS.find((b) => b.id === id)?.label ?? "유형 없음";
 
-    // ---------- 그리기 ----------
-    // 결함 박스 색상 설정
     const BOX_COLOR = "#F59E0B";
     const BOX_OUTLINE = "#171717";
 
@@ -132,7 +129,6 @@
       item.badge.textContent = item.state === "done" ? bucketLabel(item.bucket) : text;
     }
 
-    // ---------- 상세 보기 ----------
     function verdictMessage(item) {
       if (!item) return items.length ? "선택 이미지 없음" : "검사 이미지 없음";
       if (item.state === "ready") return "검사 대기";
@@ -504,7 +500,6 @@
       return renderViewer();
     }
 
-    // ---------- 리스트와 필터 ----------
     function matches(item, filter) {
       if (item.reviewDismissed) return false;
       if (filter === "review") return inReview(item);
@@ -625,7 +620,6 @@
     }
 
     function syncControls() {
-      // 이미지가 없으면 이미지 추가만 가운데에 둔다. 넣으면 목록 · 이미지 · 판정 상세를 펼친다
       const layout = $("manual-inspection-layout"), empty = !items.length;
       if (layout.dataset.empty !== String(empty)) {
         const opened = layout.dataset.empty === "true";
@@ -663,7 +657,6 @@
       }
     }
 
-    // ---------- 파일 추가 ----------
     function makeItem(file, key) {
       const item = { key, file, state: "ready", reason: "", data: null, bucket: null };
 
@@ -701,7 +694,7 @@
       }
 
       try {
-        // TX08: 크기가 다르면 선택한 방식으로 184×597 전처리 (#manual-fit, 기본 중앙 자르기). "원본 크기만"이면 기존 크기 오류 처리
+        // 크기가 다르면 선택한 방식으로 184×597 전처리 (#manual-fit, 기본 중앙 자르기). "원본 크기만"이면 기존 크기 오류 처리
         const fit = fitMode;
         if ((bitmap.width !== WIDTH || bitmap.height !== HEIGHT) && fit !== "strict") {
           item.file = await fitImage(bitmap, fit, item.file);
@@ -739,7 +732,6 @@
       return new File([blob], original.name.replace(/\.[^.]+$/, "") + ".png", {type: "image/png", lastModified: original.lastModified});
     }
 
-    // 폴더 · 카메라 · 웹캠 입력 (manual-capture.js)
     window.addEventListener("manual-files", event => addFiles(event.detail));
 
     function isImageFile(file) {
@@ -835,7 +827,7 @@
       applyFilter();
       syncControls();
 
-      if (!selected && items.length) select(items[0]);   // 넣자마자 이미지와 판정 상세를 보여 준다
+      if (!selected && items.length) select(items[0]);
       if (items.length) {
         setStatus("");
       } else {
@@ -941,7 +933,6 @@
       setStatus(`${count}장 삭제됨`);
     }
 
-    // ---------- 검사 ----------
     function normalize(data) {
       if (
         typeof data.is_anomaly !== "boolean" ||
@@ -1207,7 +1198,6 @@
       }
     }
 
-    // ---------- 모델 정보 ----------
     // 기본은 운영 모델(@champion, 모델 서버가 별칭 변경을 따라 교체). 고급 설정에서 두 버전을 모두 고르면 그 버전으로 검사
     function selectedModelChoice() {
       const { detector, classifier } = chosenVersions;
@@ -1475,7 +1465,6 @@
         syncControls();
       }
     });
-    // ---------- 시작 ----------
     $("pick-files").addEventListener("click", () => $("files").click());
 
     async function handlePickedImages(event) {

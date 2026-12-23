@@ -1,4 +1,3 @@
-
 (() => {
   const storageKey = "zerodefect.text-size";
   const sizes = [80, 90, 100, 110, 120, 130, 140, 150];

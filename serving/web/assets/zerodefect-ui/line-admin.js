@@ -1,4 +1,4 @@
-// TX04 관리자 화면: 계정 관리 > 라인 설정 대화상자(#panel-lines: 등록 · 이름 변경 · 정지 · 재개 · 활성)와
+// 관리자 화면: 계정 관리 > 라인 설정 대화상자(#panel-lines: 등록 · 이름 변경 · 정지 · 재개 · 활성)와
 // 계정 목록의 사용자별 라인 배정 대화상자(#assign-dialog). 대화상자 열기 · 닫기 · 포커스 복귀는 session.js 의 ZeroDefectAccounts 가 맡는다.
 (() => {
   const {$, el} = window.ZeroDefectDom;
@@ -10,7 +10,6 @@
     return data;
   }
 
-  // ---------------------------------------------------------------- 확인 대화상자
   // 라인 정지 · 재개 · 활성 변경 · 배정 해제처럼 작업자 화면에 바로 영향을 주는 조작은 한 번 더 확인한다.
   // 라인 설정 대화상자 위에 겹쳐 열리며(top layer), Esc · 취소는 이 확인창만 닫고 포커스를 누른 버튼으로 돌려준다
   const confirmDialog = el('dialog', {className: 'acc-dialog zd-confirm'});
@@ -26,11 +25,10 @@
     confirmOk.textContent = ok; confirmOk.className = danger ? 'danger' : 'primary';
     confirmDialog.returnValue = '';
     confirmDialog.showModal();
-    confirmCancel.focus();   // 기본 포커스는 안전한 쪽(취소)
+    confirmCancel.focus();
     return new Promise(resolve => confirmDialog.addEventListener('close', () => { resolve(confirmDialog.returnValue === 'ok'); opener?.focus(); }, {once: true}));
   }
 
-  // ---------------------------------------------------------------- 생산라인 관리
   let registry = [];
   async function loadLines(message) {
     $('lm-status').textContent = '불러오는 중';
@@ -44,7 +42,6 @@
     } catch (error) { $('lm-status').textContent = error.message; }
   }
 
-  // 목업 V6: 요약(전체 · 가동 가능 · 정지) + 라인 표 + 선택한 라인 상세(정지 · 재개 · 활성 변경). 값은 /api/lines/registry 그대로
   let selectedCode = null;
   // 입력 방식: 시뮬레이터 설정(lines.json mode · LINE_INPUT_DIR · LINE_ASYNC)으로 정해지고 지금은 서버가 알 수 없다 (상태 파일은 시뮬레이터 컨테이너 안에만 있음).
   // 서버가 effective_mode 를 주는 경우에만 표시하고, 없으면 '확인 불가' (추정 표시 금지)
@@ -130,7 +127,7 @@
     button.disabled = true;
     try {
       await loadLines(await work());
-      window.dispatchEvent(new Event('account-assignments-changed'));   // 라인 이름 · 활성 변경을 계정 목록의 배정 라인에도 반영
+      window.dispatchEvent(new Event('account-assignments-changed'));
     } catch (error) { $('lm-status').textContent = error.message; button.disabled = false; }
   }
 
@@ -146,8 +143,6 @@
   });
   $('lm-refresh').onclick = () => loadLines();
 
-  // ---------------------------------------------------------------- 사용자별 라인 배정
-  // 계정 목록(/api/auth/users)의 사용자 1명을 받아 활성 라인 체크 목록을 그리고, 저장은 기존 PUT /api/lines/assignments/{id}
   let assignUser = null;
   async function assign(user, opener) {
     if (!user || user.role !== 'worker' || !user.is_active) return;
@@ -189,12 +184,11 @@
       await api('PUT', `/api/lines/assignments/${user.id}`, {lines});
       if (assignUser !== user) return;
       $('assign-dialog').close();
-      window.dispatchEvent(new Event('account-assignments-changed'));   // session.js 가 계정 목록을 다시 읽는다
+      window.dispatchEvent(new Event('account-assignments-changed'));
     } catch (error) { $('assign-status').textContent = error.message; save.disabled = false; }
   });
   $('assign-dialog').addEventListener('close', () => { assignUser = null; });
 
-  // 라인 설정 대화상자가 열릴 때만 라인 목록을 불러온다 (#panel-lines hidden 을 대화상자 상태와 맞춘다)
   const settings = $('line-settings-dialog');
   settings.addEventListener('account-dialog-open', () => { $('panel-lines').hidden = false; });
   settings.addEventListener('close', () => { $('panel-lines').hidden = true; $('lm-form').reset(); });

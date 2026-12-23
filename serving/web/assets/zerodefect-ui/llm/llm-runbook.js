@@ -54,11 +54,11 @@ window.ZeroDefectRunbook = (() => {
           chip.title = m; chip.setAttribute('aria-label', `${labelOf(m)} 빼기`);
           return chip;
         }), add);
-        const rest = Object.entries(data.signals).filter(([m]) => !match.has(m) && (at.symptom_only || !data.symptoms.includes(m)));   // 반복 재시작은 원인이 아니라 증상
+        const rest = Object.entries(data.signals).filter(([m]) => !match.has(m) && (at.symptom_only || !data.symptoms.includes(m)));
         add.replaceChildren(el('option', {value: '', textContent: '+ 신호 고르기'}), ...rest.map(([m, label]) => el('option', {value: m, textContent: `${label} (${m})`})));
       };
       add.onchange = () => { if (add.value) { match.add(add.value); dirty = true; drawChips(); } };
-      steps.addEventListener('input', () => { checked.checked = false; });   // 조치를 바꾸면 다시 확인해야 한다
+      steps.addEventListener('input', () => { checked.checked = false; });
       const field = (label, node, hint) => el('label', {className: 'lb-field'}, el('b', {textContent: label}), hint ? el('small', {textContent: hint}) : '', node);
       drawChips();
       body.replaceChildren(field('오류 이름', name),
@@ -87,7 +87,7 @@ window.ZeroDefectRunbook = (() => {
       lock(true); say('처리 중입니다.');
       try {
         const {id} = await work();
-        dirty = false;   // 여기서부터는 서버에 반영됐다
+        dirty = false;
         data = await call();
         lock(false);
         pick(data.items.find(item => item.id === id) || data.items[0], true);

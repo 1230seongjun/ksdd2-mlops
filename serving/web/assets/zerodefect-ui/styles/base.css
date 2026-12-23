@@ -64,9 +64,6 @@ p { margin: 8px 0; }
 }
 .error { color: var(--defect-ink) !important; }
 
-
-
-/* Feedback follows actual disabled, busy and validation states. */
 button {
   transition: filter var(--motion-focus) var(--ease-change),
     background-color var(--motion-focus) var(--ease-change),

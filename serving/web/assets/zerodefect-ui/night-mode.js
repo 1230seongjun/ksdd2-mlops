@@ -1,5 +1,3 @@
-// 야간 모드 전환 (text-size.js 와 같은 방식: 머리말 버튼 + 브라우저에 저장)
-// 켜면 <html data-theme="night"> → night-mode.css 가 색을 바꾼다. 모니터링(Grafana) 패널은 주간에도 어두운 테마로 연다.
 // 저장된 값이 없으면 운영체제 설정(어두운 테마)을 따른다.
 (() => {
   const storageKey = "zerodefect.theme";
@@ -21,7 +19,6 @@
     if (frame.hasAttribute("src")) frame.src = frame.dataset.src;
   }
 
-  // 일반 · 야간 두 모드를 바로 보여 주는 전환 스위치 (role=switch, 켜짐 = 야간). 같은 버튼 · 같은 저장 키를 쓴다
   button.classList.add("theme-switch");
   button.setAttribute("role", "switch");
   button.setAttribute("aria-label", "야간 모드");
@@ -35,8 +32,6 @@
     button.title = night ? "일반 모드로 전환" : "야간 모드로 전환";
   }
 
-  // 전환 연출: View Transitions 로 스위치 위치에서 새 테마가 원형으로 번진다 (clip-path, 0.48초 · 1회성).
-  // 미지원 브라우저 · 모션 감소 · 백그라운드 탭에서는 즉시 바뀐다 (기능 동일)
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   function switchTheme() {
     const change = () => {

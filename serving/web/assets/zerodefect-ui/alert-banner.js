@@ -1,11 +1,7 @@
 // 알림함 (머리말 오른쪽 끝의 종). /api/alerts 를 30초마다 물어 새 알림 수를 종 위에 숫자로 쌓고, 새로 오면 종을 흔든다.
-// 종을 누르면 알림 목록(스크롤 상자)이 열리고, 다시 누르거나 바깥을 누르거나 Esc 로 닫는다.
 // 읽음: 알림을 하나씩 누르거나 "모두 읽음". 열고 닫기만 해서는 읽음이 되지 않는다 (숫자가 남는다).
 // 이동: 서버가 준 target(내부 탭 · 대상)이 있으면 알림을 누를 때 읽음 처리 후 그 화면 · 항목으로 간다 (session.js ZeroDefectNav).
-// 목록의 × 는 그 알림을 지운다 (상자는 열린 채로, 이 브라우저에 기억). 서버 쪽: serving/api/alerts.py
-// 새 알림이 오면 화면 오른쪽 위에 알림 묶음(접힌 한 장)이 잠깐 나온다: 활성 전체 건수 + 가장 최근 알림, 펼치면 전체 목록.
 // 묶는 기준 = 서버가 준 group(같은 규칙 · 같은 장애 지문). 규칙이나 대상이 다르면 따로 보인다. 종 목록은 묶지 않은 원본 그대로다.
-// 서버 연결 오류와 검사 화면의 입력 오류도 알림함에 표시한다.
 (() => {
   const POLL_MS = 30000;
   const FAILS_BEFORE_ALERT = 2;
@@ -13,45 +9,24 @@
   const LOCAL_ALERT_MINUTES = 10;
   const dismissedKey = "zerodefect.dismissed-alerts";
   const seenKey = "zerodefect.seen-alerts";
-  const MODEL = { ko: { anomaly: "이상 탐지", classifier: "결함 분류" }, en: { anomaly: "anomaly detection", classifier: "defect classification" } };
+  const MODEL = { anomaly: "이상 탐지", classifier: "결함 분류" };
   const MESSAGES = {
-    ko: {
-      title: "알림", close: "지우기", clearAll: "모두 지우기", readAll: "모두 읽음", empty: "알림이 없습니다",
-      bell: n => (n ? `알림, 새 알림 ${n}개` : "알림"),
-      defect_rate: d => `불량 비율 급증: 최근 ${d.minutes}분 검사 ${d.total}건 중 불량 ${d.defects}건 (${pct(d.rate)}%, 기준 ${pct(d.limit)}%)`,
-      business: d => `${d.title}: ${d.summary}`,
-      training: d => d.status === "succeeded"
-        ? `재학습 완료: ${MODEL.ko[d.model] ?? d.model}${d.version ? ` (등록 버전 v${d.version})` : ""}`
-        : `재학습 실패: ${MODEL.ko[d.model] ?? d.model}. 재학습 화면에서 로그를 확인하세요`,
-      model: () => "검사 모델을 불러오지 못했습니다. 관리자에게 알려 주세요",
-      connection: () => "검사 서버에 연결할 수 없습니다. 잠시 뒤 자동으로 다시 확인합니다",
-      size_error: d => `크기 오류 ${d.count}장 · ${d.width}×${d.height}px 이미지만 검사할 수 있습니다`,
-      review: d => `검토 요청: ${d.line} ${d.filename}${d.count > 1 ? ` 외 ${d.count - 1}건` : ""}`,
-      storage: d => `저장 공간 부족: ${d.mounts.join(", ")} 사용률 ${pct(d.ratio)}% (기준 ${pct(d.limit)}%)`,
-      incident: d => `장애 ${d.severity === "critical" ? "(심각)" : "(경고)"}: ${d.title}`,
-      stack: n => `활성 알림 ${n}건`, expand: "전체 보기", collapse: "접기", hide: "숨기기 (종 알림에는 남습니다)",
-      latest: (time, n) => `최근 ${time}${n > 1 ? ` · ${n}회 발생` : ""}`, acked: "담당자 확인", unread: "새 알림",
-      go: "관련 화면으로 이동", denied: "이 알림의 화면을 열 수 없습니다 (권한이 없거나 지원하지 않는 대상).",
-    },
-
-    en: {
-      title: "Alerts", close: "Remove", clearAll: "Clear all", readAll: "Mark all read", empty: "No alerts",
-      bell: n => (n ? `Alerts, ${n} new` : "Alerts"),
-      defect_rate: d => `Defect rate spike: ${d.defects} of ${d.total} inspections in the last ${d.minutes} min were defects (${pct(d.rate)}%, limit ${pct(d.limit)}%)`,
-      business: d => `${d.title}: ${d.summary}`,
-      training: d => d.status === "succeeded"
-        ? `Retraining finished: ${MODEL.en[d.model] ?? d.model}${d.version ? ` (registered as v${d.version})` : ""}`
-        : `Retraining failed: ${MODEL.en[d.model] ?? d.model}. Check the log on the Retraining tab`,
-      model: () => "The inspection model could not be loaded. Please tell an administrator",
-      connection: () => "Cannot reach the inspection server. It will be checked again automatically",
-      size_error: d => `Size error: ${d.count} image(s) · only ${d.width}×${d.height}px images can be inspected`,
-      review: d => `Review requested: ${d.line} ${d.filename}${d.count > 1 ? ` and ${d.count - 1} more` : ""}`,
-      storage: d => `Storage low: ${d.mounts.join(", ")} at ${pct(d.ratio)}% (limit ${pct(d.limit)}%)`,
-      incident: d => `Incident ${d.severity === "critical" ? "(critical)" : "(warning)"}: ${d.title}`,
-      stack: n => `${n} active alert${n > 1 ? "s" : ""}`, expand: "Show all", collapse: "Collapse", hide: "Hide (stays in the bell)",
-      latest: (time, n) => `Latest ${time}${n > 1 ? ` · ${n} times` : ""}`, acked: "Acknowledged", unread: "New",
-      go: "Open related screen", denied: "This alert's screen cannot be opened (no permission or unsupported target).",
-    },
+    title: "알림", close: "지우기", clearAll: "모두 지우기", readAll: "모두 읽음", empty: "알림이 없습니다",
+    bell: n => (n ? `알림, 새 알림 ${n}개` : "알림"),
+    defect_rate: d => `불량 비율 급증: 최근 ${d.minutes}분 검사 ${d.total}건 중 불량 ${d.defects}건 (${pct(d.rate)}%, 기준 ${pct(d.limit)}%)`,
+    business: d => `${d.title}: ${d.summary}`,
+    training: d => d.status === "succeeded"
+      ? `재학습 완료: ${MODEL[d.model] ?? d.model}${d.version ? ` (등록 버전 v${d.version})` : ""}`
+      : `재학습 실패: ${MODEL[d.model] ?? d.model}. 재학습 화면에서 로그를 확인하세요`,
+    model: () => "검사 모델을 불러오지 못했습니다. 관리자에게 알려 주세요",
+    connection: () => "검사 서버에 연결할 수 없습니다. 잠시 뒤 자동으로 다시 확인합니다",
+    size_error: d => `크기 오류 ${d.count}장 · ${d.width}×${d.height}px 이미지만 검사할 수 있습니다`,
+    review: d => `검토 요청: ${d.line} ${d.filename}${d.count > 1 ? ` 외 ${d.count - 1}건` : ""}`,
+    storage: d => `저장 공간 부족: ${d.mounts.join(", ")} 사용률 ${pct(d.ratio)}% (기준 ${pct(d.limit)}%)`,
+    incident: d => `장애 ${d.severity === "critical" ? "(심각)" : "(경고)"}: ${d.title}`,
+    stack: n => `활성 알림 ${n}건`, expand: "전체 보기", collapse: "접기", hide: "숨기기 (종 알림에는 남습니다)",
+    latest: (time, n) => `최근 ${time}${n > 1 ? ` · ${n}회 발생` : ""}`, acked: "담당자 확인", unread: "새 알림",
+    go: "관련 화면으로 이동", denied: "이 알림의 화면을 열 수 없습니다 (권한이 없거나 지원하지 않는 대상).",
   };
 
   let alerts = [];
@@ -82,17 +57,11 @@
     return Math.round(value * 1000) / 10;
   }
 
-  function text() {
-    return document.documentElement.lang.startsWith("en") ? MESSAGES.en : MESSAGES.ko;
-  }
-
-  // 공통 토스트 (5~6초 뒤 사라짐, 마우스 · 포커스가 올라가 있으면 멈춤). 모달이 열려 있으면 그 안에 띄워 가려지지 않게 한다
   window.ZeroDefectToast = (() => {
     const host = document.createElement("div");
     host.className = "zd-toast-host";
     host.setAttribute("aria-live", "polite");
     host.setAttribute("aria-relevant", "additions");
-    // 닫을 때 위로 살짝 사라진다 (Web Animations, transform · opacity). 모션 감소 · 미지원이면 바로 지운다
     const reduce = matchMedia("(prefers-reduced-motion: reduce)");
     function dismiss(toast) {
       if (toast.dataset.leaving) return;
@@ -133,7 +102,7 @@
       close.setAttribute("aria-label", "알림 닫기");
       close.addEventListener("click", () => dismiss(toast));
       toast.append(content, close);
-      const stack = host.querySelector(".zd-alert-stack");   // 알림 묶음은 맨 위에 그대로 두고 그 아래에 쌓는다
+      const stack = host.querySelector(".zd-alert-stack");
       stack ? stack.after(toast) : host.prepend(toast);
       for (const old of [...host.querySelectorAll(".zd-toast")].slice(3)) old.remove();
       let timer;
@@ -174,7 +143,6 @@
   const note = wrap.querySelector(".alert-note");
 
   function visible() {
-    // 로컬 알림은 표시 시간이 지나면 빠진다. 새로 온 것이 위로
     const since = Date.now() - LOCAL_ALERT_MINUTES * 60000;
     localAlerts = localAlerts.filter(alert => Date.parse(alert.at) >= since);
     return [...alerts, ...localAlerts].filter(alert => !dismissed.has(alert.id)).sort((a, b) => b.at.localeCompare(a.at));
@@ -183,10 +151,9 @@
   const groupOf = alert => alert.group || alert.id;
   const LEVELS = { error: 2, warning: 1, info: 0 };
   const rank = alert => LEVELS[alert.level] ?? 0;
-  const messageOf = (alert, t) => typeof t[alert.kind] === "function" ? t[alert.kind](alert.data ?? {}) : alert.kind;
-  const clock = (at, t) => new Date(at).toLocaleTimeString(t === MESSAGES.en ? "en-US" : "ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" });
+  const messageOf = alert => typeof MESSAGES[alert.kind] === "function" ? MESSAGES[alert.kind](alert.data ?? {}) : alert.kind;
+  const clock = at => new Date(at).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" });
 
-  // 알림 묶음 (화면 오른쪽 위 한 장). 조회할 때마다 새로 만들지 않고 같은 요소의 내용만 바꾼다
   const stack = (() => {
     const HIDE_MS = 8000;
     const box = document.createElement("section");
@@ -225,7 +192,7 @@
       items.hidden = !value;
       latest.hidden = value;
       toggle.setAttribute("aria-expanded", String(value));
-      toggle.querySelector(".zd-stack-more").textContent = value ? text().collapse : text().expand;
+      toggle.querySelector(".zd-stack-more").textContent = value ? MESSAGES.collapse : MESSAGES.expand;
       if (value) clearTimeout(timer);
     }
     toggle.addEventListener("click", () => { setExpanded(!expanded); arm(); });
@@ -236,29 +203,29 @@
     box.addEventListener("focusout", event => { if (!box.contains(event.relatedTarget)) arm(); });
     box.addEventListener("keydown", event => { if (event.key === "Escape") { event.stopPropagation(); event.preventDefault(); hide(); bell.focus(); } });
 
-    function update(shown, t) {
+    function update(shown) {
       const list = groups(shown);
       if (!shown.length) { if (!box.hidden) hide(); signature = ""; return; }
-      const next = JSON.stringify([t.title, list.map(g => [g.key, g.latest.id, g.latest.at, g.level, g.count, g.alerts.length, g.latest.data, g.alerts.every(a => seen.has(a.id))])]);
+      const next = JSON.stringify([MESSAGES.title, list.map(g => [g.key, g.latest.id, g.latest.at, g.level, g.count, g.alerts.length, g.latest.data, g.alerts.every(a => seen.has(a.id))])]);
       if (next === signature) return;   // 바뀐 것이 없으면 다시 그리지 않는다 (펼친 상태 · 스크롤 · 포커스 유지)
       signature = next;
       const recent = shown[0], focusKey = items.contains(document.activeElement) ? document.activeElement.dataset.group : null, scroll = items.scrollTop;
       box.dataset.level = list[0].level;
-      toggle.querySelector("b").textContent = t.stack(shown.length);
-      toggle.querySelector(".zd-stack-more").textContent = expanded ? t.collapse : t.expand;
-      hideButton.setAttribute("aria-label", t.hide);
-      hideButton.title = t.hide;
-      latest.textContent = `${clock(recent.at, t)} · ${messageOf(recent, t)}`;
+      toggle.querySelector("b").textContent = MESSAGES.stack(shown.length);
+      toggle.querySelector(".zd-stack-more").textContent = expanded ? MESSAGES.collapse : MESSAGES.expand;
+      hideButton.setAttribute("aria-label", MESSAGES.hide);
+      hideButton.title = MESSAGES.hide;
+      latest.textContent = `${clock(recent.at)} · ${messageOf(recent)}`;
       items.replaceChildren(...list.map(g => {
         const row = document.createElement("li"), open = document.createElement("button"), message = document.createElement("span"), meta = document.createElement("small");
         row.dataset.level = g.level;
         if (g.alerts.some(a => !seen.has(a.id))) row.dataset.unread = "true";
         open.type = "button";
         open.dataset.group = g.key;
-        message.textContent = messageOf(g.latest, t);
-        meta.textContent = [row.dataset.unread ? t.unread : "", t.latest(clock(g.latest.at, t), g.count), g.latest.data?.status === "acknowledged" ? t.acked : ""].filter(Boolean).join(" · ");
+        message.textContent = messageOf(g.latest);
+        meta.textContent = [row.dataset.unread ? MESSAGES.unread : "", MESSAGES.latest(clock(g.latest.at), g.count), g.latest.data?.status === "acknowledged" ? MESSAGES.acked : ""].filter(Boolean).join(" · ");
         open.append(message, meta);
-        if (g.latest.target) open.setAttribute("aria-label", `${message.textContent} ${meta.textContent} — ${t.go}`);
+        if (g.latest.target) open.setAttribute("aria-label", `${message.textContent} ${meta.textContent} — ${MESSAGES.go}`);
         open.addEventListener("click", () => {
           for (const a of g.alerts) seen.add(a.id);
           save(seenKey, seen);
@@ -285,31 +252,30 @@
   const toasted = new Set();
   let activeGroups = new Map();   // group → 직전 조회의 심각도
   let primed = false;
-  function announce(shown, t) {
+  function announce(shown) {
     const groups = new Map();
     for (const alert of shown) groups.set(groupOf(alert), Math.max(rank(alert), groups.get(groupOf(alert)) ?? 0));
     const fresh = shown.filter(alert => !seen.has(alert.id) && !toasted.has(alert.id));
     for (const alert of fresh) toasted.add(alert.id);
     const news = fresh.some(alert => !activeGroups.has(groupOf(alert)) || rank(alert) > activeGroups.get(groupOf(alert)));
     activeGroups = groups;
-    stack.update(shown, t);
+    stack.update(shown);
     if (!primed) { primed = true; return; }
     if (news) stack.pop();
   }
 
   function render() {
-    const t = text();
     const shown = visible();
-    if (wrap.hidden === false) announce(shown, t);
+    if (wrap.hidden === false) announce(shown);
     const unread = shown.filter(alert => !seen.has(alert.id)).length;
 
-    bell.setAttribute("aria-label", t.bell(unread));
+    bell.setAttribute("aria-label", MESSAGES.bell(unread));
     bell.dataset.level = shown.some(alert => alert.level === "error" && !seen.has(alert.id)) ? "error" : "";
     const label = unread > 99 ? "99+" : String(unread);
     const grew = !count.hidden && unread > 0 && count.textContent !== label && Number(count.textContent) < unread;
     count.hidden = unread === 0;
     count.textContent = label;
-    if (grew) window.ZeroDefectMotion?.bump(count);   // 새 알림이 늘었을 때만 배지가 짧게 튄다
+    if (grew) window.ZeroDefectMotion?.bump(count);
     if (unread > lastUnread) {
       // 새 알림: 종을 흔든다 (같은 클래스를 다시 붙여도 다시 움직이도록 한 번 뺐다 붙인다)
       bell.classList.remove("ringing");
@@ -318,12 +284,12 @@
     }
     lastUnread = unread;
 
-    panel.querySelector("strong").textContent = t.title;
-    clearAll.textContent = t.clearAll;
+    panel.querySelector("strong").textContent = MESSAGES.title;
+    clearAll.textContent = MESSAGES.clearAll;
     clearAll.hidden = shown.length === 0;
-    readAll.textContent = t.readAll;
+    readAll.textContent = MESSAGES.readAll;
     readAll.hidden = unread === 0;
-    empty.textContent = t.empty;
+    empty.textContent = MESSAGES.empty;
     empty.hidden = shown.length > 0;
     list.replaceChildren(...shown.map(alert => {
       const item = document.createElement("li");
@@ -332,17 +298,16 @@
       if (!seen.has(alert.id)) item.dataset.unread = "true";
       const time = document.createElement("time");
       time.dateTime = alert.at;
-      time.textContent = clock(alert.at, t);
+      time.textContent = clock(alert.at);
       const message = document.createElement("span");
-      message.textContent = messageOf(alert, t);
-      // 알림 본문을 누르면 그 알림만 읽음
+      message.textContent = messageOf(alert);
       const read = document.createElement("button");
       read.type = "button";
       read.className = "alert-read";
       read.append(time, message);
       if (alert.target) {
         read.dataset.target = alert.target.type;
-        read.setAttribute("aria-label", `${message.textContent} — ${t.go}`);
+        read.setAttribute("aria-label", `${message.textContent} — ${MESSAGES.go}`);
       }
       read.addEventListener("click", () => {
         seen.add(alert.id);
@@ -351,14 +316,14 @@
         if (!alert.target) return;
         const moved = window.ZeroDefectNav?.go(alert.target);
         note.hidden = !!moved;
-        note.textContent = moved ? "" : t.denied;
+        note.textContent = moved ? "" : MESSAGES.denied;
         if (moved) setOpen(false);
       });
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "alert-close";
       remove.textContent = "×";
-      remove.setAttribute("aria-label", t.close);
+      remove.setAttribute("aria-label", MESSAGES.close);
       remove.addEventListener("click", () => {
         dismissed.add(alert.id);
         save(dismissedKey, dismissed);
@@ -442,15 +407,11 @@
     render();
   });
 
-  // 언어를 바꾸면 문구를 다시 그린다 (다국어 전환이 이 이벤트를 보낸다)
-  document.addEventListener("zerodefect:language", render);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") poll();
   });
-  // 로그인하자마자 종이 보이도록 (session.js 가 로그인 확인 뒤 보내는 신호)
   window.addEventListener("session-ready", poll);
   wrap.hidden = true;
   poll();
-  // 탭을 안 보고 있으면 건너뛴다 (다시 보면 visibilitychange 에서 바로 묻는다)
   setInterval(() => { if (!document.hidden) poll(); }, POLL_MS);
 })();

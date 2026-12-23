@@ -1,6 +1,4 @@
 // 관리 > 알림 관리. 공장 관리자(업무 경보)와 인프라 관리자(시스템 경보)를 탭으로 나눈다. 서버: serving/api/alerts.py
-// 보기: 지금(조치할 경보 · 무음) / 경보 기준(추가 · 수정 · 켜기) / 기록(건강도 · 변경 이력) / 인수인계(인프라만)
-// - 무음은 경보 옆 버튼에서 시간과 이유만 고른다. 조건은 서버가 만들고 team 이 항상 들어간다.
 // - 알리지 않는 경보(무음 · 보류 · 가려짐)도 이유와 함께 보인다. 숨겨서 정상처럼 보이게 하지 않는다.
 // - 값을 못 읽으면 "확인 불가"로 적는다. 0 이나 정상으로 채우지 않는다.
 (() => {
@@ -20,9 +18,8 @@
   const VIEWS = {now: '지금', rules: '경보 기준', history: '기록', handover: '인수인계'};
   const viewsOf = team => Object.keys(VIEWS).filter(v => v !== 'handover' || team === 'infra');
   let team = store('zerodefect.alarm-team') in TEAMS ? store('zerodefect.alarm-team') : 'factory', view = 'now';
-  const data = {}, failed = {}, opened = new Set();   // opened: 펼쳐 둔 항목 (다시 그려도 유지)
+  const data = {}, failed = {}, opened = new Set();
 
-  // ---------------------------------------------------------------- 조회. 보이는 탭의 것만 읽는다
   const url = {now: t => `${API}?team=${t}`, rules: t => `${API}/rules?team=${t}`, history: t => `${API}/history?team=${t}`, handover: () => `${API}/handover`};
   const key = (t = team, v = view) => `${t}/${v}`;
   const poller = v => {
@@ -43,9 +40,8 @@
     store('zerodefect.alarm-team', team);
     sync(); reload(); render();
   }
-  // 종 알림에서 경보를 누르면 그 경보를 맡은 탭의 '지금'으로 연다 (id = team)
   document.addEventListener('zerodefect:select', e => { if (e.detail?.type === 'lines' && !panel.hidden) { window.ZeroDefectNav?.take(['lines']); show(e.detail.id === 'infra' ? 'infra' : 'factory'); } });
-  const first = panel.hidden ? null : window.ZeroDefectNav?.take(['lines']);   // 이 화면을 처음 여는 이동
+  const first = panel.hidden ? null : window.ZeroDefectNav?.take(['lines']);
   if (first) team = first.id === 'infra' ? 'infra' : 'factory';
 
   async function send(method, path, body) {
@@ -62,7 +58,6 @@
     finally { button.disabled = false; button.removeAttribute('aria-busy'); }
   }
 
-  // ---------------------------------------------------------------- 공통 조각
   const badge = (tone, text) => h('span', {className: `aa-badge st-${tone}`, textContent: text});
   const severity = s => s === 'critical' ? badge('fault', '심각') : badge('warn', '경고');
   const btn = (text, onclick, cls = 'secondary', more = {}) => h('button', {type: 'button', className: `${cls} aa-btn`, textContent: text, onclick, ...more});
@@ -70,7 +65,6 @@
   const empty = (text, sub) => h('div', {className: 'aa-empty'}, h('b', {textContent: text}), sub && h('span', {textContent: sub}));
   const fold = (id, title, ...body) => h('details', {className: 'aa-fold', open: opened.has(id), ontoggle: e => { e.target.open ? opened.add(id) : opened.delete(id); }}, h('summary', {textContent: title}), ...body);
 
-  // ---------------------------------------------------------------- 대화상자
   function dialog(title, body, {submit, label, danger, extra}) {
     const error = h('p', {className: 'aa-error', role: 'alert', hidden: true}), ok = h('button', {type: 'submit', className: danger ? 'danger aa-btn' : 'primary aa-btn', textContent: label});
     const box = h('dialog', {className: 'aa-dialog', 'aria-label': title});
@@ -92,7 +86,7 @@
       h('input', {type: 'radio', name, value: v, checked: v === value, onchange: () => onchange(v)}), h('span', {}, h('b', {textContent: text}), sub && h('small', {textContent: sub})))));
   }
 
-  function silenceDialog(target, title, only = null) {   // only: 대상 하나(파드 · 노드 · 서비스). 없으면 규칙 전체
+  function silenceDialog(target, title, only = null) {
     const same = team === 'infra' ? data['infra/now']?.alarms?.filter(a => a.name === target).length || 0 : 0;
     let minutes = 60, scope = only;
     const reason = reasonBox(team === 'infra' ? '예: 파드 교체 작업 중' : '예: 2라인 점검 중'), end = h('p', {className: 'aa-hint'});
@@ -111,7 +105,6 @@
       {label, danger, submit: button => run(button, () => work(reason.value), done)});
   }
 
-  // 경보 추가 · 수정 (공장 = 라인 지표, 인프라 = 시스템 지표): 문장을 채우듯 고르고, 저장하기 전에 지금 값으로 울리는지 보여 준다
   function ruleDialog(rule) {
     const infra = team === 'infra', {metrics} = infra ? data['infra/rules'].custom : data['factory/rules'], lines = infra ? [] : data['factory/rules'].lines;
     const START = {defect: 30, volume: 0, review: 50, fail: 20, latency: 5, queue: 500, wait: 120, outbox: 60, job_fail: 30, job_p95: 10, predict_error: 20, predict_p95: 5};
@@ -187,13 +180,12 @@
       submit: button => run(button, () => send('PUT', `/system/${rule.name}`, {threshold: spec ? value.valueAsNumber : null, enabled: enabled.checked, reason: reason.value}), `${rule.title} 기준을 바꿨습니다.`)});
   }
 
-  // ---------------------------------------------------------------- 지금
   const go = target => { if (!window.ZeroDefectNav?.go(target)) toast('이 화면을 열 수 없습니다.'); };
   const ackLine = ack => h('p', {className: 'aa-ack'}, badge('ok', '확인함'), `${ack.by} · ${clock(ack.at)}`);
   const ackButton = a => a.ack?.mine ? '' : btn(a.ack ? '이어받기' : '확인', async e => {
     const m = await run(e.currentTarget, () => send('POST', '/ack', {team, alarm: a.id}), `${a.title} 경보를 맡았습니다.`); if (m) toast(m);
   }, a.ack ? 'secondary' : 'primary', {'data-key': `ack-${a.id}`, title: a.ack ? '내가 이어서 대응합니다' : '내가 대응한다고 알립니다. 경보는 계속 표시됩니다'});
-  function steps(a) {   // 확인 순서와 조회 명령 (규칙 파일의 steps). 상태를 바꾸는 명령은 없다
+  function steps(a) {
     return fold(`steps-${a.id}`, `확인 순서 ${a.steps.length}단계`, h('ol', {className: 'aa-steps'}, a.steps.map(s => h('li', {}, h('span', {textContent: s.text}),
       s.command && h('div', {className: 'aa-cmd'}, h('code', {textContent: s.command, translate: false}), btn('복사', async e => {
         const button = e.currentTarget;
@@ -202,7 +194,7 @@
       }))))));
   }
   function alarmRow(a, hidden = []) {
-    const target = a.rule_id ?? a.name;   // 화면에서 만든 경보는 번호, Prometheus 규칙은 이름
+    const target = a.rule_id ?? a.name;
     return h('li', {className: `aa-alarm ${a.severity === 'critical' ? 'st-fault' : 'st-warn'}`},
       h('div', {className: 'aa-alarm-main'},
         h('div', {className: 'aa-alarm-title'}, severity(a.severity), h('b', {textContent: a.title}), h('small', {textContent: `${since(a.started_at)} · ${clock(a.started_at)}부터${a.stage_label ? ` · ${a.stage_label}` : ''}`})),
@@ -274,18 +266,17 @@
         a.due_at && h('small', {textContent: Date.parse(a.due_at) - Date.now() < 60000 ? '1분 안에 울림' : `약 ${until(a.due_at)} 뒤 울림`}))))) : ''];
   }
 
-  // ---------------------------------------------------------------- 경보 기준
   // 막대: 기준선 위치를 고정(75%)하고 지금 값이 어디까지 찼는지 보인다. '이하' 조건은 넘침 방향이 반대라 막대 없이 숫자만
   function gauge(value, limit, unit, over, soon) {
     const ratio = limit > 0 && value != null ? Math.min(value / limit * 75, 100) : null;
     return h('div', {className: `aa-gauge ${over ? 'st-fault' : soon ? 'st-warn' : ''}`}, h('span', {textContent: value == null ? '확인 불가' : `${num(value)}${unit}`}),
       ratio == null ? '' : h('i', {'aria-hidden': 'true'}, h('b', {style: `width:${ratio}%`})));
   }
-  function customCard(title, body, hint) {   // 화면에서 추가 · 수정 · 삭제하는 경보 (두 팀 공용)
+  function customCard(title, body, hint) {
     const list = body.rules.map(r => {
       const m = body.metrics[r.config.metric];
       const flip = h('input', {type: 'checkbox', role: 'switch', checked: r.enabled, 'aria-label': `${r.name} 켜기`, 'data-key': `switch-${r.id}`, onclick: e => {
-        e.preventDefault();   // 저장된 뒤 다시 읽은 값으로만 바뀐다
+        e.preventDefault();
         const next = !r.enabled;
         reasonDialog(`${next ? '켜기' : '끄기'} · ${r.name}`, next ? '조건을 넘으면 다시 울립니다.' : '다시 켤 때까지 울리지 않습니다. 잠시만 끄려면 무음을 쓰세요.', next ? '켜기' : '끄기',
           why => send('POST', `/rules/${r.id}/switch`, {enabled: next, reason: why}), `${r.name} 경보를 ${next ? '켰습니다' : '껐습니다'}.`);
@@ -306,7 +297,7 @@
         r.health !== 'ok' && h('small', {className: 'aa-again', textContent: `계산 실패${r.last_error ? ` · ${r.last_error}` : ''}`})),
       h('div', {className: 'aa-now'}, r.limit ? gauge(r.now, r.limit.value, r.limit.unit, r.state === 'firing', r.state === 'pending') : '', r.state === 'firing' ? badge('fault', '울림') : r.state === 'pending' ? badge('warn', '곧 울림') : r.limit ? '' : badge(r.enabled ? 'ok' : 'neutral', r.enabled ? '정상' : '꺼짐')),
       h('div', {className: 'aa-alarm-side'}, btn('무음', () => silenceDialog(r.name, r.title), 'secondary', {'data-key': `rmute-${r.name}`, disabled: !r.enabled}), btn('조정', () => limitDialog(r), 'secondary', {'data-key': `limit-${r.name}`})));
-    const order = {firing: 0, pending: 1};   // 울리는 것부터
+    const order = {firing: 0, pending: 1};
     const ready = body.rules.filter(r => r.ready).sort((a, b) => (order[a.state] ?? 2) - (order[b.state] ?? 2)), later = body.rules.filter(r => !r.ready), tuned = ready.filter(r => r.limit), fixed = ready.filter(r => !r.limit);
     const names = list => h('ul', {className: 'aa-rows'}, list);
     return [own, card(`기준값을 정하는 경보 ${tuned.length}`, '지금 값이 기준에 얼마나 가까운지 보고 정합니다', h('ul', {className: 'aa-rows aa-rules'}, tuned.map(row))),
@@ -316,7 +307,6 @@ later.length ? fold('not-ready', `수집 준비 전 ${later.length}`, h('p', {cl
       body.elsewhere.length ? fold('elsewhere', `이 환경에 없는 서비스의 경보 ${body.elsewhere.length}`, h('p', {className: 'aa-hint', textContent: `stage에서만 켜집니다: ${body.elsewhere.join(', ')}`})) : ''];
   }
 
-  // ---------------------------------------------------------------- 기록 · 인수인계
   function historyView(body) {
     const g = body.health, days = g?.since ? Math.max(1, Math.round((Date.now() - Date.parse(g.since)) / 86400000)) : null;
     const max = Math.max(1, ...(g?.top || []).map(t => t.count));
@@ -348,7 +338,6 @@ later.length ? fold('not-ready', `수집 준비 전 ${later.length}`, h('p', {cl
           h('small', {textContent: `${e.by || '알 수 없음'} · ${e.accepted ? `${e.accepted.by} 인수 (${clock(e.accepted.at)})` : '인수 전'}`}))))) : empty('지난 인계가 없습니다')))];
   }
 
-  // ---------------------------------------------------------------- 그리기
   const DRAW = {now: nowView, rules: rulesView, history: historyView, handover: handoverView};
   function tabs(label, options, current, pick, cls) {
     return h('div', {className: cls, role: 'tablist', 'aria-label': label, onkeydown: e => {

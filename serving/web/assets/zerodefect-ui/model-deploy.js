@@ -1,5 +1,4 @@
 // 재학습 탭의 [모델 배포] 보기: 새 모델을 시험 서버 1대(카나리)에서 먼저 검사하고, 운영 서버와 비교한 뒤 사람이 운영에 반영한다.
-// 그림: 라인 검사 요청 → 시험 서버 1대(새 모델) · 운영 서버(지금 모델) → 비교 → 사람이 결정 → 운영 반영
 // retrain-pipeline.js 가 불러오고, 같은 /api/retrain/overview 결과를 render(data) 로 넘긴다. 공통 도구는 window.ZeroDefectRetrain.
 // 버튼은 기존 API 그대로: POST /api/retrain/rollouts (시험 시작) · POST /api/retrain/rollouts/current {promote|abort} · POST /api/retrain/rollback
 (() => {
@@ -13,16 +12,15 @@
   const message = el('p', {className: 'status', role: 'status'});
   let data = null;
 
-  // ---------------------------------------------------------------- 지금 상태 읽기
   function state() {
     const a = data.aliases || {}, det = a.detector || {}, cls = a.classifier || {};
     const r = data.rollouts[0] || null;
     const live = r?.status === 'canary' ? r : null;
-    const waiting = !!live && live.result?.verdict === 'passed';   // 기준 통과 · 사람이 운영 반영 대기
-    const tried = (m, to) => r && r.status !== 'canary' && to === m.challenger;   // 이미 시험해 본 후보
+    const waiting = !!live && live.result?.verdict === 'passed';
+    const tried = (m, to) => r && r.status !== 'canary' && to === m.challenger;
     const hasCand = [det, cls].some(m => m.challenger && m.challenger !== m.champion);
     const fresh = [[det, r?.detector_to], [cls, r?.classifier_to]].some(([m, to]) => m.challenger && m.challenger !== m.champion && !tried(m, to));
-    const done = live || fresh ? null : r;   // 끝난 배포는 새 후보가 없을 때만 그림에 남긴다
+    const done = live || fresh ? null : r;
     const tested = done && done.status !== 'rolled_back' ? done : null;   // 되돌리기는 시험 없이 바로 바꾼 기록
     const human = done?.result?.decided_by != null, passed = (live || done)?.result?.verdict === 'passed';
     const traffic = data.traffic_1m;
@@ -48,7 +46,6 @@
     return {r, live, waiting, fresh, hasCand, done, st, sub, traffic, det, cls};
   }
 
-  // ---------------------------------------------------------------- 그림
   const PATH = {
     cand: 'M160 54 H250', lt: 'M119 182 C180 182 196 66 250 66', ls: 'M119 192 H250',
     tc: 'M400 54 C456 54 462 112 494 116', sc: 'M400 192 C456 192 462 132 494 128',
@@ -63,7 +60,7 @@
       ch: st.cmp === 'failed' ? 'bad' : into(st.human), hp: into(st.prod),
     };
     const moving = [];
-    if (e.lt === 'on') moving.push(pulses(PATH.lt, 1, 2.4), pulses(PATH.ls, 2, 2.4));   // 시험 1대 : 나머지
+    if (e.lt === 'on') moving.push(pulses(PATH.lt, 1, 2.4), pulses(PATH.ls, 2, 2.4));
     if (e.tc === 'on') moving.push(pulses(PATH.tc, 1, 2), pulses(PATH.sc, 1, 2));
     if (e.ch === 'on') moving.push(pulses(PATH.ch, 1, 1.6));
     const svg = `<svg viewBox="0 0 1000 250" class="rt-map rt-map-deploy" role="img">
@@ -86,7 +83,6 @@
     return picture(svg, `모델 배포 흐름: 시험 서버 ${sub.test}, 비교 ${sub.cmp}, 사람이 결정 ${sub.human}, 운영 반영 ${sub.prod}`);
   }
 
-  // ---------------------------------------------------------------- 숫자 3개 · 한 줄 상태
   const tile = (label, value, note) => el('div', {className: 'rt-tile'}, el('small', {textContent: label}), el('strong', {textContent: value}), el('span', {className: 'hint', textContent: note}));
   function tiles(v) {
     const s = data.settings;
@@ -107,7 +103,6 @@
       tile('마지막 배포', r ? (ROLL[r.status] || [r.status])[0] : '없음', r ? when(r.finished_at || r.started_at) : ''));
   }
 
-  // 다른 화면(분석 LLM 탭)에도 같은 그림 · 숫자를 띄운다. 버튼은 재학습 탭에만 있다
   const TILE_ANCHORS = {live: ['samples', 'defect', 'latency'], idle: ['champion', 'candidate', 'last']};
   window.ZeroDefectPanels?.register({key: 'model-deploy', title: '모델 배포 · 시험 서버 비교', topics: ['모델 배포', '카나리', '운영 반영', '시험 서버'],
     anchors: ['deploy.test', 'deploy.stable', 'deploy.cmp', 'deploy.human', 'deploy.prod'], target: {tab: 'training', type: 'training-job'},
@@ -126,7 +121,6 @@
     return `운영 모델 ${pair(v.det.champion, v.cls.champion)} 사용 중${r ? ` · 마지막 배포 ${(ROLL[r.status] || [r.status])[0]}${r.reason ? ` (${r.reason})` : ''}` : ''}`;
   }
 
-  // ---------------------------------------------------------------- 모델 배포 보기: 재학습 보기와 같은 틀 (요약 4칸 · 4단계 그림 · 결과 칸 · 기록)
   const NAME = {detector: '이상 탐지', classifier: '결함 분류'};
   const changed = r => ['detector', 'classifier'].filter(k => r[k + '_to'] && r[k + '_to'] !== r[k + '_from']);
   const versions = (r, side) => changed(r).map(k => `${NAME[k].slice(-2)} ${ver(r[`${k}_${side}`])}`).join(' · ') || pair(r['detector_' + side], r['classifier_' + side]);
@@ -189,7 +183,7 @@
     detector: ['anomaly', [['불량을 찾은 비율 (재현율)', 'val_recall', 'champion_val_recall'], ['불량 판정이 맞은 비율 (정밀도)', 'val_precision', 'champion_val_precision'], ['종합 점수 (AP)', 'val_average_precision', 'champion_val_average_precision']]],
     classifier: ['classifier', [['전체 정확도 (정상 포함)', 'best_all_acc', 'champion_val_all_acc'], ['결함 색을 맞힌 비율', 'best_color_acc', 'champion_val_color_acc']]],
   };
-  function scoreBlock(targets) {   // targets = {detector: 버전, classifier: 버전}. 바뀌는 모델만
+  function scoreBlock(targets) {
     const parts = Object.entries(targets).filter(([, version]) => version).map(([key, version]) => {
       const [job, items] = SCORES[key], m = data.runs.map(r => r.jobs?.[job]).find(j => j?.metrics && Number(j.registered_model_version) === Number(version))?.metrics || {};
       const known = items.filter(([, now, old]) => m[now] != null && m[old] != null);
@@ -235,7 +229,6 @@
       r.status === 'rolled_back' ? '' : scoreBlock(targetsOf(r)), list.length ? trialBlock(list) : el('p', {className: 'rt-note', textContent: '비교 기록이 없습니다.'}));
   }
 
-  // ---------------------------------------------------------------- 그리기
   function render(next) {
     data = next;
     if (!data?.enabled) { root.replaceChildren(); return; }

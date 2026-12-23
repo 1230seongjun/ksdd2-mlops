@@ -1,4 +1,3 @@
-// 로그인 화면: 배경의 정류자 표면 사진, 비밀번호 보기 · Caps Lock · 분실 안내.
 // 로그인 요청과 세션은 session.js 가 맡는다. 사진은 /api/auth/login-photos 에서 받고, 받지 못해도 로그인은 된다
 (() => {
   const screen = document.getElementById("login-screen");
@@ -6,7 +5,6 @@
   const canvas = document.getElementById("login-photos");
   const pause = document.getElementById("login-pause");
 
-  // ---------- 입력 칸 ----------
   for (const button of screen.querySelectorAll("[data-reveal]")) {
     const input = document.getElementById(button.dataset.reveal);
     const reveal = on => {
@@ -29,9 +27,7 @@
     forgot.setAttribute("aria-expanded", String(!help.hidden));
   });
 
-  // ---------- 배경: 줄마다 다른 속도로 내려오고, 검사선을 지난 결함에 라벨 상자 → 유형 순서로 표시한다 ----------
   const WIDTH = 184, HEIGHT = 597, GAP = 2, FADE = 84, PITCH = HEIGHT - FADE, SPEED = .036, RATE = [.62, 1.2, .85, 1.45, 1, .72], BOX_MS = 700, TYPE_MS = 1500;
-  const ENGLISH = { 갈적색: "Brown", 청색: "Blue", 표면: "Surface", 흑색: "Black" };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let photos = [], lanes = [], stopped = false, frame = 0, last = 0, requested = false;
 
@@ -120,13 +116,13 @@
     c.fillStyle = "rgba(170,215,255,.95)"; c.fillRect(0, line - 1, w, 2);
     for (const { photo, x, y, rate } of marks) {
       const [bx, by, bw, bh] = photo.box, X = x + bx * z - 6, Y = y + by * z - 6, W = bw * z + 12, H = bh * z + 12;
-      const passed = (Y - line) / z / (SPEED * rate);   // 상자 전체가 검사선을 지난 뒤 흐른 시간(ms)
+      const passed = (Y - line) / z / (SPEED * rate);
       if (passed < BOX_MS) continue;
       const enter = Math.min(1, (passed - BOX_MS) / 350), spread = (1 - enter) * 14;
       c.globalAlpha = enter; c.strokeStyle = "#ff4a3d"; c.lineWidth = 2.5;
       corners(c, X - spread, Y - spread, W + 2 * spread, H + 2 * spread);
       c.globalAlpha = Math.max(0, Math.min(1, (passed - TYPE_MS) / 300));
-      const text = document.documentElement.lang === "en" ? `${ENGLISH[photo.label] ?? photo.label} defect` : `${photo.label} 결함`;
+      const text = `${photo.label} 결함`;
       c.font = '700 15px system-ui, "Noto Sans KR", "Malgun Gothic", sans-serif';
       const width = c.measureText(text).width + 18, left = Math.max(2, Math.min(X - 1, w - width - 4));
       c.fillStyle = "#ff4a3d"; c.fillRect(left, Y - 30, width, 24);
@@ -145,7 +141,7 @@
   }
   pause.addEventListener("click", () => setStopped(!stopped));
   reduced.addEventListener("change", () => setStopped(reduced.matches));
-  new ResizeObserver(schedule).observe(canvas);   // 멈춘 상태에서도 창 크기에 맞춰 다시 그린다
+  new ResizeObserver(schedule).observe(canvas);
 
   async function load() {
     const response = await fetch("/api/auth/login-photos");

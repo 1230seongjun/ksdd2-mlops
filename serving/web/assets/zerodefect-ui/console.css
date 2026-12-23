@@ -1,4 +1,3 @@
-/* Existing inspection, history and operation components. Shell and tokens live in styles/. */
 .row {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row button {flex:1}
 .side #inspect-button {width:100%;margin-top:8px}

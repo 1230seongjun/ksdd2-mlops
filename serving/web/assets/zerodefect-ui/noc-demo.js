@@ -1,7 +1,6 @@
 // 발표용 장애 시연 도구 (모니터링 하단 · 비모달 Popover). 화면 상태만 바꾸며 서버 · DB · 큐 · 모델 · K8s 에 아무 요청도 보내지 않는다.
 // 운영 배포에서 이 파일을 빼면 버튼도 생기지 않는다 (noc.js 가 불러오기 실패를 무시).
 // 시연 중에는 실제 지표 대신 가상 값만 '가상' 표시와 함께 보인다 (실제 · 가상 값을 섞지 않음). 1초마다 가상 시계가 한 칸 진행한다.
-// 다른 화면에 가도 머리말의 '시연 중' 표시가 남고, 이미지 검사 화면은 zerodefect:demo 이벤트로 업무 영향만 표시한다.
 // 끝나는 때: '종료' · '운영 화면 복귀' · 로그아웃(#logout-button 숨김) · 다른 계정 로그인(session-ready).
 (() => {
   const noc = window.ZeroDefectNoc;
@@ -13,7 +12,6 @@
   // 재현 가능한 흔들림 (같은 시각 = 같은 값) → 초기화 후 다시 재생해도 같은 그림
   const jitter = (t, seed, amp) => amp * Math.sin(t * 1.7 + seed * 3.1) * Math.cos(t * 0.37 + seed);
 
-  // ---------------------------------------------------------------- 가상 공정 모델
   // 기준값(정상): 접수 12건/분, 처리 용량 30건/분, E2E 1.2초, 불량률 8%, 재검토 대기 6건.
   // 각 시나리오는 시간 t(초)에 따라 접수율 · 처리 용량 · 추론 실패율 · 수신 라인을 바꾸고, Queue 는 (접수 - 처리)를 적분해 쌓인다.
   const BASE = {intake: 12, capacity: 30, fail: 0, e2e: 1.2, reviews: 6};
@@ -47,8 +45,8 @@
   const SPEED = 10;       // 가상 시간 가속: 실제 1초 = 가상 10초 (짧은 발표 시간 안에 적체 · 복구가 보이게). 화면에 '가상 시간 ×10' 표시
 
   let key = 'normal', running = false, paused = false, t = 0, startedAt = 0, timer = 0;
-  let model = null;       // 현재 가상 상태 (tick 마다 갱신)
-  let hist = [];          // 가상 시계열 (최근 120초)
+  let model = null;
+  let hist = [];
   let tokenDebt = 0;
 
   function reset() {
@@ -56,18 +54,17 @@
     model = {queue: SC[key].startQueue || 0, oldest: SC[key].startQueue ? 300 : 0, done5: 60, failed5: 0};
     advance(true);
   }
-  // 1초 진행: 접수 · 처리 · Queue · 지연 계산
   function advance(first = false) {
     if (!first) t++;
     const sc = SC[key], d = sc.drive(t) || {};
     const intake = Math.max(0, (d.intake ?? BASE.intake) + (d.intake === 0 ? 0 : jitter(t, 1, 1.2)));
     const cap = Math.max(0, d.capacity ?? BASE.capacity);
     const fail = d.fail ?? BASE.fail;
-    const step = first ? 0 : SPEED / 60;   // 이번 칸에 흐른 가상 시간(분)
+    const step = first ? 0 : SPEED / 60;
     const want = model.queue + intake * step;
     const processed = Math.min(want, cap * step);
     model.queue = Math.max(0, want - processed);
-    const rateNow = step ? processed / step : Math.min(intake, cap);   // 건/분
+    const rateNow = step ? processed / step : Math.min(intake, cap);
     const done = rateNow * (1 - fail), failedRate = rateNow * fail;
     // 최장 대기 ≈ 대기 건수 / 처리율 (처리 없음이면 계속 증가)
     model.oldest = model.queue < 0.5 ? 0 : cap > 0 ? Math.min(model.queue / (cap / 60), 3600) : model.oldest + SPEED;
@@ -77,7 +74,7 @@
     Object.assign(model, {intake, cap, done, fail, e2e: Math.max(0.3, e2e), d, sc});
     hist.push({at: Date.now(), intake, done, queue: model.queue, e2e: model.e2e, unacked: Math.min(model.queue, cap ? 4 : 0)});
     if (hist.length > 120) hist.shift();
-    if (!first) tokenDebt = Math.min(tokenDebt + done / 60 * 0.9, 3);   // 제품 표시는 실제 1초당 처리량 비율만큼 (최대 3개 누적)
+    if (!first) tokenDebt = Math.min(tokenDebt + done / 60 * 0.9, 3);
   }
   function tick() {
     if (!running || paused || document.hidden) return;
@@ -87,7 +84,6 @@
     if (!pop.hidden) draw();
   }
 
-  // ---------------------------------------------------------------- noc.js 가 읽는 시뮬레이션 인터페이스
   const stateFor = k => {
     if (!model) return null;
     const sc = model.sc, d = model.d;
@@ -120,7 +116,6 @@
     return [{id: `sim-${key}`, severity: st === 'fault' ? 'critical' : 'warning', title: `${sc.title}${st === 'recovery' ? ' · 복구 확인 중' : ''}`, stage: sc.cause,
       started_at: new Date(startedAt + 3000).toISOString(), impact: {stages: sc.impact.filter(k => stateFor(k))}, acknowledged_at: t > 12 ? new Date(startedAt + 12000).toISOString() : null}];
   }
-  // 이미지 검사 화면이 보는 업무 영향 (작업자에게는 내부 구성 없이 업무 문장만)
   function impact() {
     if (!model) return null;
     const st = overall();
@@ -190,7 +185,6 @@
     },
   };
 
-  // ---------------------------------------------------------------- 전역 상태 · 머리말 표시 · 이벤트
   const clock = () => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
   const chip = el('button', {type: 'button', id: 'demo-indicator', className: 'demo-indicator', hidden: true});
   document.querySelector('.console-header .header-actions')?.prepend(chip);
@@ -236,7 +230,6 @@
     if (!quiet) noc.toast({level: 'success', title: '시연 종료', text: '실제 값 화면으로 돌아왔습니다.'});
   }
 
-  // ---------------------------------------------------------------- 시연 도구 Popover
   const toggle = el('button', {type: 'button', id: 'noc-demo-toggle', className: 'secondary noc-demo-toggle', textContent: '시연 도구'});
   toggle.setAttribute('aria-expanded', 'false'); toggle.setAttribute('aria-controls', 'noc-demo');
   const pop = el('section', {id: 'noc-demo', className: 'noc-popover', hidden: true});
@@ -269,13 +262,11 @@
     bPause.disabled = bReset.disabled = bEnd.disabled = bBack.disabled = !running;
     bPause.textContent = paused ? '재생' : '일시정지';
     bPause.setAttribute('aria-pressed', String(paused));
-    // 단계 표시: 가상 시계 기준 (탐지 3초 · 영향 5초). 조치 · 복구 확인은 설명 단계 (복구 시나리오만 시간에 따라 진행)
     const phase = !running ? -1 : sc.level === 'recovery' ? (t < 5 ? 0 : model?.recoveredAt ? 4 : model?.queue > 60 ? 1 : 2) : !sc.cause ? 4 : t < 3 ? -1 : t < 5 ? 0 : 1;
     steps.replaceChildren(...['탐지', '영향 분석', '조치', '복구 확인'].map((n, i) => { const li = el('li', {textContent: `${n} — ${sc.story[i]}`}); li.dataset.done = String(phase > i); li.dataset.now = String(phase === i); return li; }));
     status.textContent = running ? `${sc.title} · ${paused ? '일시정지' : '진행'} ${clock()} (가상 시간 ×${SPEED}) · 시스템 ${({ok: '정상', warn: '경고', fault: '장애'})[overall()] || ''} (가상)` : '시작 전 · 실제 값 표시 중';
   }
 
-  // 로그아웃 · 다른 로그인 → 시연 종료 (가상 상태가 다음 사용자에게 남지 않게)
   const logout = document.getElementById('logout-button');
   if (logout) new MutationObserver(() => { if (logout.hidden) { end({quiet: true}); setOpen(false); } }).observe(logout, {attributes: true, attributeFilter: ['hidden']});
   window.addEventListener('session-ready', () => end({quiet: true}));

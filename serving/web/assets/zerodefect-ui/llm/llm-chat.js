@@ -1,6 +1,5 @@
 // LLM 도우미: 오른쪽 아래 버튼을 누르면 열리는 대화창 (조회 전용). 서버: routes/llm.py
 // 순서: 숫자(/api/llm/facts)를 먼저 보여 주고 LLM 설명(/api/llm/analyze, SSE)을 만들어지는 대로 붙인다 → LLM 이 멈춰도 숫자는 보인다.
-// 달라진 점 확인(/api/llm/check): 누를 때만 지난 값과 달라진 점을 설명한다.
 // 판정(정상 · 확인 필요 · 위험)과 볼 수 있는 범위는 서버가 정한다. 여기 역할 구분은 버튼을 숨기는 용도다.
 (() => {
   const shell = document.getElementById('inspection-screen');
@@ -18,7 +17,6 @@
     resources: {label: '리소스 요약', admin: true, icon: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1.500V5M15 1.500V5M9 19v3.500M15 19v3.500M1.500 9H5M1.500 15H5M19 9h3.500M19 15h3.500"/>'},
   };
   const openTab = name => document.querySelector(`.console-nav [data-tab="${name}"]`)?.click();
-  // 답변 아래 화면 이동 버튼. 이동한 화면의 데이터 권한은 서버가 그대로 확인한다
   const inspectLink = ['이미지 검사에서 보기', () => openTab('inspect')];
   const LINKS = {
     risk: admin => admin ? ['장애 기록 보기', () => window.ZeroDefectNav?.go({tab: 'monitor', view: 'incidents', type: 'incident'})] : inspectLink,
@@ -28,7 +26,6 @@
 
   const badge = el('span', {className: 'la-badge', hidden: true});
   const opener = el('button', {type: 'button', id: 'llm-chat-open', className: 'la-open', hidden: true});
-// 머리말 로고와 같은 Z. 마스크의 선(획순)을 움직여 마우스를 올리면 그려지게 한다 (llm-chat.css la-draw)
   opener.innerHTML = '<svg class="la-z" viewBox="0 0 32 32" aria-hidden="true"><mask id="la-z-pen" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><path d="M5 8H24L8 24H27" pathLength="1" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round"/></mask><g mask="url(#la-z-pen)"><path fill="#3984FF" d="M19.6 9.5H26L12.4 22.5H6Z"/><path fill="#83C7FF" d="M6 6h20v4H6zm0 16h20v4H6z"/></g></svg>';
   opener.append(badge);
   opener.setAttribute('aria-expanded', 'false');
@@ -60,7 +57,7 @@
   panel.setAttribute('aria-labelledby', 'llm-chat-title');
   document.body.append(panel, opener);
 
-  const lineLabel = code => code.replace(/\d+$/, n => n.padStart(2, '0'));   // line-1 → line-01 (서버 _line_label 과 같은 표기)
+  const lineLabel = code => code.replace(/\d+$/, n => n.padStart(2, '0'));
   let busy = false, controller = new AbortController();
   const isAdmin = () => document.querySelector('[data-tab="invite"]')?.hidden === false;
   const signedIn = () => shell.style.display !== 'none';
@@ -147,7 +144,7 @@
     const box = el('div', {className: 'la-ans'}, numbers, wait);
     const question = el('div', {className: 'la-me', textContent: text});
     log.append(question, box);
-    const show = () => { log.scrollTop = question.offsetTop - log.offsetTop - 12; };   // 질문이 위에 오게 (긴 답은 처음부터 읽는다)
+    const show = () => { log.scrollTop = question.offsetTop - log.offsetTop - 12; };
     show();
     let facts = null, answer = null;
     const fill = data => { facts = data; numbers.replaceChildren(factsView(data)); numbers.hidden = false; if (topic === 'risk' && !line) setBadge(data.count); };
@@ -160,7 +157,7 @@
       let finished = false, failed = null;
       await stream('/api/llm/analyze', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({topic, line: line || null, question: topic ? '' : text})}, signal, (name, data) => {
-        if (name === 'facts') fill(data);   // 설명에 쓴 값으로 맞춘다
+        if (name === 'facts') fill(data);
         else if (name === 'delta') {
           if (!answer) { answer = el('p', {className: 'la-text la-typing'}); wait.replaceWith(answer); }
           answer.textContent += data.text;
@@ -173,7 +170,7 @@
     } catch (error) {
       if (signal.aborted) return;
       const message = el('p', {className: 'la-err', textContent: reason(error)});
-      if (answer) answer.after(message);   // 이미 나온 글은 두고 아래에 이유를 붙인다
+      if (answer) answer.after(message);
       else wait.replaceWith(message, ...(facts ? [el('p', {textContent: '설명은 만들지 못했지만 위 숫자는 실제 값입니다.'})] : []));
     }
     answer?.classList.remove('la-typing');
@@ -186,7 +183,6 @@
     show();
   }
 
-  // ---------------------------------------------------------------- 달라진 점 확인
   // 기준값은 이 브라우저에 계정별로 둔다. 다른 계정으로 로그인하면 버린다
   const CHECK_KEY = 'zerodefect.llm-chat-check';
   const account = () => document.getElementById('account-name').textContent;
@@ -270,9 +266,6 @@
     } catch { /* 목록을 못 읽으면 전체 라인만 고를 수 있다 */ }
   }
 
-  // ---------------------------------------------------------------- 위치 옮기기
-  // 버튼은 그대로, 대화창은 제목 줄을 끌어 옮긴다. 화면 오른쪽 · 아래에서의 거리로 이 브라우저에 저장한다.
-  // 대화창을 따로 옮기지 않았으면 버튼 옆에서 열린다. 창 크기가 바뀌어도 화면 밖으로 나가지 않게 맞춘다
   const POSITION_KEY = 'zerodefect.llm-chat-position', EDGE = 8, GAP = 12;
   let position = {};
   try { position = JSON.parse(localStorage.getItem(POSITION_KEY)) || {}; } catch { /* 저장값이 없거나 깨졌으면 기본 위치 */ }
@@ -299,12 +292,12 @@
   function placePanel() {
     if (panel.hidden) return;
     if (valid(position.panel)) return placeSaved(panel, position.panel);
-    if (!valid(position.button)) { panel.style.right = panel.style.bottom = ''; return; }   // 기본 자리는 CSS
+    if (!valid(position.button)) { panel.style.right = panel.style.bottom = ''; return; }
     const [width, height] = viewport(), w = panel.offsetWidth, h = panel.offsetHeight;
     const x = opener.offsetLeft, y = opener.offsetTop, size = opener.offsetWidth, onRight = x + size / 2 > width / 2;
     const above = y - GAP - h, below = y + size + GAP;
     if (above >= EDGE || below + h <= height - EDGE) place(panel, onRight ? x + size - w : x, above >= EDGE ? above : below);
-    else place(panel, onRight ? x - GAP - w : x + size + GAP, y + size / 2 - h / 2);   // 위아래가 좁으면 버튼 옆
+    else place(panel, onRight ? x - GAP - w : x + size + GAP, y + size / 2 - h / 2);
   }
   function draggable(handle, node, key, moved) {
     let start = null, dragging = false;

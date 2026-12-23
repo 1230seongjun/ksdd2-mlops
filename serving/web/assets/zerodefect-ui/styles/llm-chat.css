@@ -45,7 +45,7 @@
 .la-facts [data-level="bad"] dd{color:var(--defect-ink)}
 .la-src{color:var(--muted);font-size:var(--fs-caption)!important}
 .la-text{white-space:pre-line;overflow-wrap:anywhere}
-.la-typing::after{content:'';display:inline-block;width:.45em;height:1em;margin-left:2px;vertical-align:-.15em;background:currentColor;animation:la-caret 1s steps(1) infinite}   /* 답을 만드는 중 */
+.la-typing::after{content:'';display:inline-block;width:.45em;height:1em;margin-left:2px;vertical-align:-.15em;background:currentColor;animation:la-caret 1s steps(1) infinite}
 @keyframes la-caret{50%{opacity:0}}
 .la-wait{color:var(--muted)}
 .la-err{color:var(--defect-ink)}
