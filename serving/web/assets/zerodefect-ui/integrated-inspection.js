@@ -25,7 +25,7 @@
   <button type="button" class="primary" id="ii-manual" hidden>수동 이미지 검사</button></div></header>
 <div class="ii-impact" id="ii-impact" role="status" aria-live="polite" hidden></div>
 <p class="ii-toast" id="ii-toast" role="status" aria-live="polite" hidden></p>
-<section class="card ii-flow" aria-label="검사 흐름"><ol class="ii-flow-steps" id="ii-flow"></ol><ul class="ii-flow-shots" id="ii-shots" aria-label="방금 끝난 검사"></ul></section>
+<section class="card ii-flow" aria-label="검사 흐름"><ul class="ii-belts" id="ii-belts" aria-label="라인별 검사 흐름"></ul><div class="ii-flow-side"><div class="ii-flow-sum" id="ii-flow"></div><ul class="ii-flow-shots" id="ii-shots" aria-label="방금 끝난 검사"></ul></div></section>
 <div class="ii-views" role="group" aria-label="작업 영역 선택" id="ii-views">
  <button type="button" class="secondary" data-view="queue" aria-pressed="false">대기열 <span class="badge" data-tone="untyped" id="ii-views-queue">0</span></button>
  <button type="button" class="secondary" data-view="recent" aria-pressed="false">최근 검사</button>
@@ -64,6 +64,7 @@
 
   const $ = id => document.getElementById('ii-' + id);
   const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+  const time = v => v ? new Date(v).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : '—';
   const HELP = {untyped: '미분류: 1차 이상 · 2차 분류 유형 없음 (분류 모델 오류 · 미적재 포함) → 작업자 최종 판정 필요',
     review: '재검토: 유형은 있으나 결함 위치(박스) 없음 또는 정의되지 않은 유형 → 작업자 최종 판정 필요',
     normal: '정상: 1차 탐지 정상(2차 분류 미실행) 또는 작업자 정상 확정', defect: '불량: AI가 유형 · 위치를 확정했거나 작업자 불량 확정',
@@ -72,7 +73,6 @@
   const pending = r => r.review_required;
   const kst = v => new Date(v).toLocaleDateString('ko-KR', {timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric'});
   const day = v => v && kst(v) !== kst(Date.now()) ? `${kst(v)} ` : '';   // 대기열은 최근 7일이라 오늘이 아니면 날짜를 붙인다
-  const time = v => v ? new Date(v).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : '—';
 
   const state = {lines: [], role: null, records: [], line: 'all', category: 'all', selected: null, draft: null,
                  search: '', live: true, saving: false, lastSuccess: null, missing: new Set(), notice: null, follow: false, list: 'queue', more: false, loaded: false,
@@ -248,49 +248,113 @@
     emptyQueue.textContent = unknown('reviews') || '판정 대기 없음';
     place($('queue'), items.length ? items : [state.loaded ? emptyQueue : skeleton(5)]);
   }
-  // ---------------------------------------------------------------- 검사 흐름 띠: 고른 라인의 접수 기록 · 검사 작업 · 최근 1시간 결과와 방금 끝난 실제 이미지
-  // 수신은 이미지 접수 기록이다. 설비가 실제로 돌고 있는지는 수집하지 않으므로 '가동'이라고 쓰지 않는다
-  const FLOW_HUE = {normal: ['good', '정상'], defect: ['bad', '불량'], untyped: ['wait', '판정 대기'], review: ['wait', '판정 대기']};
-  const shots = new Map(); let shotSeen = null;
+  // ---------------------------------------------------------------- 검사 흐름 띠: 라인별 벨트 + 최근 1시간 결과 + 방금 끝난 실제 이미지
+  // 벨트의 상자는 모두 실제 기록이다. 카메라 왼쪽 = 검사 대기 · 검사 중 작업, 오른쪽 = 끝난 검사(최근 10분, 최신이 카메라 쪽).
+  // 벨트는 이미지를 수신하는 동안만 움직인다. 설비가 실제로 돌고 있는지는 수집하지 않으므로 '가동'이라고 쓰지 않는다
+  const FLOW_HUE = {normal: ['good', '정상', ''], defect: ['bad', '불량', '!'], untyped: ['wait', '판정 대기', '?'], review: ['wait', '판정 대기', '?']};
+  const BELT_DONE = 12, BELT_WAIT = 4;
+  const belts = new Map(), shots = new Map(); let seen = null;
   const span = v => v < 90 ? `${Math.round(v)}초` : v < 5400 ? `${Math.round(v / 60)}분` : `${Math.round(v / 3600)}시간`;
-  function renderFlow() {
-    const inLine = x => state.line === 'all' || x.line === state.line, ls = state.lines.filter(inLine), sum = f => ls.reduce((n, l) => n + (f(l) || 0), 0);
-    const know = state.got.lines, none = know && !ls.length, jobs = know && !none && ls.every(l => l.jobs), no = !know ? (state.failed.lines ? '조회 실패' : '확인 중') : none ? '라인 없음' : '미수집';
-    const last = Math.max(0, ...ls.map(l => Date.parse(l.last_received || l.last_seen) || 0)), hold = Math.max(0, ...ls.map(l => l.oldest_wait_seconds || 0)), retry = jobs ? sum(l => l.jobs.retry) : 0;
-    const lost = ls.some(l => l.supply_state === 'lost'), proc = ls.some(l => l.processing_state === 'stalled') ? 'bad' : ls.some(l => l.processing_state === 'delayed') ? 'wait' : '';
-    const pts = state.hour?.filter(inLine), tot = k => pts.reduce((n, p) => n + (p[k] || 0), 0);
-    const step = (key, name, value, sub, hue) => ({key, name, value, sub, hue});
-    const steps = [step('in', '이미지 수신', know && !none ? `${ls.filter(l => l.supply_state === 'receiving').length} / ${ls.length} 라인` : no, last ? `${span(Math.max(0, Date.now() - last) / 1000)} 전` : know && !none ? '수신 기록 없음' : '', lost ? 'wait' : ''),
-      step('queue', '검사 대기', jobs ? `${sum(l => l.jobs.queued)}건` : no, jobs && hold ? `최장 ${span(hold)}` : '', proc),
-      step('run', '검사 중', jobs ? `${sum(l => l.jobs.running)}건` : no, retry ? `재시도 ${retry}건` : '', retry ? 'wait' : '')];
-    const out = [['normal', 'good', '정상'], ['defect', 'bad', '불량'], ['pending', 'wait', '판정 대기']].map(([k, hue, name]) => [k, hue, name, pts ? tot(k) : null]);
-    const box = $('flow'), sign = JSON.stringify([steps, out]);
-    if (box.dataset.sign !== sign) {
-      box.dataset.sign = sign; box.removeAttribute('data-go');
-      const bar = el('div', {className: 'ii-flow-split', ariaHidden: 'true'}, ...out.filter(o => o[3]).map(([, hue, , n]) => { const i = el('i'); i.dataset.hue = hue; i.style.flexGrow = n; return i; }));
-      box.replaceChildren(...steps.map(s => { const li = el('li', {}, el('span', {textContent: s.name}), el('b', {textContent: s.value}), el('small', {textContent: s.sub})); if (s.hue) li.dataset.hue = s.hue; return li; }),
-        el('li', {className: 'ii-flow-out'}, el('span', {textContent: '결과 · 1시간'}), bar, el('div', {className: 'ii-flow-res'}, ...out.map(([, hue, name, n]) => { const d = el('span', {}, `${name} `, el('b', {textContent: n == null ? '—' : `${n}건`})); d.dataset.hue = hue; return d; }))));
+  const inLine = x => state.line === 'all' || x.line === state.line;
+  const roll = (node, key, text) => M?.count ? M.count(node, `ii.${key}`, text) : Object.assign(node, {textContent: text});
+  function openRecord(id) {
+    const wait = state.records.some(x => x.id === id && pending(x));
+    state.list = wait ? 'queue' : 'recent';
+    if (wait) $('queue-filter').value = 'all'; else state.category = 'all';
+    state.selected = id; state.draft = null; state.follow = false; showView('work'); render();
+    if (wait) queueItems.get(id)?.scrollIntoView({block: 'nearest'});
+  }
+  // 라인 한 줄의 상태 [색, 글자, 벨트 움직임]. 상태 판정은 서버(/api/lines) 값을 그대로 쓴다
+  function beltState(l) {
+    if (state.failed.lines) return ['wait', '조회 실패 · 이전 값', false];
+    if (l.stopped || l.supply_state === 'planned_stop') return ['off', '계획 정지', false];
+    if (l.processing_state === 'stalled') return ['bad', `검사 멈춤${l.oldest_wait_seconds ? ` · 최장 ${span(l.oldest_wait_seconds)} 대기` : ''}`, false];
+    if (l.supply_state === 'lost') return ['wait', '수신 끊김', false];
+    if (l.processing_state === 'delayed') return ['wait', `검사 지연${l.oldest_wait_seconds ? ` · 최장 ${span(l.oldest_wait_seconds)} 대기` : ''}`, true];
+    return ['', l.last_received || l.last_seen ? '' : '수신 기록 없음', l.supply_state === 'receiving'];
+  }
+  function makeBelt(line) {
+    const name = el('button', {type: 'button', className: 'ii-belt-name'}, el('i'), el('b')), wait = el('span', {className: 'ii-belt-wait'}), cam = el('span', {className: 'ii-belt-cam'}), done = el('span', {className: 'ii-belt-done'});
+    const text = el('span', {className: 'ii-belt-text'}), left = el('span', {className: 'ii-belt-left'});
+    name.onclick = () => { state.line = state.line === line ? 'all' : line; state.selected = null; state.draft = null; state.follow = state.list === 'recent'; render(); };
+    return {root: el('li', {className: 'ii-belt'}, name, el('span', {className: 'ii-belt-track'}, el('span', {className: 'ii-belt-run'}), wait, done, cam), text, left), name, wait, cam, done, text, left, chips: new Map()};
+  }
+  function renderBelt(l, fresh) {
+    let b = belts.get(l.line); if (!b) belts.set(l.line, b = makeBelt(l.line));
+    const [hue, word, moving] = beltState(l), jobs = l.jobs || {}, ahead = (jobs.queued || 0) + (jobs.running || 0);
+    b.root.dataset.hue = hue; b.root.toggleAttribute('data-run', moving && state.live && !state.failing); b.root.toggleAttribute('data-dim', !inLine(l));
+    b.name.lastChild.textContent = l.name; b.name.setAttribute('aria-pressed', String(state.line === l.line)); b.name.title = `${l.name}만 보기`;
+    if (b.wait.dataset.n !== `${ahead}|${jobs.running || 0}`) {
+      b.wait.dataset.n = `${ahead}|${jobs.running || 0}`; b.wait.title = `검사 대기 ${jobs.queued || 0}건 · 검사 중 ${jobs.running || 0}건`;
+      const n = Math.min(BELT_WAIT, ahead), run = Math.min(n, jobs.running || 0);
+      b.wait.replaceChildren(ahead > n ? el('small', {textContent: `+${ahead - n}`}) : '', ...Array.from({length: n}, (_, i) => { const x = el('i', {className: 'ii-chip'}); if (i >= n - run) x.dataset.run = ''; return x; }));
     }
-    // 새로 끝난 검사만 한 번 들어오고 그때 단계 사이 점이 한 번 지나간다. 가만히 있을 때는 움직이지 않는다
-    const rows = state.parts.feed.filter(r => inLine(r) && FLOW_HUE[r.status]).slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 8);
+    const rows = state.parts.feed.filter(r => r.line === l.line && FLOW_HUE[r.status]).sort((x, y) => new Date(y.created_at) - new Date(x.created_at)).slice(0, BELT_DONE);
+    for (const id of [...b.chips.keys()]) if (!rows.some(r => r.id === id)) b.chips.delete(id);
+    const nodes = rows.map(r => {
+      const [tone, label, mark] = FLOW_HUE[r.status]; let c = b.chips.get(r.id);
+      if (!c) { c = el('button', {type: 'button', className: 'ii-chip', tabIndex: -1}, el('span'), el('i')); c.onclick = () => openRecord(r.id); b.chips.set(r.id, c); }
+      if (c.dataset.status !== r.status) { c.dataset.status = r.status; c.dataset.hue = tone; c.firstChild.textContent = mark; c.title = `${l.name} · ${time(r.created_at)} · ${label}`; c.setAttribute('aria-label', `${c.title}, 이미지 열기`); }
+      c.toggleAttribute('data-on', r.id === state.selected);
+      return c;
+    });
+    const same = nodes.length === b.done.children.length && nodes.every((n, i) => b.done.children[i] === n);
+    if (!same) {
+      const come = nodes.filter((_, i) => fresh.has(rows[i].id)).slice(0, 3), stay = nodes.filter(n => n.isConnected);
+      if (M && come.length && stay.length) M.flip(stay, () => b.done.replaceChildren(...nodes), {duration: 700, easing: M.EASE.change, axis: 'x'}); else b.done.replaceChildren(...nodes);
+      // 방금 끝난 검사: 벨트 왼쪽 끝에서 들어와 카메라를 지나며 결과 색으로 바뀐다
+      if (M && !M.off() && b.root.isConnected && come.length) {
+        const from = b.done.offsetLeft + 20;
+        come.reverse().forEach((c, i) => { const t = {duration: 1500, delay: i * 260};
+          M.play(c, [{transform: `translateX(${-from - c.offsetLeft}px)`}, {transform: 'none'}], {...t, easing: M.EASE.change});
+          M.play(c.lastChild, [{opacity: 1}, {opacity: 1, offset: .5}, {opacity: 0, offset: .62}, {opacity: 0}], t); });
+        M.play(b.cam, [{opacity: 1}, {opacity: .25, offset: .5}, {opacity: 1}], {duration: 420, delay: 620, fill: 'none'});
+      }
+    }
+    const pts = state.hour?.filter(p => p.line === l.line), tot = k => pts.reduce((n, p) => n + (p[k] || 0), 0), total = pts && tot('total'), bad = pts && tot('defect');
+    const text = word || (pts ? total ? `${total}건 · 불량 ${bad}건 (${(bad / total * 100).toFixed(1)}%)` : '1시간 검사 없음' : '집계 확인 중');
+    if (b.text.textContent !== text) b.text.textContent = text;
+    b.text.title = pts ? `최근 1시간 ${total}건 · 불량 ${bad}건` : '';
+    const p = state.pendingTotals?.find(x => x.line === l.line), left = state.pendingTotals ? `판정 대기 ${(p?.untyped || 0) + (p?.review || 0)}` : '';
+    if (b.left.textContent !== left) b.left.textContent = left;
+    return b.root;
+  }
+  const setNodes = (box, nodes) => { if (nodes.length !== box.children.length || nodes.some((n, i) => box.children[i] !== n)) box.replaceChildren(...nodes); };
+  function renderFlow() {
+    const fresh = new Set(seen ? state.parts.feed.filter(r => !seen.has(r.id)).map(r => r.id) : []);
+    if (state.got.feed) seen = new Set(state.parts.feed.map(r => r.id));
+    // ① 라인별 벨트
+    for (const id of [...belts.keys()]) if (!state.lines.some(l => l.line === id)) belts.delete(id);
+    const box = $('belts'), none = !state.got.lines ? (state.failed.lines ? '라인 조회 실패' : '라인 확인 중') : state.lines.length ? '' : '표시할 라인 없음';
+    if (none) { if (box.textContent !== none) box.replaceChildren(el('li', {className: 'hint', textContent: none})); }
+    else setNodes(box, state.lines.map(l => renderBelt(l, fresh)));
+    // ② 고른 라인의 최근 1시간 결과와 지금 처리 중인 작업
+    const ls = state.lines.filter(inLine), jobs = state.got.lines && ls.length && ls.every(l => l.jobs), job = k => jobs ? `${ls.reduce((n, l) => n + (l.jobs[k] || 0), 0)}건` : '—';
+    const pts = state.hour?.filter(inLine), out = [['normal', 'good', '정상'], ['defect', 'bad', '불량'], ['pending', 'wait', '판정 대기']].map(([k, hue, name]) => [hue, name, pts ? pts.reduce((n, p) => n + (p[k] || 0), 0) : null]);
+    const now = [['검사 대기', job('queued')], ['검사 중', job('running')]], sum = $('flow'), sign = JSON.stringify([out, now]);
+    if (sum.dataset.sign !== sign) {
+      sum.dataset.sign = sign;
+      const item = (name, text, hue) => { const d = el('span', {}, `${name} `, roll(el('b'), name, text)); if (hue) d.dataset.hue = hue; return d; };
+      const split = el('div', {className: 'ii-flow-split', ariaHidden: 'true'}, ...out.filter(o => o[2]).map(([hue, , n]) => { const i = el('i'); i.dataset.hue = hue; i.style.flexGrow = n; return i; }));
+      sum.replaceChildren(el('div', {className: 'ii-flow-res'}, el('span', {textContent: '최근 1시간'}), ...out.map(([hue, name, n]) => item(name, n == null ? '—' : `${n}건`, hue)), el('span', {className: 'ii-flow-now'}, ...now.map(([name, text]) => item(name, text)))), split);
+    }
+    // ③ 방금 끝난 이미지
+    const rows = state.parts.feed.filter(r => inLine(r) && FLOW_HUE[r.status]).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 6);
     for (const id of [...shots.keys()]) if (!rows.some(r => r.id === id)) shots.delete(id);
-    const fresh = shotSeen ? rows.filter(r => !shotSeen.has(r.id)) : [];
     const nodes = rows.map(r => {
       const [hue, word] = FLOW_HUE[r.status], sig = `${r.status}|${lineName(r)}`; let li = shots.get(r.id);
       if (!li || li.dataset.sig !== sig) {
         const img = el('img', {alt: '', decoding: 'async'}), pic = el('span', {className: 'ii-shot-pic'}, img); img.onerror = () => { pic.replaceChildren('—'); pic.title = '원본 확인 불가'; }; img.src = `/api/inference/${encodeURIComponent(r.id)}/image`;
         const b = el('button', {type: 'button', ariaLabel: `${lineName(r)} ${time(r.created_at)} ${word}, 이미지 열기`}, pic, el('span', {}, el('b', {textContent: word}), el('small', {textContent: lineName(r)}), el('small', {textContent: time(r.created_at)})));
-        b.onclick = () => { const wait = state.records.some(x => x.id === r.id && pending(x)); state.list = wait ? 'queue' : 'recent'; if (wait) $('queue-filter').value = 'all'; else state.category = 'all'; state.selected = r.id; state.draft = null; state.follow = false; showView('work'); render(); if (wait) queueItems.get(r.id)?.scrollIntoView({block: 'nearest'}); };
+        b.onclick = () => openRecord(r.id);
         li = el('li', {}, b); li.dataset.sig = sig; li.dataset.hue = hue; shots.set(r.id, li);
       }
       li.firstChild.setAttribute('aria-pressed', String(r.id === state.selected));
       return li;
     });
     const list = $('shots'), text = unknown('feed') || '최근 10분 완료 없음';
-    if (!nodes.length) { if (list.textContent !== text) list.replaceChildren(el('li', {className: 'hint', textContent: text})); }
-    else if (nodes.length !== list.children.length || nodes.some((n, i) => list.children[i] !== n)) list.replaceChildren(...nodes);
-    if (state.got.feed) shotSeen = new Set(state.parts.feed.map(r => r.id));
-    if (fresh.length && M && !M.off()) { for (const r of fresh) M.play(shots.get(r.id), [{opacity: 0, transform: 'translateX(-16px)'}, {opacity: 1, transform: 'none'}], {duration: 380, easing: M.EASE.out}); box.removeAttribute('data-go'); void box.offsetWidth; box.setAttribute('data-go', ''); }
+    if (nodes.length) setNodes(list, nodes); else if (list.textContent !== text) list.replaceChildren(el('li', {className: 'hint', textContent: text}));
+    if (M && !M.off()) for (const r of rows) if (fresh.has(r.id)) M.play(shots.get(r.id), [{opacity: 0, transform: 'translateX(-16px)'}, {opacity: 1, transform: 'none'}], {duration: 380, delay: 900, easing: M.EASE.out});
   }
 
   // ---------------------------------------------------------------- 이미지 · 박스
