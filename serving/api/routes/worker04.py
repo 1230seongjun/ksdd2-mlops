@@ -125,13 +125,13 @@ def history_page(before: int, request: Request, response: Response):
 
 @router.post("/checks/{scope}", status_code=202)
 def check_cluster(scope: str, request: Request, user=Depends(require_admin)):
-    targets = {"audit": "cluster", "ha": "ha"}
+    targets = {"audit": "cluster"}
     if (not in_stage() or scope not in targets
             or request.headers.get("origin") != "https://stage.zerodefect.bond"):
         raise HTTPException(403, "허용되지 않은 점검입니다.")
     cm = kube(CM)
     d = cm["data"]
-    if (d.get("audits") != "v4" or d.get("mode") != "service" or d.get("protocol") != "nodes-v1"
+    if (d.get("audits") != "v5" or d.get("mode") != "service" or d.get("protocol") != "nodes-v1"
             or public(cm)["state"] != "armed" or not d.get("session")
             or request.headers.get("x-zd-session") != d["session"]):
         raise HTTPException(409, "실행기가 대기 상태가 아닙니다. 새로고침하세요.")
