@@ -92,8 +92,8 @@ def env():
             self.now += seconds
             self.engine.tick()
 
-        def start(self, *faults, confirm="stage", line=None, ratio=None):
-            self.engine.start(list(faults), 300, 30, confirm, 1, line, ratio)
+        def start(self, *faults, confirm="stage", line=None, ratio=None, **rate):
+            self.engine.start(list(faults), 300, 30, confirm, 1, line, ratio, **rate)
             self.tick()
 
     e = Env()
@@ -187,6 +187,19 @@ def test_line_boost_ends_after_restart_and_with_db_down(env):
 def test_defect_needs_a_running_line_and_listed_ratio(env, line, ratio):
     with pytest.raises(chaos.Refused):
         env.start("defect", line=line, ratio=ratio)
+    assert not env.store.rows
+
+
+@pytest.mark.parametrize("rate", [2, chaos.SURGE_MAX])
+def test_surge_uses_the_chosen_rate(env, rate):
+    env.start("surge", rate=rate)
+    assert env.store.rows[1]["rate"] == rate
+
+
+@pytest.mark.parametrize("rate", [0, 1, chaos.SURGE_MAX + 1, 2.5, None])
+def test_surge_refuses_a_rate_out_of_range(env, rate):
+    with pytest.raises(chaos.Refused):
+        env.start("surge", rate=rate)
     assert not env.store.rows
 
 

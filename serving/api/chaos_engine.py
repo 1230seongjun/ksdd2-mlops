@@ -22,7 +22,8 @@ from pathlib import Path
 
 log = logging.getLogger("chaos")
 NAMESPACES = ("stage", "prod")   # 여기 없는 네임스페이스에서는 시작하지 않는다. "prod" 는 발표용: 발표가 끝나면 지운다
-SURGE_RATE = 8               # 라인 5개 × 2초에 1장 × 8 = 초당 20장. Consumer 5대가 처리하는 양(실측 초당 약 9.5장)의 2배라 대기가 쌓인다
+SURGE_RATE, SURGE_MAX = 8, 20   # 전송 속도 배수의 기본값 · 최댓값. 라인 5개 × 2초에 1장 × 8 = 초당 20장으로 처리량의 2배라 대기가 쌓인다
+LINE_PER_SECOND, CAPACITY_PER_SECOND = 0.5, 9.5   # 화면의 예상치 계산용: 라인 1개의 평소 속도(lines.json) · Consumer 5대의 처리량(stage 실측)
 SURGE_SECONDS = 120          # 길게 두면 사진 저장 공간(2Gi)이 찬다
 DEFECT_RATIOS = (0.3, 0.5, 0.8)
 NODE = "zd-worker-04.novalocal"   # kubelet 을 멈출 수 있는 단 하나의 노드 (시연용)
@@ -39,7 +40,7 @@ FAULTS = {
               "selector": "app=model-server", "min_ready": 2, "stage": "model", "order": 2},
     "consumer": {"label": "Consumer 파드 삭제", "impact": "처리량 감소", "recovery": "새 파드 자동 생성",
                  "selector": "app=inspection-consumer", "min_ready": 2, "stage": "consumer", "order": 3},
-    "surge": {"label": "처리량 급증", "impact": f"모든 라인의 전송 속도 {SURGE_RATE}배", "recovery": f"{SURGE_SECONDS // 60}분 뒤 원래 속도로",
+    "surge": {"label": "처리량 급증", "impact": "모든 라인의 전송 속도를 고른 배수로", "recovery": f"{SURGE_SECONDS // 60}분 뒤 원래 속도로",
               "stage": "intake", "order": 1},
     "defect": {"label": "특정 라인 불량 증가", "impact": "고른 라인의 불량 사진 비율 상승", "recovery": "유지 시간이 지나면 원래 비율로",
                "stage": None, "order": 0},
@@ -143,7 +144,7 @@ class Engine:
     def faults(self):
         return {k: v for k, v in FAULTS.items() if v.get("only") in (None, self.kube.namespace)}
 
-    def start(self, faults, hold, interval, confirm, actor, line=None, ratio=None):
+    def start(self, faults, hold, interval, confirm, actor, line=None, ratio=None, rate=SURGE_RATE):
         if confirm != self.kube.namespace:
             raise Refused(f"확인란에 {self.kube.namespace} 를 입력하세요.")
         if not faults or len(set(faults)) != len(faults) or any(f not in self.faults() for f in faults):
@@ -152,6 +153,8 @@ class Engine:
             raise Refused("워커 4번 kubelet 중지는 다른 장애와 함께 넣을 수 없습니다.")
         if "defect" in faults and (not re.fullmatch(r"line-[0-9]{1,3}", line or "") or ratio not in DEFECT_RATIOS):
             raise Refused("불량을 늘릴 라인과 비율을 고르세요.")
+        if "surge" in faults and not (isinstance(rate, int) and 2 <= rate <= SURGE_MAX):
+            raise Refused(f"전송 속도는 2 ~ {SURGE_MAX}배 사이에서 고르세요.")
         if hold not in HOLD_SECONDS or interval not in INTERVAL_SECONDS:
             raise Refused("시간 설정이 올바르지 않습니다.")
         with self.lock:
@@ -166,7 +169,7 @@ class Engine:
                 except Refused as exc:
                     raise Refused(f"{FAULTS[fault]['label']}: {exc}") from None
             self.run = {"id": uuid.uuid4().hex[:8], "left": ordered, "next_at": self.clock(),
-                        "hold": hold, "interval": interval, "actor": actor, "line": line, "ratio": ratio}
+                        "hold": hold, "interval": interval, "actor": actor, "line": line, "ratio": ratio, "rate": rate}
 
     def restore(self):
         """아직 넣지 않은 장애를 취소하고, 올린 전송 속도 · 불량 비율을 지금 되돌린다."""
@@ -228,7 +231,7 @@ class Engine:
                   "target": {"surge": "모든 라인", "defect": run["line"], "kubelet": NODE}.get(fault) or pod["name"],
                   "uid": pod.get("uid") if pod else None, "before": before, "injected_at": now, "detected_at": None, "recovered_at": None,
                   "restore_at": {"surge": now + SURGE_SECONDS, "defect": now + run["hold"]}.get(fault), "restored_at": None,
-                  "rate": SURGE_RATE if fault == "surge" else None, "defect_ratio": run["ratio"] if fault == "defect" else None,
+                  "rate": run["rate"] if fault == "surge" else None, "defect_ratio": run["ratio"] if fault == "defect" else None,
                   "down_at": None, "note": None, "dirty": False}
         record["id"] = self.store.insert(record)   # 기록하지 못하면 주입하지 않는다
         self.records.append(record)

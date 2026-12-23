@@ -34,9 +34,14 @@
   const ratioBox = el('div', {}, el('label', {htmlFor: 'noc-chaos-ratio', textContent: '불량 비율'}), ratio);
   const holdBox = el('div', {}, el('label', {htmlFor: 'noc-chaos-hold', textContent: '불량 유지 시간'}), hold);
   const gapBox = el('div', {}, el('label', {htmlFor: 'noc-chaos-gap', textContent: '실행 간격'}), gap);
+  const rate = el('input', {id: 'noc-chaos-rate', type: 'range', min: 1, step: 1}), rateNow = el('output', {htmlFor: 'noc-chaos-rate'});
+  const rateMax = el('small'), rateNote = el('small');
+  const rateBox = el('div', {className: 'noc-chaos-rate'}, el('label', {htmlFor: 'noc-chaos-rate', textContent: '전송 속도'}), rateNow, rate,
+    el('small', {textContent: '1배'}), rateMax, rateNote);
   const confirm = el('input', {id: 'noc-chaos-confirm', type: 'text', autocomplete: 'off', spellcheck: false, maxLength: 20});
   const flag = el('span', {className: 'noc-chaos-flag'}), ask = el('label', {htmlFor: 'noc-chaos-confirm'});   // 문구는 build() 에서 지금 환경 이름으로 채운다
   const inject = button('선택한 장애 주입', 'noc-chaos-go', () => send('runs', {faults: [...picked], hold_seconds: Number(hold.value), interval_seconds: Number(gap.value), confirm: confirm.value.trim(),
+    ...(picked.has('surge') ? {rate: Number(rate.value)} : {}),
     ...(picked.has('defect') ? {line: line.value, defect_ratio: Number(ratio.value)} : {})}));
   const restore = button('전체 원복', 'secondary', () => send('restore', {}));
   const message = el('p', {className: 'noc-chaos-message', role: 'status'});
@@ -47,6 +52,7 @@
     el('div', {className: 'noc-chaos-body'},
       el('div', {}, el('h5', {textContent: '묶음 실행'}), bundles), el('div', {}, count, list),
       el('div', {className: 'noc-chaos-two'}, lineBox, ratioBox, holdBox, gapBox),
+      rateBox,
       el('div', {}, ask, confirm),
       el('div', {className: 'noc-chaos-two'}, inject, restore), message,
       el('p', {className: 'hint', textContent: '전체 원복은 전송 속도와 불량 비율을 되돌리고 남은 주입을 취소합니다. 삭제된 파드는 자동으로 복구되고, kubelet은 운영 자동화에서 복구합니다.'}),
@@ -90,6 +96,7 @@
     hold.replaceChildren(...state.hold_seconds.map(s => new Option(duration(s), s, s === 300, s === 300)));
     line.replaceChildren(...state.lines.map(l => new Option(l.name, l.code)));
     ratio.replaceChildren(...state.defect_ratios.map(r => new Option(`${Math.round(r * 100)}%`, r, r === 0.8, r === 0.8)));
+    rate.max = state.surge.max; rate.value = state.surge.default; rateMax.textContent = `${state.surge.max}배`;
     gap.replaceChildren(...state.interval_seconds.map(s => new Option(duration(s), s, s === 30, s === 30)));
     built = true;
   }
@@ -101,6 +108,16 @@
     if (r.note) tr.title = r.note;
     return tr;
   }
+  // 고른 배수로 대기가 얼마나 쌓이고 언제 다 처리되는지의 어림값
+  function drawRate() {
+    const s = state.surge, x = Number(rate.value), base = (s.lines ?? state.lines.length) * s.per_line, inflow = base * x;
+    const piled = Math.round((inflow - s.capacity) * s.seconds / 10) * 10, minutes = Math.max(1, Math.round(piled / (s.capacity - base) / 60));
+    rateNow.textContent = `${x}배 · 초당 ${inflow}장`;
+    rateNote.textContent = x === 1 ? '평소 속도와 같습니다.'
+      : piled <= 100 ? '처리할 수 있는 양이라 “지연”이 뜨지 않을 수 있습니다.'
+      : base >= s.capacity ? `${s.seconds / 60}분 동안 약 ${piled.toLocaleString()}장이 쌓입니다.`
+      : `${s.seconds / 60}분 동안 약 ${piled.toLocaleString()}장이 쌓이고, 끝난 뒤 다 처리하기까지 약 ${minutes}분 걸립니다.`;
+  }
   function draw() {
     if (!state?.enabled) return;
     if (!built) build();
@@ -109,7 +126,8 @@
     for (const box of list.querySelectorAll('input')) box.checked = picked.has(box.value);
     count.textContent = `장애 선택 (${picked.size})`;
     lineBox.hidden = ratioBox.hidden = holdBox.hidden = !picked.has('defect'); gapBox.hidden = picked.size < 2;
-    inject.disabled = sending || lost || demo || state.busy || !state.ready || !picked.size || confirm.value.trim() !== state.namespace;
+    rateBox.hidden = !picked.has('surge'); drawRate();
+    inject.disabled = sending || lost || demo || state.busy || !state.ready || !picked.size || (picked.has('surge') && rate.value === '1') || confirm.value.trim() !== state.namespace;
     restore.disabled = sending || lost;
     const error = state.errors.at(-1);
     if (!message.dataset.sticky) message.textContent = lost ? '연결이 끊겼습니다. DB 전환 중일 수 있으며 자동으로 다시 연결합니다.'
@@ -121,6 +139,7 @@
       ? el('table', {}, el('thead', {}, el('tr', {}, ...['장애', '주입', '탐지', '복구'].map(t => el('th', {scope: 'col', textContent: t})))), el('tbody', {}, ...state.history.map(row)))
       : el('p', {className: 'hint', textContent: '실행 기록이 없습니다.'}));
   }
+  rate.addEventListener('input', draw);
   confirm.addEventListener('input', () => { delete message.dataset.sticky; draw(); });
   document.addEventListener('zerodefect:demo', draw);
 

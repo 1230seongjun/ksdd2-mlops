@@ -14,7 +14,8 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 import db
-from chaos_engine import BUNDLES, DEFECT_RATIOS, FAULTS, HOLD_SECONDS, INTERVAL_SECONDS, Engine, Kube, Refused, iso, reason_of
+from chaos_engine import (BUNDLES, CAPACITY_PER_SECOND, DEFECT_RATIOS, FAULTS, HOLD_SECONDS, INTERVAL_SECONDS, LINE_PER_SECOND, SURGE_MAX, SURGE_RATE,
+                          SURGE_SECONDS, Engine, Kube, Refused, iso, reason_of)
 from deps import require_admin
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -35,7 +36,7 @@ class Store:
     def insert(self, r):
         spec = FAULTS[r["fault"]]
         target = {"tab": "monitor", "view": "infra", "type": "node" if r["fault"] == "kubelet" else "pod", "id": r["target"]}
-        facts = [f"관리자가 장애 주입 콘솔에서 실행: {spec['label']} (대상 {r['target']})", f"예상 영향: {spec['impact']}", f"기대 복구: {spec['recovery']}"]
+        facts = [f"관리자가 장애 주입 콘솔에서 실행: {spec['label']} (대상 {r['target']})", f"예상 영향: {spec['impact']}" + (f" ({r['rate']}배)" if r.get("rate") else ""), f"기대 복구: {spec['recovery']}"]
         with db.connect_db() as conn:
             row = conn.execute(
                 "INSERT INTO incidents (fingerprint, source, rules, severity, title, target, stage, impact, started_at, detected_at, facts) "
@@ -106,17 +107,27 @@ class RunRequest(BaseModel):
     confirm: str = Field(max_length=20)
     line: str | None = Field(default=None, max_length=20)   # 특정 라인 불량 증가에만 쓴다
     defect_ratio: float | None = None
+    rate: int = SURGE_RATE   # 처리량 급증의 전송 속도 배수
+
+
+def _surge():
+    """슬라이더 범위와 예상치 계산에 쓰는 값. 라인 대수를 못 읽어도 화면은 나오게 한다 (None = 화면이 등록된 라인 수로 계산)."""
+    try:
+        lines = engine.kube.line_count()
+    except Exception:
+        lines = None
+    return {"default": SURGE_RATE, "max": SURGE_MAX, "seconds": SURGE_SECONDS, "lines": lines, "per_line": LINE_PER_SECOND, "capacity": CAPACITY_PER_SECOND}
 
 
 def _status():
     live = {r["id"]: r for r in list(engine.records)}   # DB 에 아직 못 쓴 최신 상태가 우선
-    history = [{"id": r["id"], "label": FAULTS[r["fault"]]["label"] + (f" ({r['target']})" if r["fault"] == "defect" else ""), "phase": r["phase"], "note": r["note"], "injected_at": iso(r["injected_at"]),
+    history = [{"id": r["id"], "label": FAULTS[r["fault"]]["label"] + (f" ({r['target']})" if r["fault"] == "defect" else f" ({r['rate']}배)" if r.get("rate") else ""), "phase": r["phase"], "note": r["note"], "injected_at": iso(r["injected_at"]),
                 "detected_at": iso(r["detected_at"]), "recovered_at": iso(r["recovered_at"]),
                 "restore_at": iso(r["restore_at"]) if not r["restored_at"] else None, "watching": r["id"] in live}
                for r in (live.get(x["id"], x) for x in store.recent()) if r["fault"] in FAULTS]
     state = engine.snapshot()
     return {"enabled": True, "namespace": engine.kube.namespace, "bundles": BUNDLES, "hold_seconds": HOLD_SECONDS, "interval_seconds": INTERVAL_SECONDS,
-            "lines": store.lines(), "defect_ratios": DEFECT_RATIOS,
+            "lines": store.lines(), "defect_ratios": DEFECT_RATIOS, "surge": _surge(),
             "faults": [{"id": k, **{f: v[f] for f in ("label", "impact", "recovery")}} for k, v in engine.faults().items()],
             **state, "next_at": iso(state["next_at"]), "errors": [{**e, "at": iso(e["at"])} for e in state["errors"]], "history": history}
 
@@ -134,7 +145,7 @@ def status(user: tuple[int, str] = Depends(require_admin)):
 @app.post("/runs", status_code=202)
 def start(body: RunRequest, user: tuple[int, str] = Depends(require_admin)):
     try:
-        engine.start(body.faults, body.hold_seconds, body.interval_seconds, body.confirm, user[0], body.line, body.defect_ratio)
+        engine.start(body.faults, body.hold_seconds, body.interval_seconds, body.confirm, user[0], body.line, body.defect_ratio, body.rate)
     except Refused as exc:
         raise HTTPException(409, str(exc)) from None
     except Exception as exc:
