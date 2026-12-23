@@ -8,7 +8,7 @@
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 
 from llm import runbook as llm_runbook
 from llm.focus import KST, LOG_HIDDEN, STAMP, _about, _belongs, node_state
@@ -22,7 +22,6 @@ PROBLEM = re.compile(r"문제|에러|오류|장애|고장|왜|원인|이유|erro
 ERROR_LINE = re.compile(r"\b(?:error|critical|fatal|panic)\b|\w(?:Error|Exception)\b|Traceback", re.IGNORECASE)
 LEVEL_WORD = re.compile(r"^\W*(?:ERROR|CRITICAL|FATAL)\b[\s:\]]*")
 NO_ERROR = re.compile(r"\b(?:0|no) errors?\b|\berrors?\s*[=:]\s*0\b", re.IGNORECASE)
-CRASHED = {"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError", "OOMKilled"}
 OWN_CAUSE = {"OOMKilled", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError", "FailedMount", "FailedAttachVolume"}   # 다른 워크로드 탓이 아닌 이유
 REASON_TEXT = {"OOMKilled": "메모리 부족으로 종료", "ImagePullBackOff": "이미지를 받지 못함", "ErrImagePull": "이미지를 받지 못함",
                "CreateContainerConfigError": "설정값을 읽지 못함", "FailedScheduling": "놓을 노드가 없음", "FailedMount": "볼륨을 연결하지 못함",

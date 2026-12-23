@@ -1,4 +1,3 @@
-// TX09 후속 재학습 화면 보조: 운영/후보 모델 · 학습 대상 데이터 · epoch 진행률/남은 시간 · 신규 vs 운영 평가 비교.
 // 데이터: /api/training/overview (MLflow 별칭 · 모델 서버 반영 · build_dataset.py 와 같은 조건의 DB 집계),
 //         /api/training/jobs/{id}/progress (MLflow epoch 지표 기록 시각 · champion_val_* 비교 지표).
 // 학습 목록 폴링은 session.js 가 하고, 그 결과 이벤트(training-jobs)만 받는다. 재학습 탭을 처음 열 때 불러온다 (session.js LAZY). 값이 없으면 표시하지 않거나 '기록 없음'.
@@ -12,7 +11,7 @@
   const TYPES = {brown: '갈적색', blue: '청색', surface: '표면', black: '흑색', none: '유형 없음'};
   const METRICS = {average_precision: 'AP', recall: 'Recall', precision: 'Precision', all_acc: '전체 정확도', color_acc: '색상 정확도', dice: 'Dice', auroc: 'AUROC', false_negatives: '놓친 결함 (장)', false_positives: '오경보 (장)', false_positive_rate: '오경보율'};
   let overview = null;
-  const progress = new Map();   // job_id → 마지막 progress 응답
+  const progress = new Map();
   const fetching = new Set();
 
   function renderModels() {
@@ -65,7 +64,7 @@
   }
 
   let loading = null;
-  function loadOverview() { return loading ??= fetchOverview().finally(() => { loading = null; }); }   // 겹친 호출은 하나로
+  function loadOverview() { return loading ??= fetchOverview().finally(() => { loading = null; }); }
 
   async function fetchOverview() {
     $('training-models-status').textContent = '불러오는 중';
@@ -84,7 +83,7 @@
     const p = active && progress.get(active.job_id);
     if (!p || p.epoch == null) { line.hidden = true; return; }
     const bar = $('training-progress-bar');
-    if (Number.isInteger(p.percent) && !bar.hasAttribute('value')) {   // 코어셋 단계 진행률(session.js)이 우선
+    if (Number.isInteger(p.percent) && !bar.hasAttribute('value')) {
       bar.value = p.percent;
       $('training-progress-percent').textContent = `${p.percent}%`;
     }
@@ -132,7 +131,7 @@
   async function fetchProgress(job, done) {
     if (!job?.run_id || fetching.has(job.job_id)) return;
     const cached = progress.get(job.job_id);
-    if (cached && cached.status === job.status && !['running', 'stopping'].includes(job.status)) return;   // 끝난 작업은 한 번만
+    if (cached && cached.status === job.status && !['running', 'stopping'].includes(job.status)) return;
     fetching.add(job.job_id);
     try { progress.set(job.job_id, await ZeroDefectQuery.json(`/api/training/jobs/${encodeURIComponent(job.job_id)}/progress`)); }
     catch { /* 표시만 생략 */ }
@@ -146,11 +145,11 @@
       $('training-current').hidden = $('training-current').textContent === $('training-progress-phase').textContent;
     };
     redraw();
-    if (lastActive && !active) loadOverview();   // 학습이 끝나면 모델 · 데이터 다시 읽기
+    if (lastActive && !active) loadOverview();
     lastActive = active;
     for (const job of new Set([active, selected].filter(Boolean))) fetchProgress(job, redraw);
   });
   const sync = () => { if (!panel.hidden) loadOverview(); };
   new MutationObserver(sync).observe(panel, {attributes: true, attributeFilter: ['hidden']});
-  sync();   // 화면을 처음 열 때 불러오므로 바로 한 번 읽는다
+  sync();
 })();

@@ -40,7 +40,7 @@
     <button id="text-size-increase" type="button" aria-label="글자 크기 키우기" title="글자 크기 키우기">A+</button>
     <span class="text-size-status" id="text-size-status" role="status"></span>
   </div>
-  <div class="header-account" id="profile-account" hidden>
+  <div id="profile-account" hidden>
     <button id="profile-toggle" type="button"
             aria-label="내 계정" aria-expanded="false"
             aria-controls="profile-menu">A</button>
@@ -67,10 +67,6 @@
         </button>
       </div>
 
-      <div class="profile-menu-section profile-language">
-        <span>언어 설정</span>
-        <div id="profile-language-slot"></div>
-      </div>
     </div>
   </div>
 </div>
@@ -137,7 +133,7 @@
 <section id="panel-inspect"><div id="integrated-inspection" hidden></div><dialog id="manual-inspection" class="manual-dialog" aria-labelledby="manual-title"><div class="manual-head"><div><h2 id="manual-title">수동 이미지 검사</h2><p class="hint">생산라인 자동 검사와 별도 실행 · 결과는 라인 통계에 반영되지 않음</p></div><button type="button" class="secondary" id="manual-close">닫기</button></div><div class="layout" id="manual-inspection-layout">
 <!-- 검사 이미지 -->
 <section class="card side">
-<div class="inspection-heading"><h2 id="manual-list-title">검사 이미지</h2><div class="selection-tools"><label><input checked id="follow-progress" type="checkbox"/> 검사 진행 따라가기</label></div></div>
+<div class="inspection-heading"><h2>검사 이미지</h2><div class="selection-tools"><label><input checked id="follow-progress" type="checkbox"/> 검사 진행 따라가기</label></div></div>
 <p class="mi-model" id="manual-model" role="status">운영 모델(@champion) 확인 중</p>
 <div id="drop-zone" class="mi-intake">
 <div class="mi-buttons">
@@ -359,12 +355,12 @@
     <div class="rm-main">
       <div data-infra-panel="layout" class="rm-main">
         <div id="ix-layout" class="rm-main"></div>
-        <details id="rm-resilience" class="hr-more"><summary id="rm-res-title">가용성 분석 · 최근 복구</summary>
+        <details class="hr-more"><summary id="rm-res-title">가용성 분석 · 최근 복구</summary>
           <div id="rm-spof"></div><div id="rm-recovery"></div>
           <ul class="hint">
             <li>SPOF: 최소 복제본 1개, 또는 Ready Pod 가 한 노드에만 있음(실측). 경고: 노드 분산 없음 · PDB 없음 · requests 없음 · RWO 공유.</li>
             <li>근거 표시: 설정(매니페스트 · K8s spec) · 실측(현재 Pod 배치) · 추정(N-1 은 bin-packing · 다른 namespace 미반영).</li>
-            <li>복구 주체: K8s 자가 복구(ReplicaSet 교체 · kubelet 재시작), 앱 자체 복구(임대 만료 재예약 · 사라진 메시지 재발행 · 재시도). 정책 복구는 장애·복구 화면의 데모뿐입니다.</li>
+            <li>복구 주체: K8s 자가 복구(ReplicaSet 교체 · kubelet 재시작), 앱 자체 복구(임대 만료 재예약 · 사라진 메시지 재발행 · 재시도). 정책 기반 자동 복구는 없습니다.</li>
             <li>변화 추적은 서버를 재시작하면 비워집니다. 장애 전후 지표: 직전(-60초) · 장애 중 최댓값 · 회복 120초 뒤.</li>
           </ul></details>
       </div>
@@ -410,7 +406,7 @@
     <li>출처: Prometheus 발생 중 경보, K8s Node 상태 · Warning 이벤트(최근 10분), 저장 공간 사용률. 30초마다 서버가 동기화합니다.</li>
     <li>같은 원인은 한 건: 파이프라인 단계에 걸린 경보는 단계 단위로 묶고, 해결 후 10분 안에 다시 뜨면 같은 기록을 다시 엽니다.</li>
     <li>발생 = 경보가 처음 조건을 넘은 시각(Prometheus activeAt) · 탐지 = 이 시스템이 기록한 시각 · 해결 = 조건이 사라진 시각. 출처를 읽지 못하는 동안에는 해결로 바꾸지 않습니다.</li>
-    <li>관측 사실 · 추정 원인(규칙 기반) · 미확인을 나눠 둡니다. 정책 복구 흐름은 데모(실제 명령 실행 없음)입니다.</li>
+    <li>관측 사실 · 추정 원인(규칙 기반) · 미확인을 나눠 둡니다. 정책 기반 자동 복구는 없습니다.</li>
   </ul></details>
 </section>
 <section id="worker-monitor" class="sm" aria-labelledby="wm-title" hidden>
@@ -444,7 +440,7 @@
 <section id="panel-automation" hidden aria-labelledby="console-page-title"><p>장애대응 화면을 불러오는 중입니다.</p></section>
 <section id="panel-llm" class="lv" hidden aria-labelledby="console-page-title">
   <section class="lv-pane" aria-label="지금 상황">
-    <div class="lv-head"><h2><span id="lv-title">지금 상황</span><small id="lv-from"></small></h2>
+    <div class="lv-head"><h2><span>지금 상황</span><small id="lv-from"></small></h2>
       <div class="lv-tools"><button id="lv-refresh" class="secondary" type="button">새로고침</button><button id="lv-zoom" class="secondary" type="button" hidden>자세한 설명</button></div></div>
     <div class="lv-view" id="lv-view"><div class="lv-panels" id="lv-panels"><div class="lv-marks" id="lv-marks" aria-hidden="true"></div></div></div>
   </section>
@@ -520,7 +516,7 @@
     </section>
   </div>
   <dialog id="training-dialog" class="acc-dialog" aria-labelledby="training-dialog-title">
-    <div class="acc-dialog-head"><div><h2 id="training-dialog-title">새 학습</h2><p class="hint" id="training-dialog-hint">학습 설정을 확인한 뒤 시작하세요. 진행 중인 학습이 있으면 시작할 수 없습니다.</p></div><button class="secondary" type="button" data-close>닫기</button></div>
+    <div class="acc-dialog-head"><div><h2 id="training-dialog-title">새 학습</h2><p class="hint">학습 설정을 확인한 뒤 시작하세요. 진행 중인 학습이 있으면 시작할 수 없습니다.</p></div><button class="secondary" type="button" data-close>닫기</button></div>
     <form id="training-form">
     <div class="training-form-row">
       <div><label for="training-model">모델</label>
@@ -543,14 +539,14 @@
 <section hidden="" id="panel-alerts" aria-labelledby="console-page-title"><div id="alert-admin-root" class="aa-root"><p class="hint">불러오는 중</p></div></section>
 <section hidden="" id="panel-invite" aria-labelledby="console-page-title">
 
-<div id="account-summary" class="acc-summary" aria-label="계정 요약">
+<div class="acc-summary" aria-label="계정 요약">
   <div><small>전체 사용자</small><strong id="account-total">—</strong></div>
   <div><small>관리자</small><strong id="account-admins">—</strong></div>
   <div><small>작업자</small><strong id="account-workers">—</strong></div>
   <div><small>유효 로그인 세션</small><strong id="account-sessions">—</strong><small title="로그인이 만료되지 않은 브라우저·기기 수입니다.">만료 전 브라우저·기기 수</small></div>
 </div>
 
-<div id="account-subpanel-accounts" class="card">
+<div class="card">
 <div class="acc-head"><h3 aria-level="2">계정 목록</h3>
 <div class="acc-actions"><button class="primary" id="open-invite" type="button" aria-haspopup="dialog">계정 발급</button></div></div>
 <form class="acc-filter" id="account-filter" role="search" aria-label="계정 검색">
@@ -706,6 +702,7 @@
     <button class="secondary">닫기</button>
   </form>
 </dialog>
+<script src="./assets/zerodefect-ui/dom.js"></script>
 <script src="./assets/zerodefect-ui/web-query.js"></script>
 <script src="./assets/zerodefect-ui/motion.js"></script>
 <script src="./assets/zerodefect-ui/inspection.js"></script>
@@ -722,6 +719,5 @@
 <script src="./assets/zerodefect-ui/text-size.js"></script>
 <script src="./assets/zerodefect-ui/night-mode.js"></script>
 <script src="./assets/zerodefect-ui/console-shell.js"></script>
-<script src="./assets/zerodefect-ui/i18n.js"></script>
 </body>
 </html>

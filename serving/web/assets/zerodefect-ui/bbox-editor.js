@@ -1,13 +1,12 @@
 // 결함 박스 편집기 (실시간 검사 · 검사 이력 공용): 빈 곳을 끌어 새 박스, 박스를 끌어 이동, 모서리 손잡이로 크기 조절.
 // 좌표는 SVG viewBox(= 원본 184×597 픽셀) 기준 정수 {x, y, w, h} 로 저장한다 (서버 ReviewBox 계약 · 이미지 범위 검사와 같음).
-// AI 원본 박스 = 빨간 실선 + 'AI · 유형 신뢰도' 라벨(편집 불가), 작업자 박스 = 파란 실선 + '작업자 n' 라벨. 색과 함께 라벨 글자로 구분한다.
 // 라벨은 화면 배율에 맞춰 글자 크기를 정하고(확대해도 읽힘), 박스 위 → 안쪽 → 아래 순으로 이미지 안에 들어가는 자리에 둔다 (겹치면 아래로 비킨다).
 // 유형 · 신뢰도는 서버가 준 값만 쓴다 (유형이 없으면 'AI 원본'만, 박스가 없으면 아무것도 그리지 않음).
 // 끄는 중에는 외부 갱신(3초 자동 조회)으로 다시 그리지 않고 끝난 뒤 반영한다.
 (() => {
   const SVG = 'http://www.w3.org/2000/svg';
-  const DEFAULT = {w: 45, h: 40};   // 끌지 않고 누르기만 하면 기존처럼 기본 크기 박스를 놓는다
-  const MIN = 3;                    // 이보다 작게 끈 것은 누르기로 본다
+  const DEFAULT = {w: 45, h: 40};
+  const MIN = 3;
   const HANDLES = ['nw', 'ne', 'sw', 'se'];
 
   function create(svg, {W, H, onChange = () => {}, onSelect = () => {}}) {
@@ -56,7 +55,6 @@
         const cx = h.includes('w') ? b.x : b.x + b.w, cy = h.includes('n') ? b.y : b.y + b.h;
         kids.push(node('circle', {class: `box-handle ${h}`, 'data-h': h, cx, cy, r: 5 * unit}));
       }
-      // 라벨은 맨 위 · 누름 무시 (편집 대상은 박스와 손잡이뿐)
       const placed = [], layer = node('g', {class: 'box-tags', 'aria-hidden': 'true'});
       const score = v => Number.isFinite(v) && v >= 0 && v <= 1 ? ` ${v.toFixed(2)}` : '';
       layer.append(...tags(st.ai.map(a => ({b: a, text: `AI${st.aiLabel ? ' · ' + st.aiLabel : ' 원본'}${score(a.score)}`})), 'ai', unit, placed),
@@ -69,18 +67,16 @@
       svg.classList.toggle('box-editing', st.editable);
       if (focused && st.sel >= 0) svg.querySelector(`[data-i="${st.sel}"]`)?.focus({preventScroll: true});
     }
-    // 화면 크기가 바뀌면 라벨 · 손잡이 크기를 다시 맞춘다 (박스 좌표는 그대로)
     new ResizeObserver(() => { const h = svg.getBoundingClientRect().height; if (!st.drag && h && Math.abs(h - st.scale) > 4 && (st.ai.length || st.mine.length)) draw(); }).observe(svg);
 
     function render({key = null, ai = [], mine = [], editable = false, aiLabel = '', mineLabel = ''} = {}) {
-      if (st.drag) { st.pending = {key, ai, mine, editable, aiLabel, mineLabel}; return; }   // 끄는 중: 끝난 뒤 반영
+      if (st.drag) { st.pending = {key, ai, mine, editable, aiLabel, mineLabel}; return; }
       if (key !== st.key) st.sel = -1;
       Object.assign(st, {key, ai, mine, editable, aiLabel, mineLabel});
       if (st.sel >= mine.length) st.sel = -1;
       draw();
     }
     function select(i) { if (st.sel === i) return; st.sel = i; draw(); onSelect(i); }
-    // 끌지 않고 추가 (키보드 · 단추): 가운데에 기본 크기로 놓고 포커스를 준다. 같은 자리에 있으면 조금씩 비켜 놓는다
     function add() {
       if (!st.editable) return;
       const b = tidy({x: (W - DEFAULT.w) / 2, y: (H - DEFAULT.h) / 2, ...DEFAULT});

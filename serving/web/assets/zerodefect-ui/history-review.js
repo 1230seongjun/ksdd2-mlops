@@ -1,15 +1,13 @@
-// TX07~09 검사 이력: 요약 지표 · 상세의 원본 이미지 · AI 원본/최종 판정 · 판정 재수정 · 변경 이력.
 // session.js 의 history-loaded / history-detail 이벤트를 받아 기존 상세 영역(#history-detail-data)에 덧붙인다.
 (() => {
   const TYPES = {normal: '정상', defect: '불량', untyped: '미분류', review: '재검토'};
   const DEFECTS = {brown: '갈적색', black: '흑색', blue: '청색', surface: '표면'};
   const ACTIONS = {finalize: '최초 확정', revise: '재수정', cancel: '검사 취소'};
   const W = 184, H = 597, SVG = 'http://www.w3.org/2000/svg';
-  const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+  const {el} = window.ZeroDefectDom;
   const tone = (status) => { const b = el('span', {className: 'badge', textContent: TYPES[status] || '—'}); b.dataset.tone = status || ''; return b; };
   const when = v => v ? new Date(v).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false, dateStyle: 'short', timeStyle: 'short'}) : '—';
 
-  // ---------------------------------------------------------------- 요약 지표 (목업 V2: 조회 결과 · 정상 · 불량 · 검토 대기)
   window.addEventListener('history-loaded', ({detail: {summary, filters}}) => {
     const box = document.getElementById('history-summary');
     if (!summary) { box.hidden = true; return; }
@@ -26,7 +24,6 @@
     box.hidden = false;
   });
 
-  // ---------------------------------------------------------------- 고급 필터 요약 · 초기화
   const form = document.getElementById('history-search');
   const field = name => form.elements[name];
   const isDefault = input => input.value === (input.name.endsWith('_min') ? input.min : input.max);
@@ -69,7 +66,6 @@
     'line', 'source', 'state', 'filename', ...ADVANCED]);
   renderAdvancedSummary();
 
-  // 기간 빠른 선택 (KST 날짜, 오늘 포함). 다른 화면에서 넘어온 기간은 '직접 설정' 단추에 그대로 보인다
   const quick = [...document.querySelectorAll('#history-quick button')], periodLabel = document.getElementById('history-period-label');
   const kstDay = back => new Date(Date.now() + 9 * 36e5 - back * 864e5).toISOString().slice(0, 10);
   const PERIOD = ['date_from', 'hour_from', 'minute_from', 'date_to', 'hour_to', 'minute_to'];
@@ -89,9 +85,8 @@
   form.addEventListener('change', renderPeriod);
   form.addEventListener('submit', renderPeriod);
   form.addEventListener('reset', () => queueMicrotask(renderPeriod));
-  for (const name of ['line', 'source', 'state']) field(name).addEventListener('change', () => { if (!resetting) form.requestSubmit(); });   // 고르면 바로 조회
+  for (const name of ['line', 'source', 'state']) field(name).addEventListener('change', () => { if (!resetting) form.requestSubmit(); });
 
-  // ---------------------------------------------------------------- 상세
   let token = 0;
   window.addEventListener('history-detail', ({detail: record}) => {
     const mine = ++token;
@@ -102,7 +97,6 @@
     const draft = {label: final === 'normal' ? 'normal' : 'defect', type: record.defect_type || 'surface', boxes: (record.reviewed_boxes || []).map(b => ({...b}))};
     let editing = false;
 
-    // 원본 이미지 + 결함 박스
     const viewer = el('div', {className: 'ii-viewer hr-viewer'});
     const img = el('img', {alt: `${record.filename} 원본 이미지`});
     const svg = document.createElementNS(SVG, 'svg');
@@ -112,7 +106,6 @@
       return (Array.isArray(record.regions) ? record.regions : []).map(g => Array.isArray(g) ? {bbox: g} : g).filter(g => Array.isArray(g?.bbox))
         .map(({bbox: [x, y, w, h], score}) => ({x: x * sx, y: y * sy, w: w * sx, h: h * sy, score: typeof score === 'number' ? score : undefined}));
     };
-    // AI 원본 = 빨간 실선 + 라벨, 작업자 = 파란 실선 + 라벨. 수정 중(불량)에만 끌어서 추가 · 이동 · 크기 조절 (bbox-editor.js 공용)
     let boxUi = null;
     const syncBoxUi = () => { if (!boxUi) return; const picked = boxes.selected() >= 0;
       boxUi.count.textContent = `결함 영역 ${draft.boxes.length}개 · 끌어서 추가 · 모서리로 크기 조절`;
@@ -125,7 +118,6 @@
       boxes.render({key: editing ? 'edit' : 'view', ai: aiBoxes(), mine, editable: on, aiLabel: DEFECTS[record.model_defect_type ?? record.ai_defect_type] || '', mineLabel: DEFECTS[mineType] || ''});
       viewer.classList.toggle('editing', on);
     };
-    // 원본이 없거나 못 불러올 때의 자리표시 (아이콘 + 상태 + 설명). 검사 기록 조회 · 메타데이터는 그대로 유지
     function placeholder(title, note) {
       const box = el('div', {className: 'hr-placeholder'}, el('b', {textContent: title}), el('small', {textContent: note}));
       box.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/><path d="m3 3 18 18"/></svg>');
@@ -216,7 +208,6 @@
     }
 
     const changes = el('div', {className: 'hr-changes'}, el('small', {className: 'hint', textContent: '변경 이력 불러오는 중'}));
-    // 원본 · 판정을 먼저, 점수 · 모델 · 처리 정보(session.js 카드)와 변경 이력은 접어 둔다
     const more = el('details', {className: 'hr-more'}, el('summary', {textContent: '점수 · 모델 · 처리 정보'}));
     more.append(...[...host.children].filter(node => node !== section));
     const changeTitle = el('h4', {textContent: '판정 변경 이력'}), changeBox = el('section', {className: 'hr-history'}, changeTitle, changes);
@@ -227,7 +218,6 @@
       if (mine !== token) return;
       const verdict = (l, t) => l ? `${TYPES[l]}${l === 'defect' && t ? ` · ${DEFECTS[t] || t}` : ''}` : '—';
       changeTitle.textContent = `판정 변경 이력 ${list.length}건`;
-      // 첫 줄은 저장된 AI 원본. 그 뒤로 사람이 확정 · 수정한 기록을 시간 순으로 잇는다
       const ai = record.model_prediction ?? record.prediction, step = (title, at, body, reason) => el('li', {}, el('div', {className: 'hr-step'}, el('b', {textContent: title}), el('time', {textContent: at})), el('div', {textContent: body}), ...(reason ? [el('small', {textContent: `사유: ${reason}`})] : []));
       const ordered = [...list].sort((a, b) => Date.parse(a.changed_at) - Date.parse(b.changed_at));
       changes.replaceChildren(el('ol', {}, step('AI 판정', when(record.created_at), verdict(ai, record.model_defect_type)),
@@ -236,7 +226,6 @@
         ...(list.length ? [] : [el('small', {className: 'hint', textContent: pending ? '아직 사람이 판정하지 않았습니다.' : record.review_status === 'finalized' ? '확정 기록은 있으나 변경 이력이 저장되지 않은 이전 검사입니다.' : '사람이 바꾼 기록이 없습니다.'})]));
     }).catch(code => { if (mine === token) changes.replaceChildren(el('small', {className: 'hint', textContent: `변경 이력을 불러오지 못했습니다 (${code}).`})); });
   });
-  // ---------------------------------------------------------------- 첫 진입 자동 조회 · 파일명 지연 조회 · 상세 닫기
   // 세션(계정)마다 처음 열 때 기본 조건으로 한 번만 조회한다. 알림 · 실시간 검사에서 넘어와 이미 조회했으면 다시 보내지 않는다.
   // 메뉴를 오가도 조건 · 결과는 그대로 두고, 로그아웃 · 계정 전환(session.js history-reset)에서만 기본값으로 돌린다
   const panel = document.getElementById('panel-history'), loadButton = document.getElementById('load-history');
@@ -245,7 +234,7 @@
   form.addEventListener('submit', () => { queried = true; clearTimeout(typing); }, true);
   new MutationObserver(() => { if (panel.hidden || queried) return; queueMicrotask(() => { if (!panel.hidden && !queried) form.requestSubmit(); }); })
     .observe(panel, {attributes: true, attributeFilter: ['hidden']});
-  field('filename').addEventListener('input', () => {   // 입력을 멈추면 0.5초 뒤 조회 (Enter 는 즉시). 조회 중이면 끝난 뒤 최신 값으로
+  field('filename').addEventListener('input', () => {
     clearTimeout(typing);
     const run = () => { if (loadButton.disabled) { typing = setTimeout(run, 300); return; } form.requestSubmit(); };
     typing = setTimeout(run, 500);
@@ -270,33 +259,28 @@
   closeButton.onclick = () => closeDetail(true);
   document.getElementById('history-detail').addEventListener('keydown', e => { if (e.key === 'Escape' && !detailData.hidden) { e.preventDefault(); closeDetail(true); } });
 
-  // 기간 · 고급 필터 Popover: 바깥을 누르거나 Esc 로 닫는다 (Esc 는 요약 버튼으로 포커스 복귀)
   const pops = ['history-period', 'history-advanced'].map(id => document.getElementById(id));
   document.addEventListener('pointerdown', e => { for (const d of pops) if (d.open && !d.contains(e.target)) d.open = false; });
   for (const d of pops) d.addEventListener('keydown', e => { if (e.key === 'Escape' && d.open) { e.stopPropagation(); d.open = false; d.querySelector('summary').focus(); } });
 
   window.addEventListener('history-reset', () => {
     queried = false; clearTimeout(typing);
-    form.reset();   // 기본 조건: 생산라인 검사 · 기간 미지정 · 고급 필터 없음
+    form.reset();
     for (const input of form.querySelectorAll('input[type="range"]')) input.dispatchEvent(new Event('input', {bubbles: true}));
     document.getElementById('history-advanced').open = false; document.getElementById('history-period').open = false;
     document.getElementById('history-summary').hidden = true;
     renderAdvancedSummary(); closeDetail(false);
   });
 
-  // ---------------------------------------------------------------- 표시 전용 모션 (motion.js). 조회 · 상세 데이터 흐름은 그대로
   const M = window.ZeroDefectMotion;
   const list = document.getElementById('history-list'), rows = document.getElementById('history-rows'), detail = document.getElementById('history-detail');
-  // 조회 중: 처음이면 표 자리에 스켈레톤, 다시 조회면 이전 결과를 흐리게 유지 (빈 화면 깜빡임 없음). 상태 문구는 session.js 가 그대로 알린다
   const skeleton = el('div', {className: 'zd-skel-list', ariaHidden: 'true'}, ...Array.from({length: 8}, () => el('div', {className: 'zd-skeleton'})));
   new MutationObserver(() => {
     const busy = loadButton.getAttribute('aria-busy') === 'true';
     if (busy) list.setAttribute('aria-busy', 'true'); else list.removeAttribute('aria-busy');
     if (busy && !rows.children.length) list.append(skeleton); else skeleton.remove();
   }).observe(loadButton, {attributes: true, attributeFilter: ['aria-busy']});
-  // 새 결과: 화면에 보이는 위쪽 행만 짧게 순차 등장 (자동 갱신이 아니라 사용자가 조회한 경우에만 발생)
   window.addEventListener('history-loaded', () => { skeleton.remove(); M?.stagger(rows.children, {step: 18, max: 14, distance: 6, duration: 300}); });
-  // 상세: 처음 열 때는 오른쪽에서 미끄러져 들어오고, 열린 채 다른 행을 고르면 내용만 바뀌며 떠오른다.
   // 큰 면적이라 clip-path 대신 transform · opacity 만 쓴다 (clip-path 는 프레임마다 다시 그려 측정상 끊김이 늘었다).
   // 표 쪽은 크기만 바뀌므로 FLIP(scale) 을 쓰지 않는다 (표 글자가 찌그러짐)
   let detailOpen = false;
@@ -308,8 +292,6 @@
   });
   new MutationObserver(() => { if (detailData.hidden) detailOpen = false; }).observe(detailData, {attributes: true, attributeFilter: ['hidden']});
 
-  // ---------------------------------------------------------------- CSV 내보내기 (V8 Task 14)
-  // 범위: 현재 적용 조건(기본 · 서버 CSV) / 현재 페이지 / 선택한 기록(ID 기준, 페이지를 넘어 유지) / 권한 내 전체(조건 없이 · 명시 확인).
   // 서버 CSV 는 열이 고정(18개)이라 열 선택은 받은 CSV 를 브라우저에서 다시 쓴다. 현재 페이지 · 선택 기록은 서버와 같은 열 · 형식으로 만든다:
   // UTF-8 BOM, 따옴표 최소 인용, 줄 끝 CRLF, 수식 시작 문자(= + - @ · 탭/줄바꿈) 앞에 ' 를 붙이는 서버 safe_cell 과 같은 보호.
   // 권한 범위는 서버가 정한다 (작업자는 본인 · 배정 라인만). 최대 10,000건 제한도 서버 응답(422)을 그대로 알린다.
@@ -326,7 +308,6 @@
   ];
   const cell = v => { const t = v == null ? '' : String(v); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const toCsv = rowsOut => '\ufeff' + rowsOut.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
-  // RFC 4180 해석 (따옴표 안 쉼표 · 줄바꿈 · "" 처리). 서버 CSV 의 열 선택용
   function parseCsv(text) {
     const out = []; let row = [], f = '', q = false;
     for (let i = text.charCodeAt(0) === 0xfeff ? 1 : 0; i < text.length; i++) {
@@ -338,9 +319,8 @@
     return out;
   }
   let applied = {filters: new URLSearchParams(), total: 0, records: [], key: ''};
-  const picked = new Map();   // 선택 기록: id → 기록 (페이지를 넘어 유지, 조건이 바뀌면 비움)
+  const picked = new Map();
   const sameScope = f => { const x = new URLSearchParams(f); x.delete('page'); x.sort(); return x.toString(); };
-  // 행 선택 상자: 열을 늘리지 않고 파일명 칸 앞에 둔다 (기존 열 너비 · 순서 유지). 행 클릭(상세 열기)과 분리
   const headCell = document.querySelector('#history-table thead th');
   const pageAll = el('input', {type: 'checkbox', className: 'hr-pick-all', title: '이 페이지 모두 선택'});
   pageAll.setAttribute('aria-label', '이 페이지의 검사 기록 모두 선택');
@@ -355,16 +335,16 @@
   }
   window.addEventListener('history-loaded', ({detail}) => {
     const key = sameScope(detail.filters || '');
-    if (key !== applied.key) picked.clear();   // 조건이 바뀌면 선택을 비운다 (다른 조건의 기록과 섞이지 않게)
+    if (key !== applied.key) picked.clear();
     applied = {filters: new URLSearchParams(detail.filters || ''), total: detail.total ?? 0, records: detail.records || [], key};
     const byId = new Map(applied.records.map(r => [String(r.id), r]));
     for (const row of rows.rows) {
       const r = byId.get(row.dataset.id); if (!r || row.querySelector('.hr-pick')) continue;
       const box = el('input', {type: 'checkbox', className: 'hr-pick'}); box.dataset.id = row.dataset.id;
       box.setAttribute('aria-label', `${r.filename} 선택`);
-      box.addEventListener('click', e => e.stopPropagation());   // 행 클릭 = 상세 열기와 분리
+      box.addEventListener('click', e => e.stopPropagation());
       box.addEventListener('change', () => { if (box.checked) picked.set(box.dataset.id, r); else picked.delete(box.dataset.id); syncPicks(); });
-      (row.cells[0]?.querySelector('.hr-file') || row.cells[0])?.prepend(box);   // 선택 상자 · 미리보기 · 파일명을 한 줄로
+      (row.cells[0]?.querySelector('.hr-file') || row.cells[0])?.prepend(box);
     }
     syncPicks();
   });

@@ -1,7 +1,6 @@
 /* 야간 모드 (3교대 야간 작업용 어두운 화면). night-mode.js 가 <html data-theme="night"> 를 붙이면 켜진다.
    토큰은 styles/tokens.css에서 관리한다. 기존 검사 컴포넌트의 상태별 색만 보완한다. 검사 이미지(canvas)는 색을 바꾸지 않는다. */
 
-/* 카드·입력·보조 버튼: 흰색 → 어두운 면 */
 :root[data-theme="night"] :is(header:not(.console-header),dialog,#login-form,#register-form,.model-dropdown,
   #inspection-center>.inspection-list-panel,#history-pagination,#history-period summary,#history-period-fields,
   .history-detail-card,#history-detail-data){background:var(--surface);color:var(--ink)}
@@ -25,7 +24,6 @@
 :root[data-theme="night"] .history-score-track::before{
   background:linear-gradient(to right,var(--line) var(--range-start),var(--blue) var(--range-start),
     var(--blue) var(--range-end),var(--line) var(--range-end))}
-/* 판정 색: 글자는 밝게, 바탕은 어둡게 (색 의미는 그대로) */
 :root[data-theme="night"] #verdict-message{background:var(--surface-2);color:var(--ink)}
 :root[data-theme="night"] :is(#verdict-message[data-tone="normal"],.thumb[data-tone="normal"] .badge,.categories button[data-category="normal"],.thumb[data-result="normal"] .badge){color:var(--normal-ink);background:var(--normal-bg)}
 :root[data-theme="night"] :is(#verdict-message,.thumb .badge,.categories button):is([data-tone="blue"],[data-tone="brown"],[data-tone="black"],[data-tone="surface"],[data-category="blue"],[data-category="brown"],[data-category="black"],[data-category="surface"]),
@@ -34,7 +32,3 @@
 :root[data-theme="night"] :is(#verdict-message[data-tone="error"],.thumb[data-tone="error"] .badge,.categories button[data-category="error"]){color:var(--error-ink);background:var(--error-bg)}
 :root[data-theme="night"] .categories button[data-category="pending"]{color:var(--muted);background:var(--surface-2)}
 :root[data-theme="night"] .inspection-gauge{background:var(--line)}
-/* 전환 버튼 (머리말). 언어 버튼(i18n.js)도 같은 모양 */
-/* 언어·야간 버튼은 글자가 바뀌어도 폭이 그대로이게 가장 긴 문구(English, ☾ Night mode)에 맞춘 최소 폭을 준다. em 이라 글자 크기 조절을 따라간다 */
-.language-toggle{background:white;color:var(--ink);border-color:var(--line);padding:3px 10px;min-height:32px;font-weight:600;min-width:5.4em;text-align:center}
-:root[data-theme="night"] .language-toggle{background:var(--surface-2);color:var(--ink);border-color:var(--line)}

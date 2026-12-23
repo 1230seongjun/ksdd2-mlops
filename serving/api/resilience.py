@@ -14,10 +14,10 @@ import observability
 from observability import PIPELINE_STAGES, QUERIES, _quantity, _safe, _scalar
 
 HOST_KEY = "kubernetes.io/hostname"
-# 복구 주체: K8s 자가 복구(ReplicaSet · kubelet) / 앱 자체 복구(이미 있는 코드) / 정책 자동 복구(없음, 화면 데모만)
+# 복구 주체: K8s 자가 복구(ReplicaSet · kubelet) / 앱 자체 복구(이미 있는 코드) / 정책 자동 복구(없음)
 APP_RECOVERY = ["임대 만료 작업 재예약 (job_queue.recover_expired)", "큐에서 사라진 작업 재발행 (job_queue.requeue_lost)",
                 "Consumer 재시도 · RETRY_WAIT (inspection_consumer)"]
-POLICY_RECOVERY = "없음 (장애·복구 화면의 정책 복구 흐름은 데모, 팀원 연동 예정)"
+POLICY_RECOVERY = "없음"
 
 
 # ---------------------------------------------------------------- 워크로드 사실 (실시간 · 선언 공통)

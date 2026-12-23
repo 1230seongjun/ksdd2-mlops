@@ -4,7 +4,7 @@
 (() => {
   const P = window.ZeroDefectMonitorPanels, V = window.ZeroDefectInfraView;
   if (!P?.register || !V) return;
-  const {h, svgEl: svg, k8sOn, bytes, bps, fmtTime, STAGE_ST} = P.kit, {num, secs, pct, glyph, NA} = V;
+  const {h, k8sOn, bps, fmtTime, STAGE_ST} = P.kit, {num, secs, pct, glyph, NA} = V;
   const AREAS = [['node', '노드', ['k8s', 'overview']], ['svc', '서비스 · 파드', ['k8s', 'overview']],
     ['pipe', '검사 파이프라인', ['overview']], ['store', '저장소 · 네트워크', ['resources', 'k8s', 'overview']], ['incident', '장애 · 이벤트', ['incidents', 'recent', 'overview', 'k8s']]];
   // 서버 observability.py 의 WAIT_LIMIT (alert-rules.yml PipelineWaitTooLong) 와 같은 값. 바꿀 때 함께 바꾼다
@@ -16,7 +16,6 @@
   const pair = (a, b) => h('p', {className: 'hub-pair'}, h('span', {textContent: a}), h('span', {textContent: b}));
   const small = text => h('p', {className: 'hub-note', textContent: text});
   const bad = (o, k) => o._states?.[k] === 'failed';
-  // 아직 값이 없을 때: 첫 조회 중과 실패를 구분한다
   const none = (o, k, sub) => bad(o, k) ? lead('조회 실패', sub, 'neutral') : lead('확인 중', sub, 'neutral');
   const bar = (parts, label) => h('div', {className: 'hub-bar', role: 'img', 'aria-label': label}, parts.filter(([, r]) => r > 0).map(([tone, r]) => { const i = h('i', {'data-state': tone}); i.style.width = `${Math.min(100, r * 100)}%`; return i; }));
 
@@ -117,7 +116,6 @@
       dialog.scrollTop = 0; onShow?.(k);
     }
     function hide(back = true) { if (!dialog.open) return; dialog.close(); if (!back) from = null; }
-    // ESC · 닫기 · 바깥 누르기 모두 close 이벤트로 모인다. 초점은 연 카드로 돌려준다
     dialog.addEventListener('close', () => { area = null; from?.focus({preventScroll: true}); from = null; onShow?.(null); });
     dialog.addEventListener('click', e => { if (e.target !== dialog) return; const r = dialog.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) hide(); });
     const node = h('section', {className: 'iv-main', 'aria-label': '인프라 상태'}, h('div', {className: 'iv-board'}, h('div', {id: 'iv-summary'}, ...summary), cards, h('div', {id: 'iv-coverage'}, coverage)), dialog);

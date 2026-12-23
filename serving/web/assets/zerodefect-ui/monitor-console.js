@@ -1,6 +1,4 @@
-// 모니터링 운영 콘솔. 관리자: 파이프라인 · 로그 · 장애·복구 · 시계열 분석(Grafana 단일 대시보드). 인프라는 infra-console.js.
 // 작업자: 배정 라인 현황 (/api/lines — 서버가 배정 라인만 돌려준다). 보이는 보기의 조회만 돈다.
-// 모니터링 탭을 처음 열 때 불러온다 (session.js LAZY). 공통 렌더링은 console-ui.js.
 // 조회 주기 = 실제 갱신 주기: 파이프라인 10초(overview 캐시 5초), 로그 15초, 장애 15초, Grafana 30초. 보기가 숨겨지거나 탭이 비활성이면 멈춘다.
 (() => {
   if (!window.ZeroDefectQuery || !window.ZeroDefectUI) return;
@@ -14,7 +12,6 @@
   for (const button of document.querySelectorAll('#panel-monitor [data-refresh]')) button.addEventListener('click', () => refreshers[button.dataset.refresh]?.());
   const linkButton = (text, onclick) => el('button', {type: 'button', className: 'secondary', textContent: text, onclick});
 
-  // ------------------------------------------------------------------ 파이프라인 (접수 API → DB/Outbox → Publisher → RabbitMQ → Consumer → Model Server → 결과 저장)
   const METRIC = {
     intake_per_min: ['접수 (건/분)', num], rejected_per_min: ['거절 (건/분)', num], window_submitted: ['접수 (최근 5분, DB)', v => num(v, 0)],
     outbox_unpublished: ['Outbox 미전송', v => num(v, 0)], outbox_oldest_seconds: ['Outbox 최장 미전송', v => v === 0 ? '없음' : secs(v)],
@@ -88,7 +85,6 @@
       el('h4', {}, `${s.label} `, badge(label, tone), s.suspect ? badge('병목 의심 (추정)', 'defect') : ''),
       s.reasons.length ? el('ul', {className: 'sm-alert-list'}, ...s.reasons.map(r => el('li', {textContent: r})))
         : el('p', {className: 'hint', textContent: s.status === 'normal' ? '이상 징후 없음 (아래 지표 근거)' : '근거 지표 없음'}),
-      // 관련 화면으로 이동: 로그(이 단계 서비스) · 리소스(K8s 앱) · 열린 장애
       el('div', {className: 'row'},
         linkButton('관련 로그', () => nav({tab: 'monitor', view: 'logs', type: 'log', id: logs?.service || s.logs.join(',')})),
         linkButton(`리소스 (${s.app})`, () => nav({tab: 'monitor', view: 'infra', type: 'topology', id: s.app})),
@@ -135,9 +131,7 @@
   refreshers.pipeline = () => plPoll.refresh();
   whenVisible($('pipeline-monitor'), [plPoll]);
 
-
-  // ------------------------------------------------------------------ 로그 (Alloy · Loki. 장애 상세 · 파이프라인 · Pod 상세가 같은 /api/monitoring/logs)
-  let wantService = null;   // 다른 화면에서 '관련 로그'로 넘어온 서비스 후보 (쉼표 구분, 환경마다 이름이 다름). 서비스 목록을 받은 뒤 적용
+  let wantService = null;
   function logUrl() {
     const p = new URLSearchParams({minutes: $('lg-minutes').value, limit: '200'});
     for (const [k, id] of [['service', 'lg-service'], ['level', 'lg-level'], ['q', 'lg-text']]) if ($(id).value.trim()) p.set(k, $(id).value.trim());
@@ -185,15 +179,11 @@
     reload();
   }
   whenVisible($('log-monitor'), [lg]);
-  applyLogSelection();   // 이 파일을 처음 불러온 계기가 '관련 로그' 이동이었으면 바로 적용
+  applyLogSelection();
 
-  // 작업자의 배정 라인 현황(#worker-monitor)은 관리자와 같은 생산라인 화면을 쓴다 (line-view.js mountWorker)
-
-  // ------------------------------------------------------------------ 시계열 분석: 단일 Grafana 대시보드 (session.js 가 보기를 열 때만 src 를 붙이고 떠나면 뗀다)
   const frame = $('monitor-dashboard');
   $('grafana-dashboard').addEventListener('change', e => { frame.dataset.src = e.target.value; frame.src = e.target.value; });
 
-  // ------------------------------------------------------------------ 장애·복구 (TX27 실제 기록 + LLM 분석 연동 예정)
   const SEV = {critical: ['심각', 'defect'], warning: ['경고', 'untyped']};
   const IC_STATUS = {open: ['진행 중', 'defect'], acknowledged: ['확인함', 'untyped'], resolved: ['해결', 'normal']};
   const IC_EVENT = {opened: '발생 기록', repeated: '관련 경보 추가', escalated: '심각도 상승', acknowledged: '확인 처리', resolved: '해결', reopened: '재발 (다시 열림)', change: '변화'};
@@ -217,7 +207,7 @@
     box.replaceChildren(el('h4', {textContent: '장애 상세'}), el('p', {className: 'hint', textContent: '불러오는 중'}));
     try {
       const detail = await ZeroDefectQuery.json(`/api/monitoring/incidents/${encodeURIComponent(id)}`);
-      if (request !== ic.request) return;   // 그 사이 다른 장애를 골랐다
+      if (request !== ic.request) return;
       ic.detail = detail; renderIncident();
     } catch (e) { if (request === ic.request) box.replaceChildren(el('h4', {textContent: '장애 상세'}), el('p', {className: 'hint', textContent: e.status === 404 ? `장애 #${id} 기록을 찾을 수 없습니다 (잘못된 링크이거나 삭제됨).` : failed(e)})); }
   }
@@ -250,8 +240,6 @@
         kv('해결', when(d.resolved_at)), kv('지속', span(d.started_at, d.resolved_at)), kv('반복', `${d.occurrences}회`),
         kv('규칙', d.rules.join(', ')), kv('영향', impact)),
       el('div', {className: 'ic-cols'}, items('관측 사실', d.facts), items('추정 원인', d.suspected, '규칙 기반 추정입니다. 사실로 확인되지 않았습니다.'), items('미확인', d.unverified)),
-      el('section', {className: 'ic-llm'}, el('h5', {}, 'LLM 분석 ', badge('팀원 연동 예정', '')),
-        el('p', {className: 'hint', textContent: '분석 결과는 아직 표시하지 않습니다. 입력은 이 장애의 기록 · 타임라인 · 관련 로그(같은 상세 API)입니다.'})),
       el('h5', {textContent: '타임라인'}), table(['시각', '기록', '내용'], d.events.map(e => [when(e.at), IC_EVENT[e.kind] || e.kind, eventText(e)])),
       el('h5', {textContent: '장애 전후 지표 (Prometheus)'}),
       table(['시점', '처리 (건/분)', '큐', '최장 대기', '실패 (5분)', 'E2E p95'], [kpiRow('직전 (-60초)', imp.before),
@@ -272,7 +260,6 @@
   refreshers.incidents = () => icPoll.refresh();
   whenVisible($('incident-monitor'), [icPoll]);
 
-  // 알림 내비게이션: 이미 불러온 데이터가 있으면 바로 적용 (없으면 다음 조회 성공 때 적용). 인프라는 infra-console.js 가 받는다
   document.addEventListener('zerodefect:select', () => {
     if (ic.list) applyIncidentSelection();
     if (pl.body) applyStageSelection();

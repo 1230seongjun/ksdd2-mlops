@@ -1,4 +1,3 @@
-/* 재학습 탭 (retrain-pipeline.js · model-deploy.js): 재학습 | 모델 배포 전환 · 흐름 그림(SVG) · 한 줄 상태 · 숫자 3개 · 버튼 · 접힌 자세히 */
 .rt-switch { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); }
 .rt-switch[hidden] { display: none; }
 .rt-switch button { width: auto; margin: 0; padding: 6px 16px; border: 0; border-radius: calc(var(--radius-sm) - 2px); background: transparent; color: var(--muted); font-weight: 600; }
@@ -28,9 +27,7 @@
 .rt-e[data-edge="none"] { stroke-dasharray: 2 6; opacity: .45; }
 @keyframes rt-flow { to { stroke-dashoffset: -14; } }
 .rt-pulse { fill: var(--blue); filter: drop-shadow(0 0 4px var(--blue)); }
-/* 노드: 상태별 테두리 · 바탕 */
 .rt-shape { fill: var(--surface-subtle); stroke: var(--line); stroke-width: 1.5; }
-.rt-back { opacity: .7; }
 .rt-line, .rt-check { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .rt-n[data-state="succeeded"] .rt-shape { fill: var(--normal-bg); stroke: var(--normal-ink); }
 .rt-n[data-state="succeeded"] :is(.rt-line, .rt-check) { stroke: var(--normal-ink); }
@@ -53,7 +50,6 @@
   .rt-tiles { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .rt-e, .rt-shape { animation: none !important; } .rt-pulse { display: none; } }
-/* 요약 4칸 · 분석 LLM에게 설명 듣기 (분석 LLM 탭의 패널도 같은 칸을 쓴다) */
 .rt-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
 .ii-bar:has(> .rt-explain:not([hidden])) { justify-content: flex-start; }
 .ii-bar > .rt-explain { width: auto; margin: 0 0 0 auto; }
@@ -61,7 +57,6 @@
 @container mp (max-width: 620px) { .rt-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .rt-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-/* 품질 검사 결과: 모델별 통과 · 탈락 (그림 바로 아래) */
 .rt-verdicts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .rt-verdict { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); }
 .rt-verdict-word { flex: none; padding: 8px 14px; border-radius: var(--radius-sm); font-size: 1.25rem; font-weight: 700; }
@@ -76,7 +71,6 @@
 .rt-n[data-state="partial"] .rt-check { stroke: var(--untyped-ink); }
 .rt-map .rt-w[data-state="partial"] { fill: var(--untyped-ink); font-weight: 700; }
 @media (max-width: 700px) { .rt-verdicts { grid-template-columns: minmax(0, 1fr); } }
-/* 최근 학습: 직접 실행 | 자동 학습. 자동 학습 탭 위에 일정 두 줄 */
 .rt-history-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .rt-history-head h4 { margin: 0; }
 .rt-history-head .rt-switch { margin: 0; }
@@ -98,13 +92,12 @@
 .rt-toggle:checked::after { left: 23px; }
 .rt-toggle:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .rt-auto-badge { width: auto; margin: 0; border: 0; cursor: pointer; }
-@media (max-width: 700px) {   /* 좁은 화면: 표는 옆으로 밀어 본다 */
+@media (max-width: 700px) {
   .rt-pipe > .rt-history { grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
   .rt-history td:nth-child(4) { min-width: 240px; }
 }
 .rt-remove { width: auto; margin: 0; padding: 3px 10px; font-size: var(--fs-label); }
 .rt-history td:last-child { width: 1%; white-space: nowrap; text-align: right; }
-/* 재학습 시작 · 기록 보기 창 */
 .rt-dialog { width: min(680px, calc(100vw - 24px)); }
 .rt-dialog form { display: grid; gap: var(--space-3); }
 .rt-dialog fieldset { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -143,7 +136,6 @@
 .rt-note { margin: 0; }
 .rt-logbuttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .rt-logbuttons button { width: auto; margin: 0; }
-/* 모델 배포: 결과 칸 하나를 넓게 · 비교 점검 칸 */
 .rt-verdict { flex-wrap: wrap; }
 .rt-verdict > div:not(.rt-verdict-actions) { flex: 1 1 200px; min-width: 0; }
 .rt-verdict-actions { display: flex; gap: 8px; margin-left: auto; }
@@ -161,7 +153,6 @@
 .rt-check-card[data-tone="bad"] { border-color: var(--defect-ink); }
 .rt-check-card[data-tone="bad"] strong { color: var(--defect-ink); }
 #model-deploy .rt-history-head button { width: auto; margin: 0; }
-/* 모델 배포: 학습 때 점수(운영 · 새 모델) · 실제 라인 시험 */
 .rt-block { display: grid; gap: var(--space-2); min-width: 0; }
 .rt-block h4, .rt-block .hint { margin: 0; }
 .rt-score { display: grid; gap: var(--space-2); min-width: 0; overflow-x: auto; }

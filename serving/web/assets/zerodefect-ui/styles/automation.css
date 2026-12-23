@@ -31,7 +31,6 @@
 #panel-automation progress { width:100%; accent-color:var(--op-blue) }
 @media(max-width:1150px){#panel-automation .op-grid{grid-template-columns:100%;gap:0}}
 
-/* 운영 자동화 상단 요약 카드 */
 #panel-automation .card.op-summary {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -86,7 +85,6 @@
   }
 }
 
-/* Worker 상세 실행 영역 간격 */
 #panel-automation .op-grid > .card > button + h3 {
   margin-top: 24px;
   margin-bottom: 14px;
@@ -106,7 +104,6 @@
 #panel-automation .op-foot { text-align:center; padding-top:14px }
 #panel-automation .op-row [hidden] { display:none }
 
-/* Operational dashboard */
 #panel-automation .op-grid tbody tr{cursor:pointer;transition:background .15s}
 #panel-automation .op-grid tbody tr:hover{background:#eff5ff}
 #panel-automation .op-grid tbody tr.op-selected{background:#e6efff;box-shadow:inset 3px 0 #285cd5}
@@ -183,7 +180,6 @@
 #panel-automation .report h3{margin:0}
 #panel-automation .muted{margin:4px 0 0}
 
-/* ZeroDefect ops night */
 :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation { --op-line:#343942; --op-tint:#22334e; color:#edf1f7; }
 :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation :is(.card,.unit,.report,.cp>div,section.op-note) { background:#1b1e23; border-color:var(--op-line); color:#edf1f7; }
 :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .card.op-summary>div, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .muted, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-tabs button { color:#b8c2d1; }

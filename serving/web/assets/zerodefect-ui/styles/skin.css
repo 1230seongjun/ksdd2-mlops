@@ -1,10 +1,9 @@
-/* 목업 V6 표면 스킨 (마지막에 로드). 기능 · DOM · 배치 계약은 각 화면 CSS/JS 가 소유하고, 여기서는 표면만 바꾼다.
+/* 표면 스킨 (마지막에 로드). 기능 · DOM · 배치 계약은 각 화면 CSS/JS 가 소유하고, 여기서는 표면만 바꾼다.
    - 화면 틀 · 카드 · 컨트롤은 일반 · 야간 모두 불투명. 선택 메뉴는 채워진 파란 알약(표시자, 단색 · 발광 없음).
    - 카드: 불투명 표면 + 테두리 1px + 얕은 그림자 1단(야간은 테두리만), 반경 12 · 14px. 상태 배지는 알약형.
    - 주 버튼은 단색(그라데이션 · 발광 제거). 강조색은 선택 · 주 동작 · 상태에만 쓴다.
    - 이미지 뷰어 · 표 본문 · 판정 폼은 불투명 표면 유지 (가독성). */
 
-/* ---------------------------------------------------------------- 머리말 */
 .console-header { min-height: 64px; padding: 0 20px 0 12px; gap: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: nowrap; }
 /* 전역 머리말: [메뉴 접기] [브랜드] … [동작]. 브랜드는 사이드바 폭과 무관하게 같은 자리에 둔다 (접기 · 펼치기에도 이동 없음) */
 .console-home { display: flex; align-items: center; gap: 10px; align-self: stretch; flex: none; padding: 0 8px 0 2px; overflow: hidden; }
@@ -17,7 +16,6 @@
 :root[data-theme] #toggle-sidebar:not(:hover) { background: transparent; border-color: transparent; }
 #toggle-sidebar[hidden] + .console-home { padding-left: 8px; }
 .header-actions { gap: 8px; flex-wrap: nowrap; }
-/* 머리말 컨트롤: 같은 높이 · 테두리의 컨트롤 */
 :is(#theme-toggle, .alert-bell) { min-height: 40px; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--chip-surface); color: var(--ink); box-shadow: var(--shadow-control); }
 .text-size-controls { gap: 0; padding: 0; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--chip-surface); box-shadow: var(--shadow-control); }
 .text-size-controls output, .text-size-controls span { font-variant-numeric: tabular-nums; }
@@ -29,7 +27,6 @@
 .alert-bell { width: 42px; height: 42px; padding: 0; display: grid; place-items: center; background: var(--chip-surface); color: var(--ink); }
 .alert-bell:hover, #theme-toggle:hover, #profile-toggle:hover { border-color: var(--blue-border); }
 .alert-bell .alert-count { border: 2px solid var(--surface); }
-/* 프로필: 아바타 + 계정 이름 + 펼침 표시 (console-shell.js 가 이름을 채운다) */
 #profile-account { padding-left: 0; border-left: 0; }
 #profile-toggle { width: auto; height: 42px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 4px; border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--chip-surface); color: var(--ink); font-size: var(--fs-body); box-shadow: var(--shadow-control); }
 #profile-toggle .profile-avatar-chip { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--blue-soft); color: var(--blue-ink); box-shadow: inset 0 0 0 1px var(--blue-border); font-weight: 700; font-size: 14px; }
@@ -39,7 +36,6 @@
 #profile-toggle[aria-expanded="true"] .profile-chevron { transform: rotate(180deg); }
 #profile-menu, .alert-panel { border-radius: var(--radius-lg); }
 
-/* ---------------------------------------------------------------- 사이드바 */
 .console-sidebar { padding: 18px 14px; background: var(--surface); border-right: 1px solid var(--line); }
 .console-nav-group { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .console-nav-group:last-of-type { border-bottom: 0; }
@@ -58,7 +54,6 @@
 .sidebar-collapsed .console-nav.tabs button { padding-inline: 0; }
 .sidebar-collapsed .console-nav-group { padding-bottom: 6px; margin-bottom: 6px; }
 
-/* ---------------------------------------------------------------- 페이지 머리 (아이콘 + 큰 제목) */
 .console-workspace { padding: 26px 28px 36px; }
 .console-page-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; align-items: start; margin-bottom: 20px; }
 .console-page-heading .page-icon { grid-row: 1 / span 3; display: grid; place-items: center; width: 44px; height: 44px; margin-top: 2px; border-radius: var(--radius-md);
@@ -71,7 +66,6 @@
 .console-page-heading:has(> #console-page-note[hidden]) :is(.page-icon, h1) { grid-row: 1; }
 .console-page-heading #console-page-note { margin-top: 4px; font-size: var(--fs-body); color: var(--muted); }
 
-/* ---------------------------------------------------------------- 카드 · 표 · 컨트롤 */
 .card, .ii-col, #history-search, #history-list, #history-detail, #panel-training .training-progress,
 #panel-invite .acc-summary > div, .lm-summary > div {
   background: var(--card-surface); border: 1px solid var(--card-border); border-radius: var(--radius-lg); box-shadow: var(--card-highlight), var(--shadow-card);
@@ -98,7 +92,6 @@ td, th { border-bottom-color: var(--line); }
 tbody tr { transition: background-color var(--motion-interaction) var(--ease-change); }
 tbody tr:hover { background: var(--surface-hover); }
 
-/* ---------------------------------------------------------------- 실시간 검사 */
 .ii-head { margin-bottom: 4px; }
 .ii-col { padding: 16px; }
 .ii-thumb { padding: 6px; border-radius: var(--radius-md); border-color: var(--card-border); box-shadow: none; }
@@ -123,7 +116,6 @@ tbody tr:hover { background: var(--surface-hover); }
   pointer-events: none; transition: transform var(--motion-spring) var(--ease-spring), width var(--motion-component) var(--ease-out), height var(--motion-component) var(--ease-out); }
 .ii-filters .seg-slider:not([data-animate]) { transition: none; }
 :root[data-theme="night"] .ii-filters .seg-slider, :root[data-theme="night"] .ii-filters button[aria-pressed="true"] { background: var(--surface-hover); }
-/* ---------------------------------------------------------------- 검사 이력: 필터 카드 · 목록 카드 · 상세 카드 */
 #panel-history.card { background: transparent; border: 0; box-shadow: none; padding: 0; backdrop-filter: none; }
 #history-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #history-search { padding: 14px 16px; margin-bottom: 12px; }
@@ -134,10 +126,8 @@ tbody tr:hover { background: var(--surface-hover); }
 #history-rows tr:has(.history-view-button[aria-pressed="true"]) td { box-shadow: inset 0 2px 0 var(--blue), inset 0 -2px 0 var(--blue); }
 #history-rows tr:has(.history-view-button[aria-pressed="true"]) td:first-child { box-shadow: inset 2px 2px 0 var(--blue), inset 0 -2px 0 var(--blue); }
 #history-rows tr:has(.history-view-button[aria-pressed="true"]) td:last-child { box-shadow: inset -2px 2px 0 var(--blue), inset 0 -2px 0 var(--blue); }
-/* 판정 알약 · 원본 미리보기가 잘리지 않게 열 폭 조정 (표는 가로 스크롤 유지) */
 #history-table { min-width: 48rem; }
 #history-table th:nth-child(4), #history-table th:nth-child(5) { width: 4.9rem; }
-/* 파일명 칸: [선택] [미리보기] [파일명] [원본 상태] 한 줄. 파일명만 말줄임(전체는 title · 상세), 상태 배지는 줄지 않음 */
 #history-rows .hr-file { display: flex; align-items: center; gap: 6px; min-width: 0; }
 #history-rows .hr-file .hr-pick { flex: none; margin: 0; }
 #history-rows .hr-file .history-view-button { flex: 1 1 auto; min-width: 0; width: auto; }
@@ -152,7 +142,6 @@ tbody tr:hover { background: var(--surface-hover); }
 .hr-summary > div { border-radius: var(--radius-md); background: var(--card-surface); border: 1px solid var(--card-border); box-shadow: var(--shadow-card); }
 .hr-detail-head { margin-bottom: 8px; }
 .hr-detail-head h3 { font-size: var(--fs-title); margin: 0; }
-/* 상세: 위에 원본(가로로 넓은 틀 안에 세로 이미지), 아래에 항목 목록 */
 #history-detail .hr-grid { grid-template-columns: minmax(0, 1fr); }
 #history-detail .hr-viewer { height: 288px; padding: 12px; border-radius: var(--radius-md); background: var(--viewer-bg); }
 /* 이미지와 박스 SVG 는 같은 높이 · 같은 비율(184:597)로 겹친다 → 좌표 그대로 */
@@ -165,13 +154,11 @@ tbody tr:hover { background: var(--surface-hover); }
 #history-detail .hr-viewer .hr-placeholder svg { grid-area: auto; width: 36px; height: 36px; aspect-ratio: auto; max-width: none; opacity: .6; }
 .hr-viewer .hr-placeholder :is(rect, circle, path) { fill: none; stroke: currentColor; stroke-width: 1.6; }
 
-/* ---------------------------------------------------------------- 계정 관리 · 재학습 */
 #panel-invite .acc-summary > div { padding: 12px 16px; justify-content: center; }
 #panel-invite .acc-table th { background: var(--table-head); color: var(--muted); }
 #panel-invite .acc-table td a { text-decoration: none; font-weight: 600; }
 #panel-training .training-table th { background: var(--table-head); color: var(--muted); }
 
-/* ---------------------------------------------------------------- 라인 설정 대화상자 (line-admin.js) */
 .lm-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
 .lm-summary > div { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
 .lm-summary .lm-sum-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-md); }
@@ -193,10 +180,8 @@ tbody tr:hover { background: var(--surface-hover); }
 .lm-detail dt { color: var(--muted); }
 .lm-detail dd { margin: 0; overflow-wrap: anywhere; }
 
-/* ---------------------------------------------------------------- 관제: 같은 카드 표면 */
 #panel-monitor.card { padding: 18px; }
 
-/* ---------------------------------------------------------------- 좁은 화면 */
 @media (max-width: 1200px) { .console-home { width: var(--sidebar-expanded-width); } }
 @media (max-width: 850px) { .console-workspace { padding: 16px; } }
 @media (max-width: 560px) {
@@ -214,7 +199,7 @@ tbody tr:hover { background: var(--surface-hover); }
   .lm-summary { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* ---------------------------------------------------------------- V8 Task 15 · 넓은 화면(배율 80% 등)에서 좁게 가운데 몰리던 문제
+/* ---------------------------------------------------------------- 넓은 화면(배율 80% 등)에서 좁게 가운데 몰리던 문제
    원인: shell.css .console-workspace { max-width: 1700px; margin-inline: auto } → 폭 1700px 초과 화면에서 사이드바와 본문 사이가 크게 빔.
    상한을 넓히고 사이드바 옆에서 시작한다 (1700px 이하 화면은 변화 없음) */
 .console-workspace { max-width: 2240px; margin-inline: 0; }
