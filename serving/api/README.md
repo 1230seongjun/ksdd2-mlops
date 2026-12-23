@@ -15,6 +15,8 @@ FastAPI가 로그인·모델 선택·이미지 추론·검사 이력·재검토�
 | [routes/invite.py](routes/invite.py) | 작업자 초대 탭: 초대 발급 · 가입 |
 | [routes/auth.py](routes/auth.py) | 공통: 로그인 · 로그아웃 · 내 정보 |
 | [routes/system.py](routes/system.py) | 공통: /health · /ready |
+| [routes/llm.py](routes/llm.py) · [routes/runbook.py](routes/runbook.py) | 분석 LLM 탭: 질문 · 그림 값(/llm/map) · 대화 기록 · runbook |
+| [llm/](llm) | LLM 전용 코드: 질문 대상 고르기 · 원인 진단과 그림 값 · runbook (약속은 docs/monitoring-panel-contract.md) |
 | [alerts.py](alerts.py) | 공통: 화면 알림 배너 /alerts |
 | [deps.py](deps.py) | 로그인 · 관리자 확인(Depends) |
 | [model_state.py](model_state.py) | 모델 설정 · 로딩 상태 · lifespan · MLflow 레지스트리 조회 |
