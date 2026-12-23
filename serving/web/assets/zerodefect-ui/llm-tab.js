@@ -147,9 +147,10 @@
     for (let i = 0; i < 60 && id === turn && !scene.marks.every(spot) && !(i >= 12 && scene.marks.some(spot)); i++) await wait(50);
     return id === turn;
   }
-  // 답변이 라인을 짚었으면 그 라인 카드만 남긴다
+  // 답변이 라인을 짚었으면 그 라인 카드만 남긴다. 번호가 없어도 답변이 말한 라인은 남기고, '모두' 라고 했으면 줄이지 않는다
   function narrow(scene) {
-    const codes = scene.marks.map(m => /^line\.(.+)$/.exec(m.anchors[0])?.[1]).filter(Boolean);
+    if (scene.every) return;
+    const codes = [...new Set([...scene.marks.map(m => m.anchors[0]), ...(scene.told || [])].map(a => /^line\.(.+)$/.exec(a)?.[1]).filter(Boolean))];
     if (codes.length) for (const {result} of live) result.panel?.only?.(codes);
   }
   async function show(scene, zoomIn = true) {
@@ -205,13 +206,16 @@
     for (const match of text.matchAll(CIRCLED)) {
       parts.push(text.slice(last, match.index));
       const n = cited.get(order(match[0]));
-      if (n) parts.push(numberButton(n));
       last = match.index + 1;
+      if (!n) continue;
+      const end = /^[.,!?]+/.exec(text.slice(last))?.[0] || '';   // 문장 부호만 다음 줄로 떨어지지 않게 번호와 묶는다
+      parts.push(end ? el('span', {className: 'lv-keep'}, numberButton(n), end) : numberButton(n));
+      last += end.length;
     }
     node.replaceChildren(...parts, text.slice(last));
     return cited;
   }
-  // LLM 이 번호를 하나도 안 붙였으면 답변이 실제로 말한 근거를 찾아 그 문장 끝에 번호를 넣는다 (3개까지).
+  // LLM 이 번호를 하나도 안 붙였으면 답변이 실제로 말한 근거를 찾아 그 문장 끝에 번호를 넣는다 (3개까지, 이름을 말한 라인은 모두).
   // 라인 이름 · 수치가 맞는 근거가 먼저고, 없을 때만 항목 이름으로 찾는다 (이름만 겹치는 다른 값에 번호가 붙지 않게).
   // 답변에 없는 값에는 번호를 달지 않는다. 라인 하나를 물었는데 아무것도 못 찾으면 그 라인만 짚는다
   const LINE_LABEL = /^line-0*(\d+)$/, FIGURE = /\d[\d,]*(?:\.\d+)?\s*(?:%p?|건|초|개|장|ms|GiB|코어)/g;
@@ -232,18 +236,21 @@
     };
     const marked = text.split(/(?<=[.!?])(?=\s)|(?=\n)/).map(sentence => {
       const hits = able.filter(f => exact(sentence, f));
-      return attach(sentence, (hits.length ? hits : able.filter(f => named(sentence, f))).filter(f => !used.has(f.n)).slice(0, 3 - used.size));
+      const fresh = (hits.length ? hits : able.filter(f => named(sentence, f))).filter(f => !used.has(f.n)), lines = fresh.filter(f => LINE_LABEL.test(f.label));
+      return attach(sentence, lines.length ? lines : fresh.slice(0, Math.max(0, 3 - used.size)));
     }).join('');
     if (used.size) return marked;
     const line = focus.panels.find(p => p.selection?.line)?.selection.line;
     return attach(text, able.filter(f => line && f.anchors[0] === `line.${line}`));
   }
-  function sceneOf(focus, cited) {
+  function sceneOf(focus, cited, text) {
     const {facts} = focus;
     const picked = facts.filter(f => cited.has(f.n)).sort((a, b) => cited.get(a.n) - cited.get(b.n));
     const rows = [...picked.map(f => ({...f, n: cited.get(f.n)})), ...(picked.length ? [] : facts).map(f => ({...f, n: 0}))].slice(0, Math.max(DETAIL_ROWS, picked.length));
     const panels = focus.panels.length ? focus.panels : HOME.panels;
-    return {panels, rows, visual: focus.visual, at: focus.generated_at, title: `근거 ${picked.length || facts.length}개`, marks: picked.filter(f => f.anchors?.length).map(f => ({n: [cited.get(f.n)], anchors: f.anchors}))};
+    const told = facts.filter(f => LINE_LABEL.test(f.label) && exact(text, f)).map(f => f.anchors[0]);
+    const every = !focus.panels.some(p => p.selection?.line || p.selection?.lines) && /모두|모든|전부|전체/.test(text);
+    return {panels, rows, told, every, visual: focus.visual, at: focus.generated_at, title: `근거 ${picked.length || facts.length}개`, marks: picked.filter(f => f.anchors?.length).map(f => ({n: [cited.get(f.n)], anchors: f.anchors}))};
   }
 
   // ---------------------------------------------------------------- 질문
@@ -303,6 +310,7 @@
     if (!lv.hidden && !lv.querySelector('.lv-dialog')) ZeroDefectRunbook.open(lv, draft);
   }
 
+  let previous = '';   // 직전 질문: '어디?' 처럼 이어 묻는 말을 서버가 알아듣게 함께 보낸다
   async function ask(question) {
     if (busy) return;
     setBusy(true);
@@ -314,10 +322,11 @@
     bottom();
     let focus = null, text = '', finished = false, failed = null, shown = null;
     try {
-      await stream({question, cite: true}, signal, (name, data) => {
+      await stream({question, previous, cite: true}, signal, (name, data) => {
         if (signal.aborted) return;
         if (name === 'focus') {
           focus = data;
+          previous = data.asked || question;
           if (data.visual?.kind === 'diagnose' && data.visual.title) answer.before(el('span', {className: `lv-tag${data.visual.unknown ? ' new' : ''}`, textContent: data.visual.title}));   // 오류 이름표
           step.textContent = '답변을 쓰는 중';
           if (!lv.hidden) shown = show({...HOME, panels: data.panels.length ? data.panels : HOME.panels}, false);
@@ -339,7 +348,7 @@
     step.remove();
     setBusy(false);
     if (!focus) return;
-    const scene = sceneOf(focus, writeAnswer(answer, withMarks(text, focus), focus.facts));
+    const scene = sceneOf(focus, writeAnswer(answer, withMarks(text, focus), focus.facts), text);
     box.scene = scene;
     const {visual, report, draft} = focus;
     box.append(el('div', {className: 'lv-acts'}, el('button', {type: 'button', className: 'secondary lv-again', textContent: '이 답변의 화면 다시 보기', onclick: () => show(scene)}),
@@ -422,7 +431,7 @@
   function reset() {
     controller.abort();
     controller = new AbortController();
-    turn++; release(); cur = null; moved = false;
+    turn++; release(); cur = null; moved = false; previous = '';
     lv.querySelector('.lv-dialog')?.close();
     detail.classList.remove('open');
     log.replaceChildren(el('div', {className: 'lv-ans'}, el('p', {textContent: '라인, 서버, 장애, 재학습에 대해 물어보세요. 왼쪽에 관련 화면을 띄우고 설명합니다. 조회만 하며 설비를 조작하지 않습니다.'})));

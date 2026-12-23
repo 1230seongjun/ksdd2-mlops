@@ -334,6 +334,12 @@ RUN_KIND = {"daily": "일별", "weekly": "주별"}
 ADDED = re.compile(r"작업자 확정 (\d+)장")
 
 
+def _run_name(run: dict) -> str:
+    """재학습 탭과 같은 이름 (retrain_schedule.run_label): 사람이 버튼으로 시작한 학습은 '직접 실행 (일별)'."""
+    kind = RUN_KIND[run["kind"]]
+    return f"직접 실행 ({kind})" if run.get("trigger") == "manual" else kind
+
+
 def _when(value: datetime | None) -> str:
     return f"{value.astimezone(KST):%m/%d %H:%M}" if value else "시각 없음"
 
@@ -370,7 +376,7 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
     run = next((r for r in runs if r["status"] in ("queued", "running")), None) or (runs[0] if runs else None)
     if run:
         steps = {s["key"]: s for s in run["steps"]}
-        name, state = f"{RUN_KIND[run['kind']]} 학습 #{run['id']}", RUN_LABEL[run["status"]]
+        name, state = f"{_run_name(run)} 학습 #{run['id']}", RUN_LABEL[run["status"]]
         title = f"{name} {state}"
         busy = run["status"] in ("queued", "running")
         add("진행 중인 학습" if busy else "마지막 학습", f"{name} {state} · {_when(run['started_at'] if busy else run['finished_at'] or run['created_at'])}",
@@ -458,7 +464,7 @@ def training_visuals(runs: list[dict], rollouts: list[dict], live: tuple[dict, l
             rows += [("품질 검사", "hit" if missed else "done" if added else STEP_STATE.get(status("register"), "wait"), "기준 미달" if missed else "통과" if added else ""),
                      ("새 후보", "done" if added else "wait", "등록됨" if added else ""), ("운영 반영", "wait", "사람이 결정")]
         out["steps"] = {"kind": "steps", "tone": "warn" if run["status"] == "failed" else "ok" if run["status"] == "succeeded" else "none",
-                        "title": f"{RUN_KIND[run['kind']]} 학습 {RUN_LABEL[run['status']]}",
+                        "title": f"{_run_name(run)} 학습 {RUN_LABEL[run['status']]}",
                         "sub": _when(run["started_at"] if busy else run["finished_at"] or run["created_at"]) or "",
                         "rows": [{"label": label, "state": state, "note": note} for label, state, note in rows]}
     last = rollouts[0] if rollouts else None
@@ -497,6 +503,18 @@ def crop(panels: list[dict], q: str, lines: list[str]) -> list[dict]:
         elif p["key"] in ("infra-pipeline", "infra-incidents"):
             p["parts"] = ["stage"] if p["key"] == "infra-pipeline" else ["facts"]
     return panels
+
+
+# '어디?' · '왜?' · '그럼 몇 개야?' 처럼 그것만으로는 무엇을 묻는지 알 수 없는 짧은 질문
+FOLLOW_UP = re.compile(r"(?:그럼|그러면|그래서|근데|그게|그거|그건|이게|이거|이건)?\s*(?:어디|언제|왜|뭐|뭔|무엇|누구|어느|어떤|어떻게|얼마|몇|자세히|이유|원인|더(?=\s|$|\?))")
+OWN_SUBJECT = re.compile(r"문제|에러|오류|장애|고장|이상")   # '뭐가 문제야?' 는 그 자체로 온전한 질문이다
+
+
+def follows(question: str, found: dict) -> bool:
+    """직전 질문에 이어 묻는 말인지. 대상 · 라인 · 키워드가 하나라도 있으면 새 질문으로 본다."""
+    q = question.strip().lower()
+    return (len(q) <= 15 and not (found["matched"] or found["targets"] or found["lines"])
+            and FOLLOW_UP.match(q) is not None and not OWN_SUBJECT.search(q))
 
 
 def focus(question: str, *, admin: bool, topic: str | None = None, inventory: dict | None = None) -> dict:

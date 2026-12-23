@@ -159,3 +159,13 @@ def test_lost_node_stays_in_the_picture():
     rows = llm_focus.node_rows(inventory, {"nodes": {"node-a": {"cpu_cores": 1, "memory_bytes": 50}}})
     assert [(r["name"], r["state"], r["cpu"]) for r in rows] == [("node-b", "down", None), ("node-a", "up", 25)]
     assert rows[0]["note"].startswith("연결 끊김") and rows[0]["pods"] == "이 노드의 파드: api"
+
+
+def test_summary_counts_pods_like_the_diagnosis():
+    old = [pod(f"api-7d9f-old{i}", "api", health="failed", reason="Error", age=90000) for i in range(4)]
+    live = pod("api-7d9f-aaaaa", "api")
+    fresh = pod("web-7d9f-aaaaa", "web", health="not_ready", age=30)
+    found, past, starting = d.pod_state(cluster([live, *old, fresh], [load("api", 1, 1), load("web", 2)]), NOW.timestamp())
+    assert not found and len(past) == 4 and starting == [fresh]   # 진단이 '문제 없음' 이면 요약도 문제로 세지 않는다
+    found, past, _ = d.pod_state(cluster([OOM, *old], [load("inspection-consumer", 1), load("api", 0)]), NOW.timestamp())
+    assert {f["name"]: f["pods"] for f in found} == {"inspection-consumer": [OOM["name"]], "api": []} and len(past) == 4   # 파드가 없는 것도 문제
