@@ -182,3 +182,22 @@
 #panel-automation .strip .idle{color:inherit}
 #panel-automation .report h3{margin:0}
 #panel-automation .muted{margin:4px 0 0}
+
+/* ZeroDefect ops night */
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation { --op-line:#343942; --op-tint:#22334e; color:#edf1f7; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation :is(.card,.unit,.report,.cp>div,section.op-note) { background:#1b1e23; border-color:var(--op-line); color:#edf1f7; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .card.op-summary>div, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .muted, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-tabs button { color:#b8c2d1; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .card.op-summary strong { color:#f3f6fb; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .card.op-summary>div:nth-child(2) strong, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .strip span:not(.idle) { color:#6ce3ba; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .metric, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-restored { color:#a5c7ff; background:#203354; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-summary>div:nth-child(2) .metric, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-ok, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .sumline { background:#10352b; color:#78e5bf; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-error { background:#48242c; color:#ffabae; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .wait { background:#40351f; color:#ffda79; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-tabs button[aria-pressed=true] { color:#a5c7ff; border-bottom-color:#8faeff; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .strip button, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .qty { color:#a5c7ff; background:transparent; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-tabs button:hover, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .strip button:hover, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-grid tbody tr:hover { background:#273344; color:#edf3ff; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-grid tbody tr.op-selected { background:#233653; box-shadow:inset 3px 0 #95b5ff; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-grid tbody button[aria-pressed=true] { color:#bbd6ff; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation section.op-note>.op-row:first-child, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .unit>.op-row, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-log th, :is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .op-grid th { background:#23272e; color:#dce4f1; }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation .checkline+.checkline { border-color:var(--op-line); }
+:is([data-mode="night"], [data-theme="night"], [data-theme=night]) #panel-automation button:focus-visible { outline:2px solid #a5c7ff; outline-offset:2px; }
