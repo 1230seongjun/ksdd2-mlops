@@ -14,6 +14,17 @@
   const HANGUL = /[가-힣]/;
 
   const DICT = {
+    // 인프라 모니터링 · 영역 박스 (monitor-panels.js BRIEF)
+    "모델 서빙": "Model serving", "검사 파이프라인": "Inspection pipeline", "실행 환경": "Runtime", "스토리지 · DB": "Storage · DB", "네트워크": "Network", "관측성": "Observability", "배포 · MLOps": "Deployment · MLOps",
+    "상세 열기 →": "Open details →", "실행 인스턴스 · Kubernetes Pod": "Running instances · Kubernetes Pod", "미수집": "Not collected", "요청 없음": "No requests", "적재됨": "Loaded", "미적재": "Not loaded",
+    "API 응답": "API response", "응답 중인 서버": "Servers responding", "5xx 비율": "5xx rate", "최근 5분": "Last 5 min", "응답 지연 p95": "Response time p95",
+    "단계 상태": "Stage status", "접수부터 저장까지": "Intake to storage", "Consumer 상태": "Consumer status", "검사 작업 처리기": "Inspection workers", "Outbox 미전송": "Outbox unsent", "큐로 보내기 전": "Not yet queued",
+    "상태 값 미수집": "Status not collected", "전체 실행 환경": "Whole environment",
+    "모델 적재": "Model loaded", "분당 추론 요청": "Inference requests per min", "응답 · 추론 p95": "Response · inference p95",
+    "Ready 노드": "Ready nodes", "클러스터 노드": "Cluster nodes", "압박 상태": "Pressure", "메모리 · 디스크 · PID": "Memory · disk · PID", "CPU 사용률": "CPU usage", "메모리 사용률": "Memory usage", "노드별 사용률": "Usage per node",
+    "디스크 사용률": "Disk usage", "가장 많이 찬 디스크": "Fullest disk", "DB 조회": "DB query", "상태 조회 결과": "Status query result", "준비된 DB": "Databases ready",
+    "Pod 수신 · 송신": "Pod received · sent", "전체 합계": "Total", "수집 대상": "Scrape targets", "경보 규칙 · 발생": "Alert rules · firing", "지금 기준": "Right now", "경보 전달": "Alert delivery",
+    "운영 검사 모델": "Production model", "MLflow 기준": "From MLflow", "수동 검사 모델": "Manual inspection model", "API 서버": "API server",
     // 머리말 · 로그인 · 가입
     "ZeroDefect | 품질 검사": "ZeroDefect | Quality inspection",
     "글자 크기": "Text size", "글자 크기 줄이기": "Decrease text size", "글자 크기 키우기": "Increase text size",
@@ -312,6 +323,12 @@
 
   // [패턴, 바꾸는 함수] — 위에서부터 처음 맞는 것 하나만 쓴다 (넓게 맞는 규칙은 아래쪽에)
   const RULES = [
+    [/^([●▲◆○⊘—◔]) (.+)$/, (mark, state) => `${mark} ${tr(state)}`],   // 영역 상태 표시
+    [/^(\d+) \/ (\d+) 응답$/, (a, b) => `${a} / ${b} responding`], [/^(\d+) \/ (\d+) 정상$/, (a, b) => `${a} / ${b} normal`],
+    [/^최고 ([\d.]+%)$/, r => `Max ${r}`], [/^(\d+)대 연결$/, n => `${n} connected`],
+    [/^정상 아님: (.+)$/, names => `Not normal: ${names}`], [/^Ready 노드 (\d+ \/ \d+)$/, n => `Ready nodes ${n}`],
+    [/^수집 대상 (\d+ \/ \d+)$/, n => `Scrape targets ${n}`], [/^컨테이너 (\d+ \/ \d+)$/, n => `Containers ${n}`], [/^디스크 ([\d.]+%)$/, r => `Disk ${r}`], [/^(\d+)초 전 값$/, n => `Value from ${n} s ago`],
+    [/^가장 높은 노드 (\S+)$/, n => `Highest: ${n}`],   // 인프라 모니터링 실행 환경 박스
     // 장애 주입 콘솔
     [/^(\d+)(분|초)$/, (n, u) => `${n} ${u === "분" ? "min" : "s"}`],
     [/^([\d:]+) 원복 예정$/, t => `restores at ${t}`],

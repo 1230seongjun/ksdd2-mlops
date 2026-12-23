@@ -508,6 +508,13 @@ a.noc-tool:hover { border-color: var(--blue); text-decoration: underline; }
 .mp-facts > [data-src="missing"] dd { color: var(--muted); font-weight: 600; }
 .mp-facts > [data-src="missing"] { border-style: dashed; }
 .mp-sub { margin: 0; color: var(--muted); font-size: var(--fs-caption); }
+/* 인프라 모니터링의 영역 박스: 이름 · 값 · 설명 줄을 옆 박스와 맞춘다 (subgrid). 3개는 한 줄, 2 · 4개는 두 칸 */
+.mp-facts-brief { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mp-facts-brief:is([data-count="2"], [data-count="4"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mp-facts-brief > div { grid-row: span 3; grid-template-rows: subgrid; gap: 3px; padding: 10px 12px; }
+.mp-facts-brief dd { font-size: var(--fs-body); }
+@container area (max-width: 430px) { .mp-facts-brief { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container area (max-width: 280px) { .mp-facts-brief, .mp-facts-brief:is([data-count="2"], [data-count="4"]) { grid-template-columns: minmax(0, 1fr); } }
 .mp-insts { display: grid; gap: 4px; }
 .mp-hexrow { display: grid; grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-caption); }
 .mp-hexrow:last-of-type { border-bottom: 0; }
@@ -908,7 +915,7 @@ body:has(.la-open:not([hidden])) .noc { padding-inline-end: 72px; }
 #iv-summary .iv-issues { margin-top: 8px; }
 /* 실행 환경: 왼쪽 팔각형, 오른쪽 두 열 목록 */
 #iv-summary .mp-infra { grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: 32px; } #iv-summary .mp-oct { max-width: 270px; } #iv-summary .mp-oct-col { padding-top: 14px; } #iv-summary .mp-oct-col > .mp-note { display: none; }
-#iv-summary .mp-area-col { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 16px; } #iv-summary .mp-area-col > * { grid-column: 1 / -1; } #iv-summary .mp-area-head h5 { font-size: var(--fs-section); }
+#iv-summary .mp-area-col { container: area / inline-size; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 16px; } #iv-summary .mp-area-col > * { grid-column: 1 / -1; } #iv-summary .mp-area-head h5 { font-size: var(--fs-section); }
 #iv-summary .mp-area-head:has(+ .mp-minor) { grid-column: 1; } #iv-summary .mp-area-col > .mp-minor { grid-column: 2; margin: 0; text-align: right; }
 #iv-summary .mp-insts { grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); gap: 0 24px; }
 #iv-summary .mp-hexrow { grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) auto; gap: 12px; padding: 4px 0; font-size: var(--fs-body); } #iv-summary .mp-hexrow b { overflow-wrap: normal; } #iv-summary .mp-hexes { justify-content: flex-end; } #iv-summary .mp-hexrow small { min-width: 2.4em; font-size: var(--fs-label); text-align: right; }
@@ -929,8 +936,8 @@ body:has(.la-open:not([hidden])) .noc { padding-inline-end: 72px; }
 .hub-card:hover { border-color: var(--input-line); box-shadow: var(--shadow-hub-hover); } .hub-card:active { background: var(--surface-hover); }
 .hub-card:has(.hub-open:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 .hub-card > .zd-glyph { position: absolute; top: 17px; left: 16px; color: var(--blue-ink); }
-.hub-body { display: grid; flex: 1; min-width: 0; }
-.hub-card .mp-panel { grid-template-rows: auto minmax(0, 1fr); gap: 6px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.hub-body { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; }
+.hub-card .mp-panel { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);   /* 조회 실패처럼 상태 문구가 길어도 카드 밖으로 밀리지 않게 */ gap: 6px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .hub-card .mp-head { flex-wrap: nowrap; min-height: 22px; padding: 0 calc(56px * var(--text-scale, 1)) 0 30px; } .hub-card .mp-tools { display: none; } .hub-card .mp-status:is([data-state="ok"], [data-state="loading"]) { display: none; } .hub-card .mp-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-card .mp-body { display: grid; } .hub-card .mp-body > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 /* 패널의 조회 상태(ok)가 값까지 초록으로 물들이지 않게 한다. 색은 값에 붙은 상태만 쓴다 */
