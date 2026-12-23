@@ -48,7 +48,8 @@ def _ts(iso) -> float | None:
 
 
 def _finding(kind, name, note, level, signals=(), app=None, since=None, pods=(), detail=()):
-    return {"kind": kind, "name": name, "note": note, "level": level, "signals": set(signals), "app": app,
+    # healed: 비정상 종료했지만 지금은 회복됨. 그림 · 문제 목록에는 넣지 않고, 이름을 짚어 물을 때만 이유로 답한다
+    return {"healed": False, "kind": kind, "name": name, "note": note, "level": level, "signals": set(signals), "app": app,
             "since": since, "pods": list(pods), "detail": list(detail)}
 
 
@@ -85,9 +86,16 @@ def _events_about(name: str, kind: str | None, inventory: dict, now: float, pods
             and (e.get("object") in objects or _about(*(e.get("object") or "").partition("/")[::2], targets))]
 
 
+def _ended(pods: list[dict]) -> float:
+    return max((_ts(c.get("last_terminated_at")) or 0 for p in pods for c in p.get("containers") or []), default=0)
+
+
 def _workloads(inventory: dict, down: set, now: float) -> list[dict]:
-    workloads, groups = inventory.get("workloads") or [], {}
+    workloads, groups, done = inventory.get("workloads") or [], {}, {}
     for p in inventory.get("pods") or []:
+        if p["health"] == "succeeded":
+            name = _owner(p, workloads)
+            done[name] = min(done.get(name, float("inf")), p.get("age_seconds") or 0)
         if p["health"] != "succeeded":
             groups.setdefault(_owner(p, workloads), []).append(p)
     out = []
@@ -101,6 +109,8 @@ def _workloads(inventory: dict, down: set, now: float) -> list[dict]:
         for p in pods:
             if p["health"] == "failed" and (spec or (p.get("age_seconds") or 0) > RECENT_SECONDS):
                 continue
+            if p["health"] == "failed" and (p.get("age_seconds") or 0) > done.get(name, float("inf")):
+                continue   # 되풀이하는 작업(CronJob): 그 뒤의 실행이 성공했으면 지난 일이다
             broken, found = _pod_problem(p, down, now)
             if broken and not (full and p.get("node") in down):
                 bad.append(p)
@@ -114,17 +124,18 @@ def _workloads(inventory: dict, down: set, now: float) -> list[dict]:
         if not signals - STARTING:   # 파드가 지워졌거나 준비만 안 됨. 스스로 죽은 것(Error 등)은 여기 넣지 않아 '신규 오류'로 남는다
             signals.add(f"app:{name}")
         why = next((REASON_TEXT[s] for s in REASON_TEXT if s in signals), None)
-        ready = f"{spec['desired']}개 중 {max(0, spec['desired'] - spec['ready'])}개 준비 안 됨" if spec and not full else None if full else f"파드 {len(bad)}개 이상"
+        ready = f"{spec['desired']}개 중 {max(0, spec['desired'] - spec['ready'])}개 준비 안 됨" if spec and not full else None if full else f"문제 파드 {len(bad)}개"
         restarts = sum(p.get("restarts") or 0 for p in bad)
-        note = " · ".join(x for x in (why, ready if now_bad else "지금은 정상", f"재시작 {restarts}회" if restarts else None) if x)
+        note = " · ".join(x for x in (why or (None if now_bad else "최근 비정상 종료"), ready if now_bad else "지금은 정상", f"재시작 {restarts}회" if restarts else None) if x)
         level = "bad" if short or any(p["health"] in ("crashloop", "failed") or p.get("node") in down for p in bad) else "warn"
-        out.append(_finding("workload", name, note, level, signals, app=(spec or {}).get("labels", {}).get("app") or name, pods=[p["name"] for p in bad]))
+        out.append(_finding("workload", name, note, level, signals, app=(spec or {}).get("labels", {}).get("app") or name, pods=[p["name"] for p in bad])
+                   | {"healed": not now_bad and now - _ended(bad) > SETTLE_SECONDS})
     return out
 
 
 def pod_state(inventory: dict, now: float | None = None) -> tuple[list[dict], list[dict], list[dict]]:
     """(문제 있는 워크로드, 지난 실패 기록 파드, 막 뜨는 중인 파드). 서버 자원 요약도 진단과 같은 기준으로 센다."""
-    found = _workloads(inventory, {n["name"] for n in inventory.get("nodes") or [] if not n["ready"]}, now or time.time())
+    found = [f for f in _workloads(inventory, {n["name"] for n in inventory.get("nodes") or [] if not n["ready"]}, now or time.time()) if not f["healed"]]
     named = {name for f in found for name in f["pods"]}
     rest = [p for p in inventory.get("pods") or [] if p["name"] not in named and p["health"] not in ("running", "succeeded")]
     return found, [p for p in rest if p["health"] == "failed"], [p for p in rest if p["health"] != "failed"]
@@ -209,6 +220,14 @@ def _causes(f: dict, g: dict, inventory: dict) -> bool:
         return (g["kind"] == "stage" and g["stage"] in ("model", "consumer", "publisher", "queue") and g["app"] in STAGE_CAUSES.get(f["stage"], ())
                 and f["app"] not in STAGE_CAUSES.get(g["stage"], ()) and (g["stage"] != "queue" or g["level"] == "bad" or f["stage"] == "result"))
     return f["kind"] == "alert" and g["kind"] == "workload" and f["app"] is not None and f["app"] in (g["app"], g["name"])
+
+
+def on_node(node: str, found: list[dict], inventory: dict) -> str | None:
+    """노드 자체는 괜찮을 때, 그 노드에서 도는 파드의 문제 (심한 것 먼저). 노드가 문제이거나 아무 일도 없으면 None."""
+    if any(f["name"] == node for f in found):
+        return None
+    here = {p["name"] for p in inventory.get("pods") or [] if p.get("node") == node}
+    return next((f["name"] for f in sorted(found, key=lambda f: f["level"] != "bad") if here & set(f["pods"])), None)
 
 
 def group(found: list[dict], inventory: dict, target: str | None = None) -> tuple[dict, list[dict], list[dict]] | None:
@@ -407,6 +426,8 @@ def _pod_view(pod: dict, spec: dict | None, used: dict, state: str, now: float) 
     at, why = max(ended, default=(0, None))
     signals = {pod.get("reason"), *(c.get("reason") for c in pod.get("containers") or []), *([why] if state == "bad" else [])}
     text = next((REASON_TEXT[s] for s in REASON_TEXT if s in signals and s != "CrashLoopBackOff"), None) or (REASON_TEXT["CrashLoopBackOff"] if "CrashLoopBackOff" in signals else "준비 안 됨" if pod["health"] != "running" else "최근 비정상 종료")
+    if state == "bad" and pod["health"] == "running":
+        text += " · 지금은 실행 중"
     return {"name": pod["name"], "state": state, "note": {"bad": text, "wait": "시작하는 중", "lost": "상태 모름"}.get(state, "정상"),
             "cpu": _percent(cpu, limits.get("cpu")), "memory": _percent(memory, limits.get("memory")),
             "cpu_text": None if cpu is None else of(f"{cpu:.2f}코어", limits.get("cpu") and f"{limits['cpu']:g}코어"),
@@ -510,5 +531,5 @@ def anchors(f: dict) -> list[str]:
 
 def map_issues(found: list[dict], inventory: dict) -> list[dict]:
     """지금 확인할 문제: 원인 후보만 (영향으로 묶인 것은 세지 않는다)."""
-    grouped = group(found, inventory)
-    return [{"level": f["level"], "title": f"{short(f)} {f['note'].split(' · ')[0]}"[:60]} for f in (grouped[0], *grouped[2])] if grouped else []
+    grouped = group([f for f in found if not f["healed"]], inventory)
+    return [{"level": f["level"], "title": f"{short(f)} {f['note'].split(' · ')[0]}{' (지금은 정상)' if '지금은 정상' in f['note'] else ''}"[:60]} for f in (grouped[0], *grouped[2])] if grouped else []

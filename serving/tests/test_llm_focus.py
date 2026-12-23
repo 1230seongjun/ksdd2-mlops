@@ -317,3 +317,11 @@ def test_scripts_loaded_by_the_llm_tab_exist():
     files = re.search(r"LAZY\.llm = \[(.*?)\];", (ui / "session.js").read_text(encoding="utf-8")).group(1)
     assert re.findall(r'"([^"]+)"', files) == ["llm/llm-visual.js", "llm/llm-tab.js"]
     assert all((ui / f).is_file() for f in re.findall(r'"([^"]+)"', files))
+
+
+def test_node_is_found_by_role_and_number():
+    inventory = {"nodes": [{"name": f"{n}.local"} for n in ("zd-worker-01", "zd-worker-02", "zd-gpu-01", "zd-control")]}
+    for q in ("워커1번 왜저래?", "워커 1번 어때", "1번 워커 왜 이래", "worker 1 상태", "worker-01 어때"):
+        assert targets(q, inventory) == {"node": "zd-worker-01.local"}, q
+    for q in ("노드 1번 어때", "워커 3개 있어?", "워커 2대 어때", "1번 라인 어때", "워커 12번"):   # 여럿이거나 번호가 아니면 고르지 않는다
+        assert targets(q, inventory) == {}, q

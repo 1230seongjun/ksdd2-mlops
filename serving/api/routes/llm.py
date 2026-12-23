@@ -50,6 +50,7 @@ LLM_STREAM_LIMIT = 180              # 스트리밍 답변 전체 상한(초). �
 TELEMETRY_STALE_SECONDS = 30
 USAGE_LIMIT = 0.8                    # CPU · 메모리 · 저장 공간 확인 필요 기준 (관제 화면의 저장 공간 기준과 같음)
 MAP_SECONDS, TREND_SECONDS = 8, 30    # 그림 · 1시간 추이를 다시 읽는 간격. 여러 명이 열어도 한 번만 읽는다
+FRESH_SECONDS = 2
 TREND_MINUTES = 60
 TREND = {"queue": "rabbitmq_ready", "intake": "intake_per_min", "done": "throughput_per_min"}   # 추이 이름 → observability.QUERIES
 LOG_ROWS = 50                        # 대화 기록 화면이 한 번에 읽는 질문 수
@@ -249,7 +250,7 @@ def _line_fact(row: dict, sensor_issue: bool, topic: str) -> dict[str, str]:
     if sensor_issue:
         parts.append("센서 경고")
     code = row["line"]
-    return _fact(_line_label(code), " · ".join(parts), level, [f"line.{code}"],
+    return _fact(_line_label(code), " · ".join(parts), level, [f"line.{code}.result", f"line.{code}"],
                  f"최근 {LINE_WINDOW_MINUTES}분 · 불량률 확인 기준 {alerts.DEFECT_RATE * 100:.0f}% 이상")
 
 
@@ -270,13 +271,13 @@ def _lines_summary(user: tuple[int, str], line: str | None, topic: str = "lines"
         title = f"확인이 필요한 라인 {trouble}개" if trouble else "확인된 위험 없음"
     else:
         title = f"{_line_label(rows[0]['line'])} 현황" if len(rows) == 1 else f"{len(rows)}개 라인 중 {running}개 수신 중"
-    place = [f"line.{rows[0]['line']}" if len(rows) == 1 else "area.line"]
+    place = lambda part: [f"line.{rows[0]['line']}.{part}", f"line.{rows[0]['line']}"] if len(rows) == 1 else ["area.line"]   # noqa: E731
     processed, defects = sum(r["processed"] for r in rows), sum(r["defects"] for r in rows)
     if processed:   # LLM 이 라인 값을 직접 더하지 않게 합계도 준다. 정상만 따로 센 값은 /lines 에 없다
         facts.append(_fact("검사 합계", f"{processed:,}건 중 불량 {defects:,}건 · 정상 또는 판정 대기 {processed - defects:,}건", "ok",
-                           place, f"최근 {LINE_WINDOW_MINUTES}분"))
+                           place("result"), f"최근 {LINE_WINDOW_MINUTES}분"))
         notes.append("정상만 따로 센 건수는 없다.")
-    facts.append(_fact("판정 대기", f"{sum(r['reviews'] for r in rows):,}건", "ok", place, "작업자 판정이 필요한 검사 · 최근 24시간"))
+    facts.append(_fact("판정 대기", f"{sum(r['reviews'] for r in rows):,}건", "ok", place("pending"), "작업자 판정이 필요한 검사 · 최근 24시간"))
     values: dict[str, float | None] = {}
     for row in rows:
         code = row["line"]
@@ -524,10 +525,16 @@ def _diagnose(question: str, found: dict[str, Any], inventory: dict[str, Any], u
     scope = None if target else llm_diagnose.scope_of(question)   # '노드에 문제 있어?' 에는 노드 문제만 답한다
     if scope:
         target = next((f["name"] for f in problems if f["kind"] in scope), None)
+    elif target and target == targets.get("node"):   # 노드는 켜져 있어도 그 위의 파드에 문제가 있으면 그것을 답한다
+        target = llm_diagnose.on_node(target, problems, inventory) or target
+    healed = [f for f in problems if f["healed"]]
+    if not target:   # '뭐가 문제야?' 에 이미 회복된 일을 지금 문제처럼 답하지 않는다
+        problems = [f for f in problems if not f["healed"]]
     grouped = None if scope and not target else llm_diagnose.group(problems, inventory, target)
     if grouped and not asks and not any(f["level"] == "bad" and target in (f["name"], *f["pods"]) for f in problems):
         return None   # 상태만 물었고 지금 멈춘 것은 아니다
-    if grouped is None:   # 물어본 것에는 문제가 없다: 원래 근거로 답한다
+    if grouped is None:   # 물어본 것에는 문제가 없다: 원래 근거로 답한다. 방금 회복된 것은 참고로 알려 준다
+        found["healed"] = [f"회복됨 (지금 문제 아님): {f['name']} {f['note']}" for f in healed[:3]]
         return None
 
     root, hit, others = grouped
@@ -546,6 +553,8 @@ def _diagnose(question: str, found: dict[str, Any], inventory: dict[str, Any], u
     if shown := visual["runbook"]:
         notes += [f"흔한 원인: {shown['cause']}"] if shown["cause"] and not shown["basic"] else []
         notes += [f"조치 순서 {i}: {step}" for i, step in enumerate(shown["steps"], 1)]
+    if targets.get("node") and target != targets["node"]:
+        notes.append(f"질문한 노드 {targets['node'].split('.')[0]}: 켜져 있음. 문제는 이 노드에서 도는 {name(root)}")
     if not target:
         try:
             lines = _lines_summary(user, None, "risk")
@@ -792,9 +801,15 @@ def _build_map(user: tuple[int, str]) -> dict[str, Any]:
 
 
 @router.get("/llm/map")
-def read_map(response: Response, user: tuple[int, str] = Depends(require_admin)):
-    """지금 상황 한 장 그림의 값 (관리자). 분석 LLM 탭이 열려 있는 동안 주기적으로 부른다. LLM 은 부르지 않는다."""
+def read_map(response: Response, fresh: bool = False, user: tuple[int, str] = Depends(require_admin)):
+    """fresh: [새로고침] 버튼. 잠시 담아 둔 값을 쓰지 않고 다시 읽는다 (연달아 눌러도 2초에 한 번).
+    지금 상황 한 장 그림의 값 (관리자). 분석 LLM 탭이 열려 있는 동안 주기적으로 부른다. LLM 은 부르지 않는다."""
     response.headers["Cache-Control"] = "no-store"
+    if fresh:
+        for key in ("map", "k8s", "usage"):
+            hit = _caches.get(key)
+            if hit and time.monotonic() - hit[0] >= FRESH_SECONDS:
+                _caches.pop(key, None)
     return _cached("map", MAP_SECONDS, lambda: _build_map(user))   # 관리자는 모두 같은 값을 본다
 
 
@@ -980,6 +995,9 @@ def analyze_status(
         # 질문에서 읽은 라인이 없거나 볼 수 없는 라인이면 라인을 좁히지 않는다 (없는 라인과 같은 답)
         found["line"], found["lines"] = None, []
         bodies = [_collect(topic, user, None) for topic in found["topics"]]
+    for body in bodies:
+        if body["topic"] in ("risk", "resources") and found.get("healed"):
+            body["notes"] += found.pop("healed")
     target_level = _add_target(bodies, found["targets"], inventory)
     # 이유를 물었거나 대상이 정상이 아닐 때만 단서를 찾는다 (정상인데 지나간 에러 로그를 원인처럼 말하지 않게)
     asks_cause = bool(found["targets"]) and (llm_focus.wants_cause(asked) or target_level in ("warn", "bad"))
