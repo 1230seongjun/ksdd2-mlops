@@ -18,7 +18,9 @@ CREATE TABLE users (
     role          text NOT NULL CHECK (role IN ('admin', 'worker')),
     created_at    timestamptz NOT NULL DEFAULT now(),
     is_active     boolean NOT NULL DEFAULT true,
-    last_login_at timestamptz
+    last_login_at timestamptz,
+    must_change_password     boolean NOT NULL DEFAULT false,   -- 관리자 발급 임시 비밀번호 (033)
+    temp_password_expires_at timestamptz
 );
 
 CREATE TABLE invitations (

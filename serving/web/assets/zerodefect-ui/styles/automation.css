@@ -15,7 +15,7 @@
 #panel-automation button:is(:hover,[aria-pressed=true],.op-action) { background:var(--op-blue); color:white }
 #panel-automation button:disabled { cursor:default; opacity:.6 }
 #panel-automation .op-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:12px }
-#panel-automation .op-summary div { padding-inline:12px; border-inline-start:2px solid var(--op-line) }
+#panel-automation .op-summary div { padding-inline:0 12px }
 #panel-automation strong { display:block; font-size:1.32em }
 #panel-automation .op-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr); gap:16px }
 #panel-automation .card { display:block; padding:18px; overflow:auto; margin:14px 0 }
@@ -25,7 +25,7 @@
 #panel-automation .op-note { background:var(--op-tint); border-radius:10px; padding:12px; margin-block:12px }
 #panel-automation .op-error { background:#ffede8; color:#9f311e }
 #panel-automation .op-ok { background:#e1f7ec; color:#096447 }
-#panel-automation .op-pill { font-size:.9em; font-weight:bold; border-radius:20px; padding:4px 10px }
+#panel-automation .op-pill { font-size:var(--fs-caption); font-weight:bold; border-radius:20px; padding:4px 10px }
 #panel-automation .op-item { padding:12px 0; border-bottom:1px solid var(--op-line) }
 #panel-automation summary { cursor:pointer }
 #panel-automation progress { width:100%; accent-color:var(--op-blue) }

@@ -107,9 +107,17 @@
     const setRetain = phase => retain.replaceChildren(IS ? IS.badge(record, phase) : el('b', {textContent: record.has_image ? '조회 가능' : '없음'}));
     setRetain(record.has_image ? 'loading' : 'absent');
     if (record.has_image) {
-      img.onload = () => { setRetain('loaded'); draw(); };
-      img.onerror = () => { setRetain('failed'); viewer.replaceChildren(placeholder('원본 확인 불가', IS?.describe(record, 'failed').note || '원본 이미지를 불러오지 못했습니다.')); };
-      img.src = `/api/inference/${encodeURIComponent(record.id)}/image`;
+      const load = n => { setRetain('loading'); img.src = `/api/inference/${encodeURIComponent(record.id)}/image${n ? `?retry=${n}` : ''}`; };
+      let tries = 0;
+      img.onload = () => { if (!img.isConnected) viewer.replaceChildren(img, svg); setRetain('loaded'); draw(); };
+      img.onerror = () => {
+        setRetain('failed');
+        const box = placeholder('원본 확인 불가', IS?.describe(record, 'failed').note || '원본 이미지를 불러오지 못했습니다.');
+        const retry = el('button', {type: 'button', className: 'secondary', textContent: '다시 시도'});
+        retry.onclick = () => { retry.disabled = true; retry.textContent = '불러오는 중'; load(++tries); };
+        box.append(retry); viewer.replaceChildren(box); if (tries) retry.focus();
+      };
+      load(0);
       viewer.append(img, svg);
     } else viewer.append(placeholder('원본 없음 · 서버 확인', IS?.describe(record, 'absent').note || '검사 메타데이터만 조회 가능'));
 
@@ -143,16 +151,19 @@
         type.onchange = () => { draft.type = type.value; };
         const undo = el('button', {type: 'button', className: 'secondary'}), count = el('small');
         undo.onclick = () => { if (boxes.selected() >= 0) boxes.remove(); else { draft.boxes.pop(); draw(); syncBoxUi(); } };
+        const add = el('button', {type: 'button', className: 'secondary', textContent: '박스 추가'});
+        add.onclick = () => boxes.add();
         const reset = el('button', {type: 'button', className: 'link', textContent: '원래 박스로'});
         reset.onclick = () => { draft.boxes.splice(0, draft.boxes.length, ...(record.reviewed_boxes || []).map(b => ({...b}))); boxes.select(-1); draw(); syncBoxUi(); };
         boxUi = {count, undo}; syncBoxUi();
-        nodes.push(el('label', {className: 'ii-field'}, '결함 유형', type), el('div', {className: 'ii-bar'}, count, el('span', {className: 'row'}, reset, undo)));
+        nodes.push(el('label', {className: 'ii-field'}, '결함 유형', type), el('div', {className: 'ii-bar'}, count, el('span', {className: 'row'}, reset, add, undo)));
       }
-      const reason = el('textarea', {rows: 2, maxLength: 500, required: true, placeholder: '수정 사유 (필수)'});
+      const reason = el('textarea', {rows: 2, maxLength: 500, required: true, placeholder: '수정 사유 (필수)', value: draft.reason || ''});
+      reason.oninput = () => { draft.reason = reason.value; };   // 판정을 바꿔 폼을 다시 그려도 입력을 유지
       reason.setAttribute('aria-label', '수정 사유');
       const save = el('button', {type: 'button', className: 'primary', textContent: '수정 저장'});
       const cancel = el('button', {type: 'button', className: 'secondary', textContent: '취소'});
-      cancel.onclick = () => { editing = false; renderForm(); draw(); };
+      cancel.onclick = () => { editing = false; draft.reason = ''; renderForm(); draw(); };
       save.onclick = async () => {
         if (!reason.value.trim()) { status.textContent = '수정 사유를 입력하세요.'; reason.focus(); return; }
         save.disabled = true; status.textContent = '저장 중';

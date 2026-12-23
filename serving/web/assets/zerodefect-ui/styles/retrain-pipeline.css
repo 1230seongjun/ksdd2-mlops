@@ -2,7 +2,7 @@
 .rt-switch { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-subtle); }
 .rt-switch[hidden] { display: none; }
 .rt-switch button { width: auto; margin: 0; padding: 6px 16px; border: 0; border-radius: calc(var(--radius-sm) - 2px); background: transparent; color: var(--muted); font-weight: 600; }
-.rt-switch button[aria-pressed="true"] { background: var(--blue); color: #fff; }
+.rt-switch button[aria-pressed="true"] { background: var(--primary-fill); color: var(--on-primary); }
 /* 모델 배포 보기: 재학습 쪽 내용(기존 카드 포함)은 숨기기만 하고 그대로 둔다. 재학습 보기: 모델 배포만 숨긴다 */
 #panel-training.rt-deploy-view > :not(.rt-switch, #model-deploy, dialog) { display: none !important; }
 #panel-training:not(.rt-deploy-view) > #model-deploy { display: none; }

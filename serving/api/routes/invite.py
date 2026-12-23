@@ -4,7 +4,7 @@ from psycopg.errors import UniqueViolation
 from pydantic import BaseModel
 
 import db
-from auth import create_invitation, hash_password, register_worker
+from auth import clean_email, create_invitation, hash_password, register_worker
 from deps import get_current_user, require_admin
 
 router = APIRouter()
@@ -24,16 +24,10 @@ def issue_invitation(
     if role != "admin":
         raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다.")
 
-    email = payload.email.strip()
-    local_part, _, domain = email.partition("@")
-    if (
-        not local_part
-        or not domain
-        or "@" in domain
-        or len(email) > 254
-        or any(char.isspace() for char in email)
-    ):
-        raise HTTPException(status_code=422, detail="이메일 형식을 확인하세요.")
+    try:
+        email = clean_email(payload.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
     with db.connect_db() as conn:
         token = create_invitation(conn, user_id, email)

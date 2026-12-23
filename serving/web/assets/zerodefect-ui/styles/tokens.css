@@ -24,35 +24,28 @@
   --z-header: 20;
   --z-popover: 30;
   --z-toast: 60;
-  /* 은은한 유리 효과: 머리말 · 사이드바 · 팝오버 · 대화상자 배경막에만. 이미지 · 표 · 판정 폼 · 차트에는 쓰지 않는다 */
-  --glass-surface: rgb(255 255 255 / .6);
-  --sidebar-surface: rgb(255 255 255 / .5);
-  --glass-strong: rgb(255 255 255 / .9);
-  --glass-border: rgb(32 43 60 / .08);
+  /* 표면: 화면 틀 · 카드 · 컨트롤은 일반 · 야간 모두 불투명. 유리(--glass-strong + blur)는 떠 있는 층(팝오버 · 프로필 · 알림 · 토스트)에만 쓴다 */
+  --glass-strong: rgb(255 255 255 / .94);
+  --glass-border: var(--line);
   --glass-blur: 14px;
   --scrim: rgb(15 23 42 / .38);
-  --scrim-blur: 0px;
   --shadow-overlay: 0 0 0 1px rgb(16 24 40 / .04), 0 4px 8px -2px rgb(16 24 40 / .06), 0 18px 40px -8px rgb(30 50 110 / .18);
   --nav-indicator: var(--blue-soft);
-  /* 배경 메시: 고정 층(body::before)에 깔리는 옅은 색 번짐 4개. 스크롤해도 다시 그리지 않는다 */
-  --app-base: #f2f5fb;
-  --app-bg: radial-gradient(62vw 56vh at 98% -8%, rgb(112 142 240 / .30), transparent 70%),
-            radial-gradient(40vw 40vh at 30% -14%, rgb(168 194 255 / .24), transparent 72%),
-            radial-gradient(48vw 56vh at -8% 106%, rgb(150 138 242 / .26), transparent 70%),
-            radial-gradient(46vw 44vh at 74% 114%, rgb(120 184 236 / .22), transparent 72%),
-            linear-gradient(180deg, #f5f7fc 0%, #eef2fa 100%);
-  /* 카드: 거의 불투명한 흰 표면 + 머리카락 테두리 + 위쪽 안쪽 하이라이트 + 층진 부드러운 그림자 */
-  --card-surface: rgb(255 255 255 / .84);
-  --card-border: rgb(203 213 233 / .72);
-  --card-highlight: inset 0 1px 0 rgb(255 255 255 / .9);
+  /* 배경: 단색. 색 번짐을 없애 카드 · 표의 바탕색이 화면 위치에 따라 달라 보이지 않게 한다 */
+  --app-bg: var(--bg);
+  /* 카드: 불투명 표면 + 테두리 1px + 얕은 그림자 1단. 야간은 그림자 대신 테두리와 표면 밝기로 층을 구분한다 */
+  --card-surface: var(--surface);
+  --card-border: var(--line);
+  --card-highlight: 0 0 0 0 transparent;
   --primary-fill: #2a5bd7;
   --primary-hover: #234fc0;
   --primary-press: #1d43a6;
   --primary-shadow: 0 1px 2px rgb(23 50 130 / .22), inset 0 1px 0 rgb(255 255 255 / .16);
   --table-head: #f4f6fb;
-  --chip-surface: rgb(255 255 255 / .66);
+  --chip-surface: var(--surface-subtle);
   /* 글자 크기 단계 (글자 크기 조절 배율 적용) · 숫자는 고정폭 */
   --fs-display: calc(26px * var(--text-scale, 1));
+  --fs-heading: calc(22px * var(--text-scale, 1));
   --fs-title: calc(17px * var(--text-scale, 1));
   --fs-section: calc(15px * var(--text-scale, 1));
   --fs-body: calc(14px * var(--text-scale, 1));
@@ -67,6 +60,7 @@
   --space-6: 24px;
   --space-8: 32px;
   /* 목업 V6: 컨트롤 8 · 카드 12 · 큰 패널 14 · 상태 배지는 알약형 */
+  --radius-xs: 4px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 14px;
@@ -76,12 +70,11 @@
   --primary: #2454c5;
   --on-primary: #ffffff;
   --focus: #2454c5;
-  --shadow-card: 0 1px 2px rgb(16 24 40 / .04), 0 2px 6px -2px rgb(16 24 40 / .04), 0 12px 28px -14px rgb(36 64 130 / .14);
+  --shadow-card: 0 1px 2px rgb(16 24 40 / .06);
+  --shadow-control: 0 1px 2px rgb(16 24 40 / .05);
   --shadow-panel: var(--shadow-card);
   --sidebar-expanded-width: 236px;
   --console-header-height: 60px;
-  --sidebar-width: var(--sidebar-expanded-width);
-  --aux-width: 300px;
   --normal-ink: #146346;
   --normal-bg: #eaf7ef;
   --defect-ink: #a52c24;
@@ -131,29 +124,16 @@
   --surface-subtle: #1c2534;
   --surface-hover: #212c3e;
   --viewer-bg: #0b0f17;
-  --glass-surface: rgb(15 20 31 / .62);
-  --sidebar-surface: rgb(15 20 31 / .55);
-  --glass-strong: rgb(22 29 42 / .92);
-  --glass-border: rgb(226 233 245 / .07);
+  --glass-strong: rgb(22 29 41 / .95);
   --scrim: rgb(2 6 14 / .58);
   --shadow-overlay: 0 0 0 1px rgb(255 255 255 / .06), 0 4px 10px -2px rgb(0 0 0 / .4), 0 22px 48px -10px rgb(0 0 0 / .6);
-  /* 야간: 짙은 남색 바탕 + 위쪽 차가운 파랑 · 아래 보라 번짐 (채도 낮게, 표 · 이미지 대비를 해치지 않도록) */
-  --app-base: #0c111b;
-  --app-bg: radial-gradient(62vw 56vh at 98% -8%, rgb(56 92 200 / .30), transparent 70%),
-            radial-gradient(40vw 40vh at 30% -14%, rgb(52 78 156 / .20), transparent 72%),
-            radial-gradient(48vw 56vh at -8% 106%, rgb(96 72 196 / .22), transparent 70%),
-            radial-gradient(46vw 44vh at 74% 114%, rgb(28 112 156 / .16), transparent 72%),
-            linear-gradient(180deg, #0d121c 0%, #0a0f18 100%);
-  --card-surface: rgb(21 28 41 / .82);
-  --card-border: rgb(148 166 200 / .13);
-  --card-highlight: inset 0 1px 0 rgb(255 255 255 / .045);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / .35), 0 14px 32px -16px rgb(0 0 0 / .65);
+  --shadow-card: 0 0 0 0 transparent;
+  --shadow-control: 0 0 0 0 transparent;
   --primary-fill: #3563d6;
   --primary-hover: #3d6ce0;
   --primary-press: #2b55bd;
   --primary-shadow: 0 1px 2px rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .12);
   --table-head: #182131;
-  --chip-surface: rgb(30 39 56 / .62);
 }
 
 

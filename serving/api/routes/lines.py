@@ -30,6 +30,16 @@ PROCESS_STALL_SECONDS = 300   # 이만큼 기다리면 처리 멈춤 의심
 HEARTBEAT_FRESH_SECONDS = int(os.getenv("LINE_HEARTBEAT_FRESH_SECONDS", "90"))
 
 
+def read_line_plan(text: str) -> dict:
+    """LINE_PLAN="line-0:run,line-2:stop" → {"line-0": "run", "line-2": "stop"}. 잘못 쓴 항목은 버린다 (그 라인은 계획 미확인으로 남는다)."""
+    pairs = (item.strip().split(":", 1) for item in text.split(",") if ":" in item)
+    return {code.strip(): plan.strip() for code, plan in pairs if line_access.LINE_CODE.fullmatch(code.strip()) and plan.strip() in ("run", "stop")}
+
+
+# 가동 계획: 배포 설정. production_lines.is_active 는 '사용하는 라인' 표시일 뿐이라 계획으로 쓰지 않는다
+LINE_PLAN = read_line_plan(os.getenv("LINE_PLAN", ""))
+
+
 def check_line_name(line: str) -> None:
     if not line_access.LINE_CODE.fullmatch(line):
         raise HTTPException(404, "라인을 찾을 수 없습니다.")
@@ -81,6 +91,31 @@ def line_state(stopped: bool, last_activity, now) -> str:
     return "silent"
 
 
+def line_plan(stopped: bool, configured: str | None, heartbeat_fresh) -> tuple[str | None, str | None]:
+    """(계획, 출처). 관리자 정지 > 배포 설정(LINE_PLAN) > 지금 상태를 보고하는 공급 프로그램. 근거가 없으면 (None, None) = 계획 미확인."""
+    if stopped:
+        return "stop", "control"
+    if configured:
+        return configured, "config"
+    return ("run", "report") if heartbeat_fresh else (None, None)
+
+
+def supply_state(plan: str | None, received_age, mode: str | None, heartbeat_fresh, running_for=None) -> str:
+    """공급 상태: 이미지 접수만 본다 (검사 완료 · 상태 보고는 수신으로 치지 않는다).
+    planned_stop 계획 정지 · receiving 가동 · starting 시작 직후 · waiting_input 직접 투입 대기 · lost 수신 끊김 · unknown 확인 불가"""
+    if plan == "stop":
+        return "planned_stop"
+    if plan is None:
+        return "unknown"
+    if received_age is not None and received_age <= LINE_SILENT_SECONDS:
+        return "receiving"
+    if mode == "direct":   # 넣은 이미지가 없으면 조용한 것이 정상. 받을 프로그램이 보고를 멈췄으면 알 수 없다
+        return "waiting_input" if heartbeat_fresh else "unknown"
+    if running_for is not None and running_for <= LINE_SILENT_SECONDS:
+        return "starting"
+    return "lost"
+
+
 def processing_state(waiting: int, oldest_wait) -> str:
     """처리 상태 (접수 뒤 검사 작업): idle 대기 없음 · ok 처리 중 · delayed 지연 · stalled 멈춤 의심"""
     if not waiting:
@@ -107,6 +142,7 @@ def read_lines(response: Response, user: tuple[int, str] = Depends(get_current_u
         job_states = count_line_job_states(conn)
         received_by_line = last_received_by_line(conn)
         beats = heartbeats_by_line(conn)
+        resumed = dict(conn.execute("SELECT line, updated_at FROM line_controls WHERE NOT stopped").fetchall())
     now = datetime.now(ZoneInfo("UTC"))
     for line in lines:
         # 라인 상태 판정은 여기 한 곳 (검사 화면 · 작업자 모니터링이 같이 쓴다)
@@ -126,6 +162,13 @@ def read_lines(response: Response, user: tuple[int, str] = Depends(get_current_u
         line["heartbeat_at"], line["configured_mode"], line["effective_mode"], line["process_started_at"] = at, configured, effective, started
         line["heartbeat_fresh"] = bool(at and (now - at).total_seconds() <= HEARTBEAT_FRESH_SECONDS) if at else None
         line["heartbeat_fresh_seconds"] = HEARTBEAT_FRESH_SECONDS
+        # 가동 계획과 공급 상태 (추가 필드, OPS 통합 관제). 비동기 접수 기록이 없는 환경은 접수와 완료가 같은 요청이라 완료 시각을 쓴다
+        line["plan"], line["plan_source"] = line_plan(line["stopped"], LINE_PLAN.get(line["line"]), line["heartbeat_fresh"])
+        received = line["last_seen"] if job_states is None else line["last_received"]
+        line["received_age_seconds"] = max(0, round((now - received).total_seconds())) if received else None
+        fresh_start = max((t for t in (started if line["heartbeat_fresh"] else None, resumed.get(line["line"])) if t), default=None)
+        line["supply_state"] = supply_state(line["plan"], line["received_age_seconds"], effective, line["heartbeat_fresh"],
+                                            (now - fresh_start).total_seconds() if fresh_start else None)
     response.headers["Cache-Control"] = "no-store"
     return {"window_minutes": LINE_WINDOW_MINUTES, "failed_hours": FAILED_HOURS, "role": user[1], "allowed": codes, "lines": lines}
 

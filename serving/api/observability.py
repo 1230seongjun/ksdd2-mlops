@@ -57,10 +57,10 @@ QUERIES = {
     "infer_call_fail_per_min": 'sum(rate(zerodefect_consumer_infer_calls_total{result!="ok"}[5m])) * 60',
     "infer_call_timeout_per_min": 'sum(rate(zerodefect_consumer_infer_calls_total{result="timeout"}[5m])) * 60',
     # TX15 API HTTP (scope="api" 만, /metrics · /health · /ready 는 probe 로 분리). 지연은 응답 헤더까지 (스트리밍 본문 제외)
-    "api_per_min": 'sum(rate(zerodefect_http_requests_total{scope="api"}[5m])) * 60',
-    "api_5xx_ratio": '(sum(rate(zerodefect_http_requests_total{scope="api",status_class="5xx"}[5m])) or vector(0)) / sum(rate(zerodefect_http_requests_total{scope="api"}[5m]))',
-    "api_4xx_ratio": '(sum(rate(zerodefect_http_requests_total{scope="api",status_class="4xx"}[5m])) or vector(0)) / sum(rate(zerodefect_http_requests_total{scope="api"}[5m]))',
-    "api_p95_seconds": 'histogram_quantile(0.95, sum by (le) (rate(zerodefect_http_request_duration_seconds_bucket{scope="api"}[5m])))',
+    "api_per_min": 'sum(rate(zerodefect_http_scope_requests_total{scope="api"}[5m])) * 60',
+    "api_5xx_ratio": 'sum(rate(zerodefect_http_scope_requests_total{scope="api",status_class="5xx"}[5m])) / sum(rate(zerodefect_http_scope_requests_total{scope="api"}[5m]))',
+    "api_4xx_ratio": 'sum(rate(zerodefect_http_scope_requests_total{scope="api",status_class="4xx"}[5m])) / sum(rate(zerodefect_http_scope_requests_total{scope="api"}[5m]))',
+    "api_p95_seconds": 'histogram_quantile(0.95, sum by (le) (rate(zerodefect_http_scope_request_duration_seconds_bucket{scope="api"}[5m])))',
     "api_in_progress": 'sum(zerodefect_http_in_progress{scope="api"})',
     "rabbitmq_ready": f'max(rabbitmq_queue_messages_ready{{queue="{QUEUE}"}})',
     # 알림 관리의 지금 값. 뒤 3개는 kubelet · node-exporter 지표가 있어야 나온다 (규칙과 같은 식)
@@ -78,6 +78,72 @@ VECTOR_QUERIES = {
     "process_memory_bytes": ("sum by (job, instance) (process_resident_memory_bytes)", None),
     "rabbitmq_memory_bytes": ("sum by (job, instance) (rabbitmq_process_resident_memory_bytes)", None),
 }
+
+# Additive metadata only: legacy scalar keys and LLM snapshot contract remain unchanged.
+# 5m remains the default for detection sensitivity; 15m is a comparison, not a bucket-error fix.
+LATENCY_SERIES = {
+    "infer": ("defectcatch_infer_request_duration_seconds", "", "model-server"),
+    "inference": ("defectcatch_infer_inference_seconds", "", "model-server"),
+    "detector": ("defectcatch_infer_model_seconds", '{model="detector"}', "model-server"),
+    "classifier": ("defectcatch_infer_model_seconds", '{model="classifier"}', "model-server"),
+    "api": ("zerodefect_http_scope_request_duration_seconds", '{scope="api"}', "defectcatch-api"),
+}
+METRIC_DEFINITIONS = {
+    "inference_p95_seconds": "추론 처리 시간: 스레드풀·락 대기 + 전처리 + 모델 실행 + 후처리; 이미지 수신·검증과 응답 직렬화 제외",
+    "detector_p95_seconds": "detector run_model 호출 전체(전처리 포함); 스레드풀·락 대기 제외",
+    "classifier_p95_seconds": "classifier run_model 및 결과 사전 구성(전처리 포함); 이상 후보만 실행",
+    "db_p95": "DB 저장 latency_ms; 최근 10분, 정수 ms 반올림; Prometheus 요청 처리 시간과 다름",
+}
+
+
+def _observed_delta(points):
+    """Actual observed counter increments, no range-edge extrapolation. Resets handled."""
+    values = [float(p[1]) for p in points]
+    return sum(b - a if b >= a else b for a, b in zip(values, values[1:]))
+
+
+def latency_windows(targets, at=None):
+    at = time.time() if at is None else at
+    out = {}
+    for key, (metric, selector, job) in LATENCY_SERIES.items():
+        matching = [t for t in targets if t["labels"].get("job") == job]
+        state = "collected"
+        if not matching:
+            state = "series_absent"
+        elif any(t.get("health") != "up" for t in matching):
+            state = "scrape_failed"
+        else:
+            try:
+                if any(at - datetime.fromisoformat(t["lastScrape"].replace("Z", "+00:00")).timestamp() > 90 for t in matching):
+                    state = "stale"
+            except (KeyError, TypeError, ValueError):
+                state = "stale"
+        windows = {}
+        for minutes in (5, 15):
+            entry = {"status": state, "p95_seconds": None, "observed_count": None,
+                     "count_basis": "counter increments between observed scrapes; no extrapolation; events before first scrape excluded",
+                     "minimum_samples": 20, "insufficient_samples": None}
+            if state == "collected":
+                try:
+                    matrix = _prom("/api/v1/query", query=f"{metric}_count{selector}[{minutes}m]", time=f"{at:.3f}")["result"]
+                    if not matrix:
+                        entry["status"] = "series_absent"
+                    elif all(not s.get("values") or float(s["values"][-1][0]) < at - 90 for s in matrix):
+                        entry["status"] = "stale"
+                    elif any(len(s.get("values", [])) < 2 for s in matrix):
+                        entry["status"] = "insufficient_history"
+                    else:
+                        count = sum(_observed_delta(s["values"]) for s in matrix)
+                        entry.update(observed_count=count, insufficient_samples=count < 20)
+                        entry["status"] = "no_requests" if count == 0 else "insufficient_samples" if count < 20 else "collected"
+                        # Do not synthesize zero p95 for an idle histogram.
+                        entry["p95_seconds"] = _scalar(f"histogram_quantile(0.95, sum by (le) (rate({metric}_bucket{selector}[{minutes}m])))", at) if count else None
+                except Exception:
+                    entry["status"] = "query_failed"
+            windows[str(minutes)] = entry
+        out[key] = windows
+    return {"default_minutes": 5, "windows": out, "definitions": METRIC_DEFINITIONS,
+            "interpolation_note": "15분 조회도 Histogram 버킷 보간 오차를 해결하지 않습니다. observed_count는 실제 관측된 Counter 차이로 범위 경계의 미관측 요청을 포함하지 않습니다."}
 
 
 def _get(url, *, headers=None, context=None):
@@ -135,6 +201,7 @@ def collect_prometheus():
             "scrape_seconds": t.get("lastScrapeDuration"),
         } for t in targets],
         "values": scalars,
+        "latency": latency_windows(targets),
         "vectors": vectors,
         "alerts": None if alerts is None else [{
             "name": a["labels"].get("alertname"), "severity": a["labels"].get("severity"),

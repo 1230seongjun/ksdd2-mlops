@@ -17,7 +17,6 @@ from line_access import manual_filename
 from model_service import build_boxes
 from model_state import (
     MLFLOW_TRACKING_URI,
-    MODEL_SETS,
     load_registry_pair,
     ready_model_versions,
     registry_model_options,

@@ -64,7 +64,7 @@
       kids.push(layer);
       svg.replaceChildren(...kids);
       if (st.editable) { svg.removeAttribute('aria-hidden'); svg.setAttribute('role', 'group');
-        svg.setAttribute('aria-label', '결함 박스 편집: 끌어서 추가 · 박스를 끌어 이동 · 모서리로 크기 조절 · 방향키 이동(Shift 10px, Alt 크기) · Delete 삭제'); }
+        svg.setAttribute('aria-label', '결함 박스 편집: 끌거나 박스 추가 단추로 추가 · 박스를 끌어 이동 · 모서리로 크기 조절 · 방향키 이동(Shift 10px, Alt 크기) · Delete 삭제'); }
       else { svg.setAttribute('aria-hidden', 'true'); svg.removeAttribute('role'); svg.removeAttribute('aria-label'); }
       svg.classList.toggle('box-editing', st.editable);
       if (focused && st.sel >= 0) svg.querySelector(`[data-i="${st.sel}"]`)?.focus({preventScroll: true});
@@ -80,6 +80,14 @@
       draw();
     }
     function select(i) { if (st.sel === i) return; st.sel = i; draw(); onSelect(i); }
+    // 끌지 않고 추가 (키보드 · 단추): 가운데에 기본 크기로 놓고 포커스를 준다. 같은 자리에 있으면 조금씩 비켜 놓는다
+    function add() {
+      if (!st.editable) return;
+      const b = tidy({x: (W - DEFAULT.w) / 2, y: (H - DEFAULT.h) / 2, ...DEFAULT});
+      while (st.mine.some(m => m.x === b.x && m.y === b.y) && b.y + b.h + 12 <= H) { b.x = clamp(b.x + 8, 0, W - b.w); b.y += 12; }
+      st.mine.push(b); st.sel = st.mine.length - 1; finish(true);
+      svg.querySelector(`[data-i="${st.sel}"]`)?.focus();
+    }
     function remove(i = st.sel) { if (i < 0 || i >= st.mine.length) return; st.mine.splice(i, 1); st.sel = -1; draw(); onChange(); }
     function finish(changed) {
       st.drag = null;
@@ -148,7 +156,7 @@
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.target.blur(); select(-1); }
     });
 
-    return {render, remove, select, selected: () => st.sel, busy: () => !!st.drag};
+    return {render, add, remove, select, selected: () => st.sel, busy: () => !!st.drag};
   }
 
   window.ZeroDefectBoxes = {create};
