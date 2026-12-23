@@ -23,7 +23,7 @@ from pathlib import Path
 log = logging.getLogger("chaos")
 NAMESPACES = ("stage", "prod")   # 여기 없는 네임스페이스에서는 시작하지 않는다. "prod" 는 발표용: 발표가 끝나면 지운다
 SURGE_RATE, SURGE_MAX = 8, 20   # 전송 속도 배수의 기본값 · 최댓값. 라인 5개 × 2초에 1장 × 8 = 초당 20장으로 처리량의 2배라 대기가 쌓인다
-LINE_PER_SECOND, CAPACITY_PER_SECOND = 0.5, 9.5   # 화면의 예상치 계산용: 라인 1개의 평소 속도(lines.json) · Consumer 5대의 처리량(stage 실측)
+LINE_PER_SECOND, CAPACITY_PER_SECOND = 0.5, 6   # 화면의 예상치 계산용: 라인 1개의 평소 속도(lines.json) · 몰렸을 때의 처리량(stage 실측 초당 4.5~6장)
 SURGE_SECONDS = 120          # 길게 두면 사진 저장 공간(2Gi)이 찬다
 DEFECT_RATIOS = (0.3, 0.5, 0.8)
 NODE = "zd-worker-04.novalocal"   # kubelet 을 멈출 수 있는 단 하나의 노드 (시연용)

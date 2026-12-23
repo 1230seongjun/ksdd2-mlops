@@ -141,6 +141,9 @@ LINE_EVENTS = """
 """
 
 
+RECENT_MINUTES = 5   # 분석 LLM 의 불량률 기간. 10분 평균은 갑자기 오른 불량이 앞선 정상 사진에 묻힌다
+
+
 def list_line_summary(conn, minutes: int, codes: list[str] | None):
     """라인별 건수. 조건은 LINE_EVENTS 와 같지만 세는 데 필요한 열만 읽는다 (하루치에 점수 · 결함 위치까지 붙이면 10초 넘게 걸린다)."""
     now = datetime.now(timezone.utc)
@@ -160,6 +163,8 @@ def list_line_summary(conn, minutes: int, codes: list[str] | None):
                  seen AS (SELECT line, max(created_at) AS last_seen,
                                  count(*) FILTER (WHERE created_at >= %(window)s) AS processed,
                                  count(*) FILTER (WHERE created_at >= %(window)s AND defect) AS defects,
+                                 count(*) FILTER (WHERE created_at >= %(recent)s) AS recent_processed,
+                                 count(*) FILTER (WHERE created_at >= %(recent)s AND defect) AS recent_defects,
                                  count(*) FILTER (WHERE review_required) AS reviews
                             FROM events GROUP BY line),
                  lines AS (SELECT code AS line FROM production_lines WHERE is_active
@@ -167,6 +172,7 @@ def list_line_summary(conn, minutes: int, codes: list[str] | None):
             SELECT l.line, COALESCE(pl.name, l.line) AS name, pl.id IS NOT NULL AS registered,
                    COALESCE(lc.stopped, false) AS stopped, s.last_seen,
                    COALESCE(s.processed, 0) AS processed, COALESCE(s.defects, 0) AS defects,
+                   COALESCE(s.recent_processed, 0) AS recent_processed, COALESCE(s.recent_defects, 0) AS recent_defects,
                    COALESCE(s.reviews, 0) AS reviews
               FROM lines AS l
               LEFT JOIN production_lines AS pl ON pl.code = l.line
@@ -177,7 +183,7 @@ def list_line_summary(conn, minutes: int, codes: list[str] | None):
              ORDER BY length(l.line), l.line
             """,
             {"pattern": LINE_PREFIX, "after": now - timedelta(days=1),
-             "window": now - timedelta(minutes=minutes), "codes": codes},
+             "window": now - timedelta(minutes=minutes), "recent": now - timedelta(minutes=RECENT_MINUTES), "codes": codes},
         )
         return cur.fetchall()
 
