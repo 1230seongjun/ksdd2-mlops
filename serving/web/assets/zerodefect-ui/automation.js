@@ -171,7 +171,6 @@
     const detail = box(title(alias(pick.name)), status(pick.ready), row('kubelet 버전', pick.kubelet || '미수집'));
     if (stage && (worker(pick) || ['zd-control.novalocal','zd-control-02.novalocal','zd-control-03.novalocal','zd-gpu-01'].includes(pick.name))) {
       const recent = job?.history?.find(e=>(e.target || 'zd-worker-04.novalocal')===pick.name);
-      if (!worker(pick)) detail.append(note('점검 전용 · 이 노드는 웹 복구 대상에서 제외됩니다.'));
       if (job?.target && job.target!==pick.name)
         detail.append(note(alias(job.target)+' · '+(job.message || '처리 중')));
       else detail.append(jobInfo());
