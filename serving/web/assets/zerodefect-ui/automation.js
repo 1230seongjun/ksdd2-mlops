@@ -1,11 +1,13 @@
 // 실제 환경은 관리자 전용 Kubernetes 조회만 사용한다. 로컬 Runner는 임시 파일만 변경한다.
 (() => {
+  const alias=name=>name==="cluster"?"전체 노드":name==="ha"?"고가용성":name.replace(/\.novalocal$/,'').replace(/^zd-control$/,'zd-control-01');
+  const group=name=>name.startsWith('zd-control')?0:name.startsWith('zd-worker')?1:2;
   const panel = document.getElementById('panel-automation');
   const menu = document.querySelector('[data-tab="automation"]');
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   const tabs = ['노드 관리', '통합 점검', '고가용성 관리', '실행 이력'];
   const steps = ['대상 확인', 'CRI-O 확인', 'kubelet 시작', 'Heartbeat 갱신', 'Ready 확인'];
-  const clock = () => new Date().toLocaleTimeString('ko-KR', {hour12:false});
+  const clock = () => new Date().toLocaleTimeString('ko-KR', {hour12:false,timeZone:'Asia/Seoul'});
   const h = (tag, cls, ...children) => {
     const e = document.createElement(tag);
     e.className = cls;
@@ -105,11 +107,11 @@
     let opts = {cache:'no-store'};
     if (action) {
       opts = {...opts, method:'POST', headers:{'X-ZD-Session':job.session,'X-ZD-Node':target}};
-      job = {target, state:'pending', message:'요청 중'};
+      job = {...job, action,target, state:'pending', message:'요청 중'};
       render();
     }
     try {
-      const res = await fetch(endpoint+(action ? '/nodes/'+action : ''), opts);
+      const res = await fetch(endpoint+(action ? (isAudit(action)?'/checks/':'/nodes/')+action : ''), opts);
       const data = await res.json();
       if (id !== generation || version !== session.version) return;
       if (!res.ok) throw new Error(data.detail || '세션 미연결');
@@ -118,7 +120,7 @@
       if (finished) poll.refresh();
     } catch (e) {
       if (id !== generation || version !== session.version) return;
-      job = {state:'offline', message:action ? '요청 결과 확인 필요 · '+e.message : '실행기 미연결 · 조회 전용'};
+      job = {history:job?.history, before:job?.before, audit:job?.audit, ha:job?.ha, state:'offline', message:action ? '요청 결과 확인 필요 · '+e.message : '실행기 미연결 · 조회 전용'};
     }
     render();
     timer = setTimeout(()=>session(), running()?2000:10000);
@@ -139,7 +141,7 @@
       card.append(h('p','',j.mode==='service'?'관리자 요청 대기 중 · 한 번에 한 건씩 실행합니다.':'이번 세션은 관리자 전체가 한 번만 사용할 수 있습니다.'));
       return card;
     }
-    if (j.target || j.at) card.append(row('대상 노드',j.target || 'zd-worker-04.novalocal'));
+    if (j.target || j.at) card.append(row('대상 노드',alias(j.target || 'zd-worker-04.novalocal')));
     if (healthy || j.state === 'done') {
       card.append(row('kubelet 상태','정상 작동 중'));
       if (healthy) card.append(row('서비스 변경','없음'));
@@ -156,18 +158,22 @@
     const pick = nodes.find(n => n.name === selected) || (stage && nodes.find(n=>n.name==='zd-worker-04.novalocal')) || nodes.find(n => !n.ready) || nodes[0];
     const table = h('table','', h('thead','',h('tr','',...['노드','내부 IP','상태','역할'].map(t => h('th','',t)))));
     const body = h('tbody','');
-    for (const n of nodes) {
-      const select = button(n.name.replace(/\.novalocal$/, ''), () => { selected = n.name; render(); });
-      body.append(h('tr', n === pick ? 'op-selected' : '', h('td','',select), h('td','',n.internal_ip || '—'),
-        h('td','',status(n.ready)), h('td','',control(n) ? 'Control Plane' : n.name === 'zd-gpu-01' ? 'GPU' : 'Worker')));
+    for (const n of [...nodes].sort((a,b)=>group(a.name)-group(b.name)||alias(a.name).localeCompare(alias(b.name)))) {
+      const select = button(alias(n.name), () => { selected = n.name; render(); });
+      select.setAttribute('aria-pressed',String(n===pick));
+      const line=h('tr', n === pick ? 'op-selected' : '', h('td','',select), h('td','',n.internal_ip || '—'),
+        h('td','',status(n.ready)), h('td','',control(n) ? 'Control Plane' : n.name === 'zd-gpu-01' ? 'GPU' : 'Worker'));
+      line.onclick=e=>{if(!select.contains(e.target)) select.click()};
+      body.append(line);
     }
     table.append(body);
-    const detail = box(title(pick.name), status(pick.ready), row('kubelet 버전', pick.kubelet || '미수집'));
+    table.style.marginTop='14px';
+    const detail = box(title(alias(pick.name)), status(pick.ready), row('kubelet 버전', pick.kubelet || '미수집'));
     if (stage && (worker(pick) || ['zd-control.novalocal','zd-control-02.novalocal','zd-control-03.novalocal','zd-gpu-01'].includes(pick.name))) {
       const recent = job?.history?.find(e=>(e.target || 'zd-worker-04.novalocal')===pick.name);
       if (!worker(pick)) detail.append(note('점검 전용 · 이 노드는 웹 복구 대상에서 제외됩니다.'));
       if (job?.target && job.target!==pick.name)
-        detail.append(note(job.target+' 작업 처리 후 다음 요청을 받습니다.'));
+        detail.append(note(alias(job.target)+' · '+(job.message || '처리 중')));
       else detail.append(jobInfo());
       if (job?.state === 'armed') {
         if (job.protocol!=='nodes-v1') detail.append(note('실행기 연결 대기 · 조회 전용'));
@@ -197,27 +203,67 @@
         button('모의 복구 실행',()=>simulate(pick)));
       else detail.append(note('정상 · 복구가 필요하지 않습니다.'),button('실행 이력 보기',()=>{tab=3;render();}));
     }
-    return h('div','op-grid',box(title('클러스터 노드'),table),detail);
+    return h('div','op-grid',box(title('클러스터 노드'),h('p','muted','행을 선택하면 노드 상세 정보가 표시됩니다.'),table),detail);
   }
 
+  const groups=[
+    ['접속 경로','HAProxy 백엔드|제어 노드 3대 모두 연결됨','API 준비 상태|로드밸런서를 통한 응답 정상'],
+    ['노드 구성','제어 노드|3 / 3 Ready','워커 노드|4 / 4 Ready','GPU 노드|1 / 1 Ready','인벤토리 일치|Ansible과 Kubernetes 8대 일치'],
+    ['네트워크','Cilium|8 / 8 준비 완료','Cilium Envoy|8 / 8 준비 완료'],
+    ['etcd 저장소','투표 멤버|제어 노드 3대 참여','엔드포인트|3대 모두 응답','경보|활성 경보 없음']
+  ];
+  const isAudit = action=>action==='audit'||action==='ha';
+  const labelOf = action=>action==='audit'?'전체 통합 점검':'HA 재점검';
+  const reportFor = ha=>ha && Number(job?.ha?.at||0)>=Number(job?.audit?.at||0) && job?.ha?.at ? job.ha : job?.audit;
+  const dateOf = a=>a?.at?new Date(Number(a.at)*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})+' KST':'점검 기록 없음';
+  function refreshAll(){poll.refresh();if(stage)session();}
+  function reportView(ha) {
+    const scope=ha?'ha':'audit';
+    const result=reportFor(ha);
+    const active=running() && (job.action===scope || (ha && job.action==='audit'));
+    const keys=['HAProxy','LB API readyz','Control Plane',...(ha?[]:['Worker','GPU','Inventory matches cluster','cilium','cilium-envoy']),'etcd voters','etcd endpoints','etcd alarms clear'];
+    const passed=k=>!active && result?.checks?.includes(k);
+    const good=keys.filter(passed).length;
+    const fresh=button('↻  새로고침',refreshAll);
+    const go=button(active?'점검 중…':ha?'재점검':'전체 통합 점검',()=>session(scope,ha?'ha':'cluster'),true);
+    go.disabled=job?.state!=='armed'||job?.audits!=='v4'||job?.mode!=='service';
+    const show=ha?[groups[0],groups[1].slice(0,2),groups[3]]:groups;
+    const view=h('div','report',
+      h('div','op-row',h('div','',title(ha?'고가용성 관리':'통합 점검'),h('p','muted',ha?'새로고침은 저장된 결과를 불러오고, 재점검은 HA 6개 항목을 다시 검사합니다.':'전체 노드 8대와 클러스터 구성 요소를 한 번에 확인합니다.')),
+        h('div','op-row',fresh,go)));
+    const msg=h('div','sumline',h('b','',active?'Ansible 점검 중…':!result?.at?'점검 기록 없음':
+      (good===keys.length && result.ok!==false?'✓ ':'')+good+' / '+keys.length+' 통과'+(result.ok===false?' · 점검 결과 확인 필요':'')),h('span','',dateOf(result)));
+    if(active||good!==keys.length||result?.ok===false) msg.classList.add('wait');
+    if(job?.state==='offline'||(job?.state==='failed'&&isAudit(job.action)))view.append(note(job.message));
+    if(job?.state==='armed'&&go.disabled)view.append(note('통합 점검 실행기 업데이트 대기 중'));
+    msg.setAttribute('aria-live','polite');
+    view.append(msg);
+    if(ha) view.append(h('div','cp',...nodes.filter(control).map(n=>h('div','op-row',h('b','',alias(n.name)),status(n.ready)))));
+    const grid=h('div',ha?'cards ha':'cards');
+    let start=0;
+    for(const [name,...items] of show){
+      const count=keys.slice(start,start+items.length).filter(passed).length;
+      const section=h('section','unit',h('div','op-row',h('b','',name),h('b','qty',count+' / '+items.length)));
+      for(const item of items){
+        const [k,v]=item.split('|');
+        const waiting=!passed(keys[start]);
+        const fail=!active && result?.failed?.includes(keys[start]);
+        section.append(h('div','checkline',h('div','',h('b','',k),h('p','muted',waiting?active?'응답 확인 중…':fail?'점검 실패':'결과 미확인':v)),h('span','op-pill '+(fail?'op-error':waiting?'wait':'op-ok'),waiting?active?'점검 중':fail?'실패':'미확인':'✓ 통과')));
+        start++;
+      }
+      grid.append(section);
+    }
+    view.append(grid);
+    return view;
+  }
   function checks(ha) {
     const cp = nodes.filter(control);
-    if (stage) {
-      const a=job?.audit;
-      const view=box(title(tabs[tab]),row(ha?'현재 Control Plane Ready':'현재 전체 Ready',count(ha?cp:nodes)));
-      if (ha) for (const n of cp) view.append(row(n.name,status(n.ready)));
-      if (!a?.at) {view.append(note('저장된 Ansible 점검 결과가 없습니다.'));return view;}
-      view.append(note('마지막 성공 기록 · '+new Date(Number(a.at)*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST · 실시간 상태와 다를 수 있습니다.'));
-      const names={'HAProxy':'HAProxy 백엔드','LB API readyz':'API 준비 상태','Control Plane':'제어 노드','Worker':'워커 노드','GPU':'GPU 노드','Inventory matches cluster':'인벤토리 일치','cilium':'Cilium','cilium-envoy':'Cilium Envoy','etcd voters':'etcd 투표 멤버','etcd endpoints':'etcd 엔드포인트','etcd alarms clear':'etcd 경보 없음'};
-      for (const k of a.checks) if (Object.hasOwn(names,k) && (!ha || /^(HAProxy|LB |etcd |Control Plane)/.test(k)))
-        view.append(row(names[k],h('span','op-pill op-ok','통과')));
-      return view;
-    }
+    if (stage) return reportView(ha);
     const items = ha ? [['Control Plane Ready',cp.length ? count(cp) : '미확인'],
       ['HAProxy 백엔드','3/3 UP'],['etcd 정상 멤버','3/3'],['etcd 과반수','2대'],['etcd 경보','없음']]
       : [['전체 Ready',count(nodes)],['Cilium','8/8 실행 중'],['최대 디스크 사용률','53%'],['API 인증서 잔여 기간','312일']];
     const view = box(title(tabs[tab]),...items.map(([k,v],i)=>row(k,!local && i ? '미연동' : v)));
-    if (ha) for (const n of cp) view.append(row(n.name,status(n.ready)));
+    if (ha) for (const n of cp) view.append(row(alias(n.name),status(n.ready)));
     if (local) view.append(note('모의 점검 · 실제 인프라에 접속하지 않습니다.'),button('모의 점검 실행',()=>{
       updated = clock();
       record(tabs[tab],ha?'Control Plane':'전체 노드',items[0].join(' '),items.map(a=>a.join(' ')).join(' · '));
@@ -247,23 +293,24 @@
     area.tabIndex=0;
     const foot = h('div','op-foot');
     const view = box(h('div','op-row',title('실행 이력'),alert,count),area,foot);
-    if (running()) view.append(note((job.target || '')+' 작업 진행 중'));
+    if (running()) view.append(note(alias(job.target || '')+' 작업 진행 중'));
     const current = archive = {view,area,alert,key};
     let cursor=job.before, total=0, loading=false;
     const time = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'medium'});
     function append(rows) {
       for (const e of rows) {
         const name=e.target || 'zd-worker-04.novalocal';
-        const role=name.includes('worker')?'Worker':name.includes('gpu')?'GPU':'Control Plane';
+        const audit=isAudit(e.action);
+        const role=audit?'Ansible':name.includes('worker')?'Worker':name.includes('gpu')?'GPU':'Control Plane';
         const done=e.state==='done', ok=e.state==='inspected' && e.message?.endsWith('kubelet active');
-        const label=done?'복구 성공':ok?(e.action==='recover'?'변경 없음':'점검 완료'):e.state==='failed'?'실행 실패':'확인 필요';
+        const label=e.state==='audited'?'점검 완료':done?'복구 성공':ok?(e.action==='recover'?'변경 없음':'점검 완료'):e.state==='failed'?'실행 실패':'확인 필요';
         const date=new Date(Number(e.at)*1000);
         const [day,clock]=isNaN(date)?['—','']:time.format(date).split(' ');
         const td=(...v)=>h('td','',...v);
         body.append(h('tr','',td(h('b','',clock),h('small','',day)),
-          td(h('b','',name.replace(/\.novalocal$/,'')),h('small','',role)),
-          td(e.action==='recover'?'kubelet 복구':'상태 점검'),
-          td(h('span','op-pill '+(done?'op-restored':ok?'op-ok':'op-error'),'● '+label)),
+          td(h('b','',alias(name)),h('small','',role)),
+          td(audit?labelOf(e.action):e.action==='recover'?'kubelet 복구':'상태 점검'),
+          td(h('span','op-pill '+(done?'op-restored':ok||e.state==='audited'?'op-ok':'op-error'),'● '+label)),
           h('td','op-desc',done?'kubelet 정상 · Heartbeat 갱신 · Ready':ok?'kubelet 정상 · 서비스 변경 없음':e.message || '—'),
           td(e.seconds?e.seconds+'초':'—'),td('관리자 ID '+(e.actor || '—'))));
       }
@@ -308,13 +355,23 @@
   }
 
   function render() {
-    const head = h('div','op-row',h('b','',local ? 'DEV · 모의 데이터 전용' : stage ? 'STAGE · 노드 운영 관리' : 'Kubernetes · 조회 전용'),
-      button(local?'시나리오 초기화':'새로고침',()=>local ? resetDemo() : poll.refresh()));
+    const task=running()?(isAudit(job.action)?labelOf(job.action):job.action==='recover'?'복구':'상태 점검'):'';
+    const ready=job?.state==='armed';
+    const state=local?'DEV · 모의 데이터 전용':!stage?'조회 전용':task?task+' 진행 중':ready?'● 실행 준비 완료':job?.state==='offline'?'연결 확인 필요':job?.state==='failed'?'실행 실패':'대기 상태 확인 중';
+    const head=h('div','card op-row strip',h('b','','Ansible Runner'),h('span',ready?'':'idle',state),h('small','',stage?'한 번에 한 건씩 실행합니다.':''));
+    if(local)head.append(button('시나리오 초기화',resetDemo));
+    else if(!stage||tab===0||tab===3)head.append(button('↻ 새로고침',refreshAll));
     if (!nodes) return panel.replaceChildren(head, note(error || '노드 상태를 조회하고 있습니다.'));
     const bad = nodes.filter(n=>!n.ready).length;
     const stats = [['전체 노드',nodes.length],['Ready',nodes.length-bad],['NotReady',bad],
-      ['HA 최근 점검',local?'정상 (모의)':stage&&job?.audit?.at?'기록 있음':'미연동'],['실행 중',busy||running()?1:0],[local?'최근 확인':'최근 조회',updated]];
-    const summary = h('div','card op-summary',...stats.map(([k,v])=>h('div','',k,h('strong','',String(v)))));
+      ['HA 최근 점검',local?'정상 (모의)':stage&&reportFor(true)?.at?'기록 있음':'미연동'],['실행 중',task||busy||running()?1:0],[local?'최근 확인':'최근 조회',updated]];
+    const paths=['M3 3h18v7H3zM3 14h18v7H3zM6 6h1M6 17h1','M12 2l9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6','M12 3L2 21h20zM12 9v5M12 17v1','M2 12h5l3-8 4 16 3-8h5','M13 2L4 14h7l-1 8 10-13h-8z','M12 2a10 10 0 1 1-0.01 0M12 6v6l4 2'];
+    const hints=['Control '+nodes.filter(control).length+' · Worker '+nodes.filter(worker).length+' · GPU '+nodes.filter(n=>n.name==='zd-gpu-01').length,'정상 노드','확인 필요',dateOf(reportFor(true)),'점검 및 복구','KST 기준'];
+    const summary=h('div','card op-summary',...stats.map(([k,v],i)=>{
+      const icon=h('span','metric');
+      icon.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="'+paths[i]+'"/></svg>';
+      return h('div','',icon,h('span','',k,h('strong','',String(i===5?updated:v)),h('small','',hints[i])));
+    }));
     const nav = h('div','op-tabs',...tabs.map((label,i)=>{
       const b = button(label,()=>{tab=i;render();});
       b.setAttribute('aria-pressed',String(i===tab));
@@ -322,7 +379,7 @@
     }));
     if (tab!==3) archive=null;
     const old=archive?.area, y=old?.scrollTop, x=old?.scrollLeft;
-    panel.replaceChildren(head,summary,nav,tab===0 ? nodeView() : tab===3 ? historyView() : checks(tab===2));
+    panel.replaceChildren(summary,head,nav,tab===0 ? nodeView() : tab===3 ? historyView() : checks(tab===2));
     if(old && old===archive?.area){old.scrollTop=y;old.scrollLeft=x;}
   }
   function unavailable() {
@@ -336,7 +393,7 @@
     success(data) {
       if (data?.status !== 'ok' || !Array.isArray(data.nodes) ||
           !data.nodes.every(n=>typeof n?.name==='string' && typeof n.ready==='boolean' && Array.isArray(n.roles))) return unavailable();
-      nodes = data.nodes;
+      nodes = [...data.nodes].sort((a,b)=>group(a.name)-group(b.name)||alias(a.name).localeCompare(alias(b.name),'en',{numeric:true}));
       updated = clock();
       render();
     },

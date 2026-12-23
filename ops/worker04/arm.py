@@ -158,6 +158,46 @@ def archive_loop():
         time.sleep(2)
 
 
+AUDITS = {"audit": "cluster", "ha": "ha"}
+HA = ("HAProxy", "LB API readyz", "Control Plane", "etcd voters", "etcd endpoints", "etcd alarms clear")
+FULL = HA + ("Worker", "GPU", "Inventory matches cluster", "cilium", "cilium-envoy")
+
+
+def audit_run(action):
+    keys = HA if action == "ha" else FULL
+    with tempfile.TemporaryDirectory() as tmp:
+        result = ansible_runner.run(
+            private_data_dir=tmp, project_dir=str(ROOT), inventory=str(ROOT / "inventory.ini"),
+            playbook=str(Path(__file__).resolve().with_name("web-audit.yaml")),
+            extravars={"ha_only": action == "ha"},
+            envvars={"ANSIBLE_HOST_KEY_CHECKING": "True"}, timeout=200)
+        passed, failed = set(), set()
+        for event in result.events:
+            data = event.get("event_data", {})
+            if data.get("task") != "Check API, membership, health, alarms and networking":
+                continue
+            for line in data.get("res", {}).get("stdout_lines", []):
+                for key in keys:
+                    for status, found in (("PASS", passed), ("FAIL", failed)):
+                        if (line + " ").startswith(status + " " + key + " "):
+                            found.add(key)
+        passed -= failed
+        success = result.status == "successful" and result.rc == 0 and passed == set(keys)
+        return dict(at=str(int(time.time())), checks=sorted(passed), failed=sorted(failed),
+                    ok=success, scope=action)
+
+
+def reports(audit):
+    result = {}
+    for key, path in (("audit", audit), ("ha", Path.home() / ".zd-ha-web.json")):
+        try:
+            raw = path.read_text()
+            result[key] = raw if isinstance(json.loads(raw), dict) else "{}"
+        except (ValueError, OSError):
+            result[key] = "{}"
+    return result
+
+
 def main():
     if socket.gethostname().split(".")[0] != "zd-control" or os.getuid() == 0:
         raise SystemExit("Run as rocky on zd-control")
@@ -173,7 +213,7 @@ def main():
     audit = Path.home() / ".zd-worker04-audit.json"
     continuous = os.getenv("ZD_CONTINUOUS") == "1"
     save(cm, protocol="nodes-v1", state="armed", session=session, until=str(end), message="한 번 실행 가능",
-         **snapshot(), audit=audit.read_text() if audit.exists() else "{}",
+         **snapshot(), **reports(audit), audits="v4",
          mode="service" if continuous else "manual")
     print("Nodes | 상시 대기" if continuous else "Nodes | 10분간 1건 대기", flush=True)
     if continuous:
@@ -186,11 +226,12 @@ def main():
         if d["session"] != session:
             raise SystemExit("session changed")
         refresh = continuous and end - time.time() < 300
-        changed = audit.exists() and d.get("audit") != audit.read_text()
+        latest = reports(audit)
+        changed = any(d.get(k) != v for k, v in latest.items())
         if d["state"] == "armed" and (changed or refresh):
             try:
                 renewed = int(time.time()) + 600 if refresh else end
-                save(cm, until=str(renewed), audit=audit.read_text() if audit.exists() else "{}")
+                save(cm, until=str(renewed), **latest)
                 end = renewed
             except subprocess.CalledProcessError:
                 pass
@@ -199,13 +240,32 @@ def main():
             continue
         start = int(time.time())
         try:
-            if d["action"] not in ("inspect", "recover") or not 0 <= start - int(d["at"]) < 20:
+            action = d["action"]
+            if not 0 <= start - int(d["at"]) < 20:
                 raise ValueError("invalid request")
-            check_node(d)
+            if action in AUDITS:
+                if (not continuous or d.get("audits") != "v4" or d.get("target") != AUDITS[action]
+                        or d.get("protocol") != "nodes-v1"):
+                    raise ValueError("invalid audit")
+            else:
+                check_node(d)
             if time.time() >= min(end, int(d["at"]) + 20):
                 raise ValueError("expired")
             cm = save(cm, state="running", until=str(start + 240), message="Ansible 실행 중")
-            state, message = run(d)
+            if action in AUDITS:
+                report = audit_run(action)
+                path = audit if action == "audit" else Path.home() / ".zd-ha-web.json"
+                temp = path.with_suffix(".webtmp")
+                temp.write_text(json.dumps(report))
+                temp.replace(path)
+                cm["data"].update(reports(audit))
+                state = "audited" if report["ok"] else "failed"
+                total = 11 if action == "audit" else 6
+                message = f"{len(report['checks'])}/{total} 통과"
+                if not report["ok"]:
+                    message += " · 점검 실패 또는 미확인 항목 확인 필요"
+            else:
+                state, message = run(d)
         except Exception as exc:
             print(type(exc).__name__, str(exc)[:200])
             state, message = "failed", "실행 중단 · zd-control 로그 확인"
