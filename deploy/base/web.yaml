@@ -46,6 +46,9 @@ spec:
           readinessProbe:
             httpGet: {path: /, port: 8080}
             periodSeconds: 5
+          lifecycle:
+            preStop:   # 새 요청이 다른 파드로 돌아간 뒤에 끈다
+              exec: {command: [sleep, "5"]}
           volumeMounts:
             - {name: web-nginx, mountPath: /etc/nginx/templates}
       volumes:
