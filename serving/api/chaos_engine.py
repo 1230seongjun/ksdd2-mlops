@@ -50,7 +50,7 @@ FAULTS = {
            "selector": "cnpg.io/cluster=zd-pg", "min_ready": 2, "stage": "outbox", "order": 6, "primary": True},
     "prometheus": {"label": "Prometheus 1대 삭제", "impact": "지표 일부 공백", "recovery": "파드 자동 재생성",
                    "selector": "app=prometheus", "min_ready": 2, "stage": None, "order": 5},
-    "kubelet": {"label": "워커 4번 kubelet 중지", "impact": "노드 연결 끊김", "recovery": "운영 자동화에서 복구 (4분 뒤 자동 시작)",
+    "kubelet": {"label": "워커 4번 kubelet 중지", "impact": "노드 연결 끊김", "recovery": "장애대응에서 복구 (4분 뒤 자동 시작)",
                 "stage": None, "order": 7, "only": "stage"},   # 실행기가 stage 에만 있다. 다른 장애와 함께 넣지 않는다
 }
 BUNDLES = [
@@ -268,7 +268,7 @@ class Engine:
                 if data.get("action") == "stop" and data.get("state") == "failed" and data.get("at") == str(int(r["injected_at"])):
                     self._fail(r, data.get("message") or "실행기 실패")
                 elif now - r["injected_at"] > NODE_DOWN_SECONDS:
-                    self._fail(r, "노드가 끊긴 것을 확인하지 못함: 운영 자동화에서 상태 확인")
+                    self._fail(r, "노드가 끊긴 것을 확인하지 못함: 장애대응에서 상태 확인")
                 return
             done = bool(pods) and all(p["ready"] for p in pods)
         else:

@@ -55,7 +55,7 @@
       rateBox,
       el('div', {}, ask, confirm),
       el('div', {className: 'noc-chaos-two'}, inject, restore), message,
-      el('p', {className: 'hint', textContent: '전체 원복은 전송 속도와 불량 비율을 되돌리고 남은 주입을 취소합니다. 삭제된 파드는 자동으로 복구되고, kubelet은 운영 자동화에서 복구합니다.'}),
+      el('p', {className: 'hint', textContent: '전체 원복은 전송 속도와 불량 비율을 되돌리고 남은 주입을 취소합니다. 삭제된 파드는 자동으로 복구되고, kubelet은 장애대응에서 복구합니다.'}),
       el('div', {}, el('h5', {textContent: '실행 기록'}), history)));
   tools.append(toggle);
   document.body.append(panel, tab);
