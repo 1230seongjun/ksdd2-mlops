@@ -35,7 +35,7 @@ import retrain_canary   # 비교 계산만 (retrain_engine 은 MLflow · 모델 
 from deps import get_current_user, require_admin
 from llm import diagnose as llm_diagnose, focus as llm_focus, runbook as llm_runbook
 from routes import runbook
-from routes.lines import LINE_WINDOW_MINUTES, read_lines
+from routes.lines import read_lines
 
 log = logging.getLogger("llm")
 router = APIRouter()
@@ -220,15 +220,23 @@ def _sensor_notes(codes: list[str]) -> dict[str, tuple[str, bool]]:
     return out
 
 
+DEFECT_LIMIT = 0.25   # 알림 관리의 '2라인 불량률 높음' 규칙과 같은 값. 규칙을 바꾸면 여기도 맞춘다
+
+
 def _lines_of(user: tuple[int, str], line: str | None) -> list[dict]:
-    """볼 수 있는 라인 (상태 판정은 /lines 와 같은 함수). 배정되지 않은 라인은 없는 라인과 똑같이 404."""
-    rows = read_lines(Response(), user)["lines"]
+    """볼 수 있는 라인 (상태 판정은 /lines 와 같은 함수). 배정되지 않은 라인은 없는 라인과 똑같이 404.
+    검사 · 불량 건수는 최근 5분 값으로 바꿔 쓴다 (/lines 의 processed · defects 는 10분 값 그대로)."""
+    rows = [{**r, "processed": r["recent_processed"], "defects": r["recent_defects"]} for r in read_lines(Response(), user)["lines"]]
     if line is None:
         return rows
     rows = [r for r in rows if r["line"] == line]
     if not rows:
         raise HTTPException(404, "라인을 찾을 수 없습니다.")
     return rows
+
+
+def _defect_high(row: dict) -> bool:
+    return row["processed"] >= alerts.DEFECT_MIN_COUNT and row["defects"] / row["processed"] >= DEFECT_LIMIT
 
 
 def _line_fact(row: dict, sensor_issue: bool, topic: str) -> dict[str, str]:
@@ -241,8 +249,8 @@ def _line_fact(row: dict, sensor_issue: bool, topic: str) -> dict[str, str]:
         level = "warn"
     if row["state"] == "stopped" and topic != "risk":   # 관리자가 일부러 세운 라인은 현황에서만 눈에 띄게, 위험으로는 세지 않는다
         level = "warn"
-    if processed >= alerts.DEFECT_MIN_COUNT and defects / processed >= alerts.DEFECT_RATE:
-        level = "warn"   # 불량 비율 알림과 같은 기준
+    if _defect_high(row):
+        level = "warn"
     if row["processing_state"] == "stalled":
         level = "bad"
     if row["processing_state"] in ("delayed", "stalled"):
@@ -251,7 +259,7 @@ def _line_fact(row: dict, sensor_issue: bool, topic: str) -> dict[str, str]:
         parts.append("센서 경고")
     code = row["line"]
     return _fact(_line_label(code), " · ".join(parts), level, [f"line.{code}.result", f"line.{code}"],
-                 f"최근 {LINE_WINDOW_MINUTES}분 · 불량률 확인 기준 {alerts.DEFECT_RATE * 100:.0f}% 이상")
+                 f"최근 {line_access.RECENT_MINUTES}분 · 불량률 확인 기준 {DEFECT_LIMIT * 100:.0f}% 이상")
 
 
 def _lines_summary(user: tuple[int, str], line: str | None, topic: str = "lines") -> dict[str, Any]:
@@ -262,7 +270,7 @@ def _lines_summary(user: tuple[int, str], line: str | None, topic: str = "lines"
     facts = [_line_fact(r, sensors.get(r["line"], ("", False))[1], topic) for r in rows]
     trouble = sum(f["level"] != "ok" for f in facts)
     running = sum(r["state"] == "running" for r in rows)
-    notes = [f"라인 값은 최근 {LINE_WINDOW_MINUTES}분 기준이다."]
+    notes = [f"라인 값은 최근 {line_access.RECENT_MINUTES}분 기준이다."]
     # 등록된 이름도 같이 준다: '1호 라인'처럼 물어도 알아듣게
     notes += [f"{_line_label(r['line'])}({r['name']}): 판정 대기 {r['reviews']}건, 처리 대기 {r['waiting']}건, 최근 24시간 처리 실패 {r['failed']}건"
               for r in rows[:MAX_PROMPT_LINES]]
@@ -275,7 +283,7 @@ def _lines_summary(user: tuple[int, str], line: str | None, topic: str = "lines"
     processed, defects = sum(r["processed"] for r in rows), sum(r["defects"] for r in rows)
     if processed:   # LLM 이 라인 값을 직접 더하지 않게 합계도 준다. 정상만 따로 센 값은 /lines 에 없다
         facts.append(_fact("검사 합계", f"{processed:,}건 중 불량 {defects:,}건 · 정상 또는 판정 대기 {processed - defects:,}건", "ok",
-                           place("result"), f"최근 {LINE_WINDOW_MINUTES}분"))
+                           place("result"), f"최근 {line_access.RECENT_MINUTES}분"))
         notes.append("정상만 따로 센 건수는 없다.")
     facts.append(_fact("판정 대기", f"{sum(r['reviews'] for r in rows):,}건", "ok", place("pending"), "작업자 판정이 필요한 검사 · 최근 24시간"))
     values: dict[str, float | None] = {}
@@ -755,9 +763,9 @@ def receive_telemetry(payload: TelemetryPayload, user: tuple[int, str] = Depends
 # ---------------------------------------------------------------- 분석 LLM 탭의 한 장 그림
 
 def _map_lines(user: tuple[int, str]) -> dict[str, Any]:
-    rows = [{"line": r["line"], "name": _line_label(r["line"]), "state": r["state"], "state_label": LINE_STATE[r["state"]], "level": _line_fact(r, False, "lines")["level"],
+    rows = [{"line": r["line"], "high": _defect_high(r), "name": _line_label(r["line"]), "state": r["state"], "state_label": LINE_STATE[r["state"]], "level": _line_fact(r, False, "lines")["level"],
              "processed": r["processed"], "defects": r["defects"], "pending": r["reviews"]} for r in _lines_of(user, None)]
-    return {"minutes": LINE_WINDOW_MINUTES, "limit": round(alerts.DEFECT_RATE * 100), "rows": rows}
+    return {"minutes": line_access.RECENT_MINUTES, "limit": round(DEFECT_LIMIT * 100), "rows": rows}
 
 
 def _map_training() -> dict[str, Any] | None:
@@ -797,7 +805,8 @@ def _build_map(user: tuple[int, str]) -> dict[str, Any]:
             "pipeline": part("검사 흐름", lambda: llm_diagnose.map_pipeline(pipeline, inventory, observability.QUEUE_LIMIT)),
             "nodes": part("노드", lambda: llm_diagnose.map_nodes(inventory, usage)),
             "pvcs": part("저장소", lambda: llm_diagnose.map_pvcs(inventory, (got["저장소"] or {}).get("pvc") or {}, k8s_inventory.filesystems)),
-            "issues": part("문제", lambda: llm_diagnose.map_issues(llm_diagnose.find(inventory, prom, pipeline, storage, USAGE_LIMIT), inventory))}
+            "issues": part("문제", lambda: llm_diagnose.map_issues(llm_diagnose.find(inventory, prom, pipeline, storage, USAGE_LIMIT), inventory)
+                           + [{"level": "warn", "title": f"{r['name']} 불량률 {r['defects'] / r['processed'] * 100:.0f}%"} for r in (got["라인"] or {}).get("rows", []) if r["high"]])}
 
 
 @router.get("/llm/map")

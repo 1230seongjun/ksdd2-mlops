@@ -59,15 +59,19 @@ class Store:
                 self._event(conn, r, "resolved", {"reason": r["note"] or "복구 확인"}, r["recovered_at"])
 
     def detect(self, r):
-        """기존 감시가 처음 잡은 시각: 이 기록에 붙은 파드 변화(incidents.py) 또는 같은 단계 · 대상의 다른 장애 기록. 없으면 None."""
+        """기존 감시가 처음 잡은 시각: 이 기록에 붙은 파드 변화(incidents.py) 또는 같은 단계 · 대상의 다른 장애 기록. 없으면 None.
+        불량 증가는 시스템 장애가 아니므로 그 라인(또는 전체 라인)의 불량률 경보로 본다."""
         with db.connect_db() as conn:
             return conn.execute(
                 "SELECT extract(epoch FROM min(at))::float8 FROM ("
                 " SELECT at FROM incident_events WHERE incident_id = %(id)s AND kind = 'change' AND at >= to_timestamp(%(at)s)"
                 " UNION ALL"
                 " SELECT detected_at FROM incidents WHERE source NOT IN ('chaos', 'business') AND detected_at >= to_timestamp(%(at)s)"
-                "    AND (stage = %(stage)s::text OR target->>'id' = %(target)s)) AS seen",
-                {"id": r["id"], "at": r["injected_at"], "stage": FAULTS[r["fault"]]["stage"], "target": r["target"]}).fetchone()[0]
+                "    AND (stage = %(stage)s::text OR target->>'id' = %(target)s)"
+                " UNION ALL"
+                " SELECT started_at FROM incidents WHERE %(fault)s::text = 'defect' AND source = 'business' AND started_at >= to_timestamp(%(at)s)"
+                "    AND impact->>'metric' = 'defect' AND impact->>'line' IN (%(target)s, 'all')) AS seen",
+                {"id": r["id"], "at": r["injected_at"], "stage": FAULTS[r["fault"]]["stage"], "target": r["target"], "fault": r["fault"]}).fetchone()[0]
 
     def lines(self):
         with db.connect_db() as conn:
