@@ -28,7 +28,7 @@
     ? 'DEV는 Podman 환경이라 Kubernetes 노드 · 파드가 없습니다.' : `Kubernetes를 읽지 못했습니다${d.k8s.reason ? ` · ${d.k8s.reason}` : ''}`) : null;
   const waiting = o => h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state === 'ok' ? 'loading' : o._state]});
 
-  // ---------------------------------------------------------------- 우선 확인할 문제 (인프라 요약 · OPS 공용)
+  // ---------------------------------------------------------------- 현재 이슈 (인프라 요약 · OPS 공용)
   // now = 관측한 사실, guess = 서버가 추정이라고 표시한 값 또는 배치로 계산한 추정. 근거가 없으면 비워 둔다
   function issues(d) {
     const out = [], ov = d.overview, open = d.incidents?.incidents || [], covered = new Set(open.flatMap(i => i.rules || []));
@@ -61,18 +61,35 @@
   const blind = (d, o) => [['overview', '파이프라인 · 경보', d.overview?.prometheus?.source?.status !== 'ok'], ['incidents', '장애 기록', !d.incidents], ['k8s', 'Kubernetes', d.k8s && !['ok', 'partial', 'disconnected'].includes(d.k8s.status)]]
     .filter(([k, , bad]) => bad || ['failed', 'stale'].includes(o._states?.[k])).map(([, name]) => name);
 
-  P.register('infra.focus', {title: '우선 확인할 문제', needs: ['overview', 'incidents', 'k8s'],
+  // 평소에는 한 줄(건수 + 가장 급한 것 하나)로 접어 두고, 누르면 아래로 펼친다. 조회 실패 안내는 접혀 있어도 보인다
+  const SEV = {fault: '심각', warn: '경고', neutral: '정보'};
+  // 장애 기록 · 경보가 없어도 서버가 장애 · 지연으로 판정한 검사 단계. 이미 기록 · 경보로 보이는 단계는 다시 세지 않는다 (경고 경보뿐인데 단계는 장애면 보인다).
+  // '지표 없음'은 멈췄다는 근거가 아니라 넣지 않는다. OPS 는 ops-state.js 가 단계를 따로 판정하므로 공용 issues() 에 섞지 않는다
+  function stoppedStages(d) {
+    const recorded = new Set((d.incidents?.incidents || []).map(i => i.stage)), critical = new Set((d.overview?.prometheus?.alerts || []).filter(a => (a.severity || a.labels?.severity) === 'critical').map(a => a.name || a.labels?.alertname));
+    return (d.overview?.pipeline?.stages || []).flatMap(s => {
+      const failed = s.status === 'failed', ts = s.targets || [], down = ts.length > 0 && ts.every(t => t.health === 'down'), pending = !down && ts.length > 0 && !ts.some(t => t.health === 'up');   // pending: 켜진 직후라 첫 수집 전
+      if (!failed && s.status !== 'delayed' || pending || recorded.has(s.id) || s.alerts?.length && (!failed || s.alerts.some(a => critical.has(a)))) return [];
+      return [{sev: failed ? 'fault' : 'warn', where: s.label, what: down ? '응답 없음' : failed ? '단계 이상' : '처리 지연', now: down ? '지표를 읽지 못함' : s.reasons?.[0] || '', guess: '', tab: 'pipe', kind: '단계'}];
+    });
+  }
+  P.register('infra.focus', {title: '현재 이슈', needs: ['overview', 'incidents', 'k8s'],
     draw(root, d, o) {
       if (o._state === 'loading' && !d.overview) return waiting(o);
-      const list = issues(d), miss = blind(d, o);
+      const rank = Object.keys(SEV), list = [...issues(d), ...stoppedStages(d)].sort((a, b) => rank.indexOf(a.sev) - rank.indexOf(b.sev)), miss = blind(d, o), open = !!o.open && list.length > 0, toggle = () => o._set({open: !open});
+      const head = root.parentElement.querySelector('.mp-head'); head.onclick = list.length ? toggle : null; head.dataset.fold = String(list.length > 0);   // 제목을 눌러도 펼쳐진다
       return h('div', {},
-        miss.length ? note(`${miss.join(' · ')} 조회가 최신이 아닙니다. 아래 목록이 전부가 아닐 수 있습니다.`, true) : '',
-        list.length ? h('ul', {className: 'iv-issues'}, list.slice(0, o.limit || 8).map(x => h('li', {'data-state': x.sev},
-          pill(x.sev, x.sev === 'fault' ? '심각' : x.sev === 'warn' ? '경고' : '정보'),
+        list.length ? h('button', {type: 'button', className: 'iv-fold', 'data-anchor': 'issues.toggle', 'aria-expanded': String(open), onclick: toggle},
+          h('span', {className: 'iv-fold-count'}, Object.keys(SEV).map(s => [s, list.filter(x => x.sev === s).length]).filter(([, n]) => n).map(([s, n]) => pill(s, `${SEV[s]} ${n}건`))),
+          h('span', {className: 'iv-fold-top', textContent: open ? '' : `${list[0].where} · ${list[0].what}`}),
+          h('span', {className: 'iv-fold-more', textContent: open ? '접기' : '펼치기'})) : '',
+        miss.length ? note(`${miss.join(' · ')} 조회가 최신이 아닙니다. 보이는 이슈가 전부가 아닐 수 있습니다.`, true) : '',
+        open ? h('ul', {className: 'iv-issues'}, list.map(x => h('li', {'data-state': x.sev},
+          pill(x.sev, SEV[x.sev]),
           h('div', {className: 'iv-issue-main'}, h('b', {textContent: `${x.where} · ${x.what}`}), h('span', {textContent: x.now}), x.guess ? h('small', {textContent: `추정: ${x.guess}`}) : ''),
           h('small', {className: 'iv-issue-meta', textContent: [x.kind, x.at ? since(x.at) : '', x.kind === '장애 기록' ? (x.acked ? '확인함' : '미확인') : ''].filter(Boolean).join(' · ')}),
           h('button', {type: 'button', className: 'noc-link', textContent: '상세', 'aria-label': `${x.where} ${x.what} 상세`, onclick: () => o.onGo?.(x)}))))
-          : miss.length ? '' : h('p', {className: 'iv-clear'}, pill('ok', '확인할 문제 없음'), h('small', {textContent: ` 장애 기록 · 경보${k8sOn(d.k8s) ? ' · 노드 · 파드' : ''} 기준`})));
+          : list.length || miss.length ? '' : h('p', {className: 'iv-clear'}, pill('ok', '이슈 없음'), h('small', {textContent: ` 장애 기록 · 경보 · 검사 단계${k8sOn(d.k8s) ? ' · 노드 · 파드' : ''} 기준`})));
     }});
 
   // ---------------------------------------------------------------- 노드

@@ -24,6 +24,8 @@
     "Ready 노드": "Ready nodes", "클러스터 노드": "Cluster nodes", "압박 상태": "Pressure", "메모리 · 디스크 · PID": "Memory · disk · PID", "CPU 사용률": "CPU usage", "메모리 사용률": "Memory usage", "노드별 사용률": "Usage per node",
     "디스크 사용률": "Disk usage", "가장 많이 찬 디스크": "Fullest disk", "DB 조회": "DB query", "상태 조회 결과": "Status query result", "준비된 DB": "Databases ready",
     "Pod 수신 · 송신": "Pod received · sent", "전체 합계": "Total", "수집 대상": "Scrape targets", "경보 규칙 · 발생": "Alert rules · firing", "지금 기준": "Right now", "경보 전달": "Alert delivery",
+    "수신 · 처리 · 판정 대기 · 불량률 경보 기준": "From intake · processing · pending reviews · defect-rate alerts", "수신 끊김": "Intake lost", "처리 멈춤 의심": "Processing may be stalled", "불량률 경보": "Defect-rate alert",
+    "현재 이슈": "Current issues", "이슈 없음": "No issues", "펼치기": "Expand", "장애 기록 · 경보 · 검사 단계 기준": "From incidents · alerts · stages", "장애 기록 · 경보 · 검사 단계 · 노드 · 파드 기준": "From incidents · alerts · stages · nodes · pods", "처리 지연": "Processing delayed", "단계 이상": "Stage problem", "지표를 읽지 못함": "Metrics could not be read",
     "운영 검사 모델": "Production model", "MLflow 기준": "From MLflow", "수동 검사 모델": "Manual inspection model", "API 서버": "API server",
     // 머리말 · 로그인 · 가입
     "ZeroDefect | 품질 검사": "ZeroDefect | Quality inspection",
@@ -325,8 +327,10 @@
   const RULES = [
     [/^([●▲◆○⊘—◔]) (.+)$/, (mark, state) => `${mark} ${tr(state)}`],   // 영역 상태 표시
     [/^(\d+) \/ (\d+) 응답$/, (a, b) => `${a} / ${b} responding`], [/^(\d+) \/ (\d+) 정상$/, (a, b) => `${a} / ${b} normal`],
+    [/^외 (\d+)건 더 보기$/, n => `Show ${n} more`], [/^검사 처리 실패 (\d+)건$/, n => `${n} inspections failed`],
+    [/^(심각|경고|정보) (\d+)건$/, (s, n) => `${n} ${({심각: "critical", 경고: "warning", 정보: "info"})[s]}`], [/^(\d+)대$/, n => n],
     [/^최고 ([\d.]+%)$/, r => `Max ${r}`], [/^(\d+)대 연결$/, n => `${n} connected`],
-    [/^정상 아님: (.+)$/, names => `Not normal: ${names}`], [/^Ready 노드 (\d+ \/ \d+)$/, n => `Ready nodes ${n}`],
+    [/^정상 아님: (.+)$/, names => `Not normal: ${names}`], [/^Ready 노드 (\d+ \/ \d+)$/, n => `Ready nodes ${n}`], [/^압박 (\d+)대$/, n => `${n} under pressure`],
     [/^수집 대상 (\d+ \/ \d+)$/, n => `Scrape targets ${n}`], [/^컨테이너 (\d+ \/ \d+)$/, n => `Containers ${n}`], [/^디스크 ([\d.]+%)$/, r => `Disk ${r}`], [/^(\d+)초 전 값$/, n => `Value from ${n} s ago`],
     [/^가장 높은 노드 (\S+)$/, n => `Highest: ${n}`],   // 인프라 모니터링 실행 환경 박스
     // 장애 주입 콘솔
