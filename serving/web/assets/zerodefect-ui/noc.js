@@ -67,10 +67,8 @@
   const pageTools = document.getElementById('console-page-tools');
   (pageTools || root).append(headTools);
 
-  // 핵심 지표 7칸 (한 줄, 칸 사이 구분선). 기간 · 단위 · 분모를 각 칸에 적는다
-  const bar = el('div', {className: 'noc-bar', id: 'noc-status', role: 'group', 'aria-label': '운영 상태 · 핵심 지표'});
-  // 활성 장애 배너 (인프라 보기 맨 위): 열린 장애가 있으면 스크롤 없이 보인다. 누르면 아래 장애 상세로 이동 · 그 장애 선택
-  const incBanner = el('div', {className: 'noc-inc-banner', role: 'status', 'aria-live': 'polite', hidden: true});
+  // 시연 중에만 보이는 가상 지표 줄. 실제 핵심 지표는 인프라 카드(infra-hub.js)에 있다
+  const bar = el('div', {className: 'noc-bar', id: 'noc-status', role: 'group', 'aria-label': '시연 지표 · 가상', hidden: true});
 
   // 생산라인 · 검사 흐름 (60%)
   const lineTabs = el('div', {className: 'noc-tabs', role: 'group', 'aria-label': '생산라인 선택'});
@@ -116,7 +114,7 @@
 
   // 보기 3개: 생산라인 (기본) · 실행 인프라 · 장애 및 성능. 보이는 보기의 조회만 돌고, 머리 KPI 조회는 공통
   // 보기 2개 = 사이드바 메뉴 2개 (생산라인 모니터링 · 인프라 모니터링, session.js 의 data-monitor-view). 화면 안 탭은 두지 않는다.
-  // 보이는 보기의 조회 · 그리기만 돈다. 머리 KPI(bar)는 인프라 보기에서만, 생산라인 보기는 공통 패널(monitor-panels.js)의 생산 KPI 를 쓴다
+  // 보이는 보기의 조회 · 그리기만 돈다. 생산라인 보기는 공통 패널(monitor-panels.js)의 생산 KPI, 인프라 보기는 카드(infra-hub.js)를 쓴다
   const VIEWS = ['line', 'infra', 'ops'];
   const menuView = document.querySelector('[data-monitor-view][aria-pressed="true"]')?.dataset.monitorView;
   let view = VIEWS.includes(menuView) ? menuView : 'line';
@@ -126,31 +124,17 @@
     infra: el('div', {className: 'noc-view', id: 'noc-view-infra'}),
     ops: el('div', {className: 'noc-view ops', id: 'noc-view-ops'}),
   };
-  // 인프라 보기 6구역 (infra-view.js). 상태 띠 · 활성 경보 · 장애는 구역과 무관하게 위에 둔다. 안 보이는 구역의 패널은 조회하지 않는다
-  const AREAS = [['sum', '요약'], ['node', '노드'], ['svc', '서비스 · 파드'], ['pipe', '검사 파이프라인'], ['store', '저장소 · 네트워크'], ['incident', '장애 · 이벤트']];
+  // 인프라 보기 = 활성 경보 한 줄 + 관측 카드 6개 (infra-hub.js). 카드를 누르면 그 구역의 기존 상세 패널이 팝업으로 열린다
   const hosts = {}, slot = key => (hosts[key] ||= el('div'));
-  const areaBox = {sum: [slot('infra.focus'), slot('infra.flow'), ovHost, slot('infra.coverage')], node: [slot('infra.nodes'), resourceHost], svc: [slot('infra.workloads'), slot('infra.components')],
-    pipe: [el('div', {className: 'noc-main noc-main-solo'}, topoPanel), el('div', {className: 'noc-row1 noc-row-charts'}, trendT, trendQ, trendE)], store: [slot('infra.storage'), slot('infra.network')], incident: [incHost, slot('infra.events')]};
-  let area = 'sum';
-  const areaTabs = el('div', {className: 'iv-tabs', role: 'tablist', 'aria-label': '인프라 구역'}, ...AREAS.map(([k, name]) => el('button', {type: 'button', role: 'tab', id: `iv-tab-${k}`, 'aria-controls': `iv-area-${k}`, 'data-area-tab': k, textContent: name, onclick: () => setArea(k)})));
-  const areaPanels = Object.fromEntries(AREAS.map(([k]) => [k, el('div', {className: 'iv-area', id: `iv-area-${k}`, role: 'tabpanel', 'aria-labelledby': `iv-tab-${k}`}, ...areaBox[k])]));
-  function setArea(k, focus = false) {
-    if (!areaPanels[k]) return;
-    area = k;
-    for (const [key] of AREAS) { areaPanels[key].hidden = key !== k; const b = areaTabs.querySelector(`[data-area-tab="${key}"]`); b.setAttribute('aria-selected', String(key === k)); b.tabIndex = key === k ? 0 : -1; if (focus && key === k) b.focus(); }
-  }
-  areaTabs.addEventListener('keydown', e => {
-    const step = {ArrowRight: 1, ArrowLeft: -1}[e.key], i = AREAS.findIndex(([k]) => k === area), n = e.key === 'Home' ? 0 : e.key === 'End' ? AREAS.length - 1 : step ? (i + step + AREAS.length) % AREAS.length : -1;
-    if (n >= 0) { e.preventDefault(); setArea(AREAS[n][0], true); }
-  });
-  viewBox.infra.append(bar, healthHost, incBanner, areaTabs, ...Object.values(areaPanels));
-  setArea('sum');
-  // 문제 · 장애 → 해당 구역. OPS 화면에서 누르면 인프라 보기로 옮긴 뒤 연다
+  const hub = window.ZeroDefectInfraHub?.build({onShow: () => render(), areas: {
+    sum: [slot('infra.focus'), slot('infra.flow'), ovHost, slot('infra.coverage')], node: [slot('infra.nodes'), resourceHost], svc: [slot('infra.workloads'), slot('infra.components')],
+    pipe: [el('div', {className: 'noc-main noc-main-solo'}, topoPanel), el('div', {className: 'noc-row1 noc-row-charts'}, trendT, trendQ, trendE)], store: [slot('infra.storage'), slot('infra.network')], incident: [incHost, slot('infra.events')]}});
+  viewBox.infra.append(bar, healthHost, hub?.node || '');
+  // 문제 · 장애 → 해당 구역 팝업. OPS 화면에서 누르면 인프라 보기로 옮긴 뒤 연다
   function goIssue(x) {
     if (view !== 'infra') document.querySelector('[data-monitor-view="infra"]:not([hidden])')?.click();
-    setArea(x.incident ? 'incident' : x.tab || 'sum');
     if (x.incident) infraPanels[1]?.update({incident: String(x.incident)});
-    requestAnimationFrame(() => areaTabs.scrollIntoView({behavior: reduce.matches ? 'auto' : 'smooth', block: 'start'}));
+    hub?.show(x.incident ? 'incident' : x.tab || 'sum');
   }
   // 공통 패널: 라인 선택(selLine)을 외부 옵션으로 넘긴다. 같은 패널을 LLM 화면 등 다른 컨테이너에도 붙일 수 있다
   const P = window.ZeroDefectMonitorPanels;
@@ -158,26 +142,30 @@
   // 개요 영역 → 기존 상세(대화상자). 실행 인프라 행 목록은 개요 패널로 대신하고 상세 진입은 그대로 둔다
   const AREA_DETAIL = {line: 'lines', svc: 'web', pipe: 'consumer', model: 'model', node: 'nodes', store: 'storage', net: 'network', incident: 'incidents', obs: 'observe', deploy: 'registry'};
   const infraPanels = P ? [P.render('infra.overview', ovHost, {onDetail: a => openDetail(AREA_DETAIL[a] || 'observe')}), P.render('infra.incidents', incHost)] : [];
-  if (P) { P.render('infra.alert-health', healthHost); P.render('infra.system-resources', resourceHost, {onDetail: a => openDetail(a)}); }
+  if (P) { P.render('infra.alert-health', healthHost).root.querySelector('.mp-head').prepend(icon(ICON.alert)); P.render('infra.system-resources', resourceHost, {onDetail: a => openDetail(a)}); }
   if (P?.register) {
     for (const key of ['infra.focus', 'infra.flow', 'infra.nodes', 'infra.workloads', 'infra.components', 'infra.storage', 'infra.network', 'infra.events', 'infra.coverage']) P.render(key, hosts[key], {onGo: goIssue});
     buildOps();
   }
   // OPS 통합 관제 (ops-console.js): 상태 판정은 ops-state.js. 전체 화면이면 메뉴 · 머리줄을 숨긴다. 로그인 · 권한은 다른 화면과 같다
   function buildOps() {
-    const full = el('button', {type: 'button', className: 'secondary', id: 'ops-full', textContent: '전체 화면'});
-    const put = (key, cls, opts = {}) => { const box = el('div', {className: cls}); P.render(key, box, {onGo: goIssue, ...opts}); return box; };
+    const full = el('button', {type: 'button', className: 'secondary', id: 'ops-full', textContent: '전체 화면'}), fullBar = el('div', {className: 'ops-tools'});
+    const put = (key, cls, opts = {}, more) => { const box = el('div', {className: cls}), p = P.render(key, box, {onGo: goIssue, ...opts});
+      if (more) p.root.querySelector('.mp-head').append(el('button', {type: 'button', className: 'noc-link', textContent: more[0], onclick: () => goIssue({tab: more[1]})})); return box; };
     const onLeave = () => leaveFull();
     // 라인 타일 → 기존 생산라인 상세
     const onLine = code => { leaveFull(); document.querySelector('[data-monitor-view="line"]:not([hidden])')?.click(); selectLine(code); };
-    viewBox.ops.append(el('div', {className: 'ops-tools'}, full), put('ops.status', 'ops-w3'), put('ops.focus', 'ops-w3', {onLine}), put('ops.lines', 'ops-w3', {onLine}),
-      el('div', {className: 'ops-grid'}, put('ops.map', 'ops-w2'), put('ops.defects', 'ops-w1', {onLeave}), put('ops.trend', 'ops-w2', {chart}), put('ops.events', 'ops-w1')), put('ops.ml', 'ops-w3', {onLeave}));
+    viewBox.ops.append(fullBar, put('ops.status', 'ops-w3'), put('ops.focus', 'ops-w3', {onLine}), put('ops.lines', 'ops-w3', {onLine}),
+      el('div', {className: 'ops-grid'}, put('ops.map', 'ops-c8', {}, ['파이프라인 상세 ↗', 'pipe']), put('ops.defects', 'ops-c4', {onLeave}), put('ops.trend', 'ops-c7', {chart}), put('ops.events', 'ops-c5', {}, ['전체 보기 ↗', 'incident'])), put('ops.ml', 'ops-w3', {onLeave}));
     const leaveFull = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
-    const sync = () => { const on = !!document.fullscreenElement && view === 'ops' && !root.closest('[hidden]'); document.documentElement.toggleAttribute('data-ops-full', on); full.textContent = on ? '전체 화면 끝내기' : '전체 화면'; };
+    const sync = () => { const on = !!document.fullscreenElement && view === 'ops' && !root.closest('[hidden]'); document.documentElement.toggleAttribute('data-ops-full', on); full.textContent = on ? '전체 화면 끝내기' : '전체 화면';
+      // 전체 화면에서는 제목 줄이 없으므로 버튼을 화면 안으로 옮긴다. 다른 보기에서는 감춘다
+      const home = on ? fullBar : headTools, had = document.activeElement === full; if (full.parentElement !== home) { home.append(full); if (had) full.focus(); } full.hidden = view !== 'ops'; };
     full.addEventListener('click', () => { if (document.fullscreenElement) leaveFull(); else document.documentElement.requestFullscreen?.().catch(() => { window.ZeroDefectToast?.show({level: 'warning', title: '전체 화면을 열 수 없음', text: '브라우저가 전체 화면을 막았습니다.'}); }); });
     document.addEventListener('fullscreenchange', sync);
     document.addEventListener('zerodefect:monitor-menu', () => setTimeout(sync, 0));
     new MutationObserver(sync).observe(document.getElementById('panel-monitor'), {attributes: true, attributeFilter: ['hidden']});
+    sync();
   }
   // 다른 화면(분석 LLM 탭)에 빌려준 그림: 보기 이름 → 돌려놓기. 빌려준 동안은 이 화면이 숨겨져 있어도 그 보기의 조회 · 그리기를 계속한다
   const lent = new Map();
@@ -185,6 +173,7 @@
   const onScreen = v => (v ? lent.has(v) : lent.size > 0) || !root.hidden && !root.closest('[hidden]') && (!v || view === v);
   function setView(k) {
     view = VIEWS.includes(k) ? k : 'line';
+    if (view !== 'infra') hub?.hide(false);
     for (const v of VIEWS) viewBox[v].hidden = v !== view;
     syncViews?.(); render();
   }
@@ -220,8 +209,6 @@
   document.dispatchEvent(new Event('zerodefect:monitor-layout'));   // 보관함으로 옮긴 Grafana iframe 을 뗀다
 
   // ------------------------------------------------------------------ 상태 계산
-  // 서버 observability.py 의 WAIT_LIMIT · FAIL_LIMIT (alert-rules.yml PipelineWaitTooLong · PipelineFailureRateHigh) 와 같은 값. 바꿀 때 함께 바꾼다
-  const WAIT_LIMIT = 60, FAIL_LIMIT = 0.2;
   // 모델 서버 단계: 서버 판단은 /predict 지표만 봐서 비동기 검사(/infer)만 있을 때 '지표 없음(unavailable)'이 된다.
   // 모델 서버 수집 대상이 응답(up)하면 건강은 정상으로 보고 성능 지표 미계측을 사유로 남긴다 (원본 응답은 바꾸지 않고 새 객체로)
   // TX15: /infer 계측 후에는 서버가 infer_* 로 판단하므로 이 보정은 구 버전 API(지표 없음)에서만 작동한다
@@ -279,7 +266,10 @@
     const last = Math.max(0, ...[...fresh.values()].map(f => f.at || 0)), age = last ? Date.now() - last : null;
     const live = failing.length ? 'fail' : age > 30000 ? 'stale' : last ? 'live' : '';
     if (updated.dataset.live !== live) updated.dataset.live = live;
-    if (!unchanged(updated, last, failing, age > 30000 ? Math.floor(age / 1000) : 0)) updated.replaceChildren(el('small', {textContent: '최근 업데이트'}), el('b', {textContent: last ? stamp(new Date(last)) : '수집 전'}),
+    const base = view === 'infra' && !sim ? data.overview?.generated_at : null;   // 인프라 보기: 기준 시각과 조회 시각을 나눠 적는다
+    if (!unchanged(updated, last, base, failing, age > 30000 ? Math.floor(age / 1000) : 0)) updated.replaceChildren(
+      ...(base ? [el('small', {textContent: '기준'}), el('b', {textContent: hms(base), title: `서버가 지표를 만든 시각 · ${stamp(new Date(base))}`})] : []),
+      el('small', {textContent: base ? '마지막 성공 조회' : '최근 업데이트'}), el('b', {textContent: !last ? '수집 전' : base ? hms(last) : stamp(new Date(last)), title: last ? stamp(new Date(last)) : ''}),
       failing.length ? el('small', {className: 'bad', textContent: `${failing.length}건 조회 실패`, title: `조회 실패: ${failing.join(' · ')}`}) : age > 30000 ? el('small', {className: 'warn', textContent: `지연 · ${ago(age)}`}) : '');
     const n = sim ? sim.active() : data.incidents ? inc.length : null;
     const failed = !sim && !!fresh.get('장애')?.failed;
@@ -289,18 +279,6 @@
     incChip.replaceChildren(el('i'), '활성 장애 ', el('b', {textContent: text}), sim ? ' (가상)' : '');
     incChip.setAttribute('aria-label', `활성 장애 ${text}${sim ? ' (시연 · 가상)' : ''} — 장애 상세 열기`);
     if (simFlag.hidden !== !sim) simFlag.hidden = !sim;
-  }
-  function renderIncBanner(inc) {
-    if (sim || !inc.length) { if (!incBanner.hidden) incBanner.hidden = true; return; }
-    if (unchanged(incBanner, inc.map(i => [i.id, i.severity, i.status, i.title, i.started_at]))) { incBanner.hidden = false; return; }
-    const sorted = inc.slice().sort((a, b) => (b.severity === 'critical') - (a.severity === 'critical') || Date.parse(b.started_at) - Date.parse(a.started_at));
-    incBanner.dataset.state = sorted.some(i => i.severity === 'critical') ? 'fault' : 'warn';
-    incBanner.replaceChildren(el('b', {}, icon(ICON.alert), `활성 장애 ${inc.length}건`),
-      ...sorted.slice(0, 3).map(i => el('button', {type: 'button', className: 'noc-inc-banner-item', onclick: () => goIssue({incident: String(i.id)})},
-        el('span', {className: 'noc-pill', 'data-state': i.severity === 'critical' ? 'fault' : 'warn'}, el('i'), i.severity === 'critical' ? '심각' : '경고'),
-        el('strong', {textContent: i.title}), el('small', {textContent: `${stamp(new Date(i.started_at))} 시작 · ${i.stage_label || i.stage || ''}${i.impact?.stages?.length ? ' · 영향 ' + i.impact.stages.join(', ') : ''}`}))),
-      inc.length > 3 ? el('small', {textContent: `외 ${inc.length - 3}건`}) : '');
-    incBanner.hidden = false;
   }
   // 전체 상태: 장애 기록 · 단계 상태 · (Kubernetes 면) 노드와 파드. 읽지 못한 것이 있으면 정상이라고 하지 않는다
   function overallState(sts, inc) {
@@ -323,50 +301,15 @@
   }
   const kpiCell = (glyph, label, value, sub, tone = '', tip = '') => el('div', {className: 'noc-kpi', 'data-tone': tone, title: [label, sub, tip].filter(Boolean).join(' · ')},
     el('span', {className: 'noc-kpi-icon'}, icon(glyph)), el('span', {className: 'noc-kpi-text'}, el('small', {textContent: label}), el('b', {textContent: value}), sub ? el('small', {className: 'noc-kpi-sub', textContent: sub}) : ''));
-  // 인프라 KPI 6칸 (Golden Signals): 서비스 가용성(Errors · 응답) · 활성 장애 · E2E p95(Latency) · 처리량(Traffic) · 처리 실패율(Errors) · Queue 대기(Saturation).
-  // 불량률 · 판정 대기는 생산 지표라 생산라인 모니터링에만 둔다. 수집 실패를 0 으로 보이지 않는다
-  function availabilityCell({state, head, why}) {
-    const targets = data.overview?.prometheus?.targets || [];
-    const core = targets.filter(t => /defectcatch-api|inspection-consumer|inspection-publisher|model-server|rabbitmq/.test(t.job || ''));
-    const coreUp = core.filter(t => t.health === 'up').length, coreDown = core.filter(t => t.health === 'down');
-    const status = el('div', {className: 'noc-kpi noc-kpi-state', 'data-state': !core.length ? 'neutral' : coreDown.length ? 'fault' : state === 'ok' ? 'ok' : state},
-      el('span', {className: 'noc-kpi-icon'}, icon(ICON.status)), el('span', {className: 'noc-kpi-text'}, el('small', {textContent: '서비스 가용성'}),
-        el('b', {}, el('i'), !core.length ? (fresh.get('파이프라인')?.failed ? '조회 실패' : '미수집') : coreDown.length ? `${coreDown.length}개 응답 없음` : head),
-        el('small', {className: 'noc-kpi-sub', textContent: core.length ? `핵심 서비스 ${coreUp} / ${core.length} 응답${state === 'ok' && !coreDown.length ? '' : ` · ${why}`}` : why})));
-    status.title = `서비스 가용성 · API · Publisher · Consumer · Model Server · RabbitMQ 수집 대상 응답(Prometheus up) 기준 · API 요청 5xx 비율 · 지연은 인프라 › 서비스 영역 상세 (요청 성공률과 다른 값)${coreDown.length ? ' · 응답 없음: ' + coreDown.map(t => t.job).join(', ') : ''}`;
-    return status;
-  }
-  function kpiCells(inc) {
-    if (sim) return sim.kpis().map(([l, v, sub, tone], i) => kpiCell([ICON.intake, ICON.rate, ICON.review, ICON.queue, ICON.e2e, ICON.fail][i] || ICON.intake, l, v, `${sub} · 가상`, tone));
-    const p = data.overview?.pipeline, k = p?.status === 'ok' ? p.kpis : null, w = k?.window_minutes;
-    // 실데이터 KPI 색: 화면이 임계치를 따로 두지 않고 서버 판단을 그대로 쓴다 (observability.build_pipeline 단계 상태 · alerts 불량률 경보).
-    // 근거가 없거나(미수집 · 조회 실패) 판단 결과가 정상이면 색을 올리지 않는다
-    const toneOf = s => s?.status === 'failed' ? 'fault' : s?.status === 'delayed' ? 'warn' : '';
-    const basis = s => s && toneOf(s) && s.reasons?.length ? `서버 판단: ${s.reasons.join(' · ')}` : '';
-    const incFailed = !!fresh.get('장애')?.failed;
-    const incCell = kpiCell(ICON.alert || ICON.fail, '활성 장애', !data.incidents ? (incFailed ? '조회 실패' : '—') : `${inc.length}건`,
-      !data.incidents ? '장애 기록 미확인' : inc.length ? `심각 ${inc.filter(i => i.severity === 'critical').length} · 경고 ${inc.filter(i => i.severity !== 'critical').length}` : '장애 기록 기준',
-      !data.incidents ? 'neutral' : inc.some(i => i.severity === 'critical') ? 'fault' : inc.length ? 'warn' : '', '열린 장애 기록 · 상세는 아래 장애 원인 · 영향 · 정상화');
-    if (!k) {
-      const na = !p ? (fresh.get('파이프라인')?.failed ? '조회 실패' : '불러오는 중') : '미수집';
-      return [incCell, kpiCell(ICON.e2e, 'E2E 검사 p95', na, p?.reason || '', 'neutral'), kpiCell(ICON.intake, '검사 처리량', na, '', 'neutral'),
-        kpiCell(ICON.fail, '처리 실패율', na, '', 'neutral'), kpiCell(ICON.queue, 'Queue 대기', na, '', 'neutral')];
-    }
-    return [incCell,
-      kpiCell(ICON.e2e, 'E2E 검사 p95', secs(k.e2e_p95_seconds, '완료 없음'), `p50 ${secs(k.e2e_p50_seconds, '—')} · 최근 ${w}분`, k.e2e_p95_seconds == null ? 'neutral' : toneOf(stageOf('result')),
-        [`접수 → 결과 저장 · 최근 ${w}분`, basis(stageOf('result')) || 'E2E 자체 임계치 없음 · 결과 단계 상태를 따름'].join(' · ')),
-      kpiCell(ICON.intake, '검사 처리량', `${num(k.throughput_per_min)} 건/분`, `접수 ${num(k.intake_per_min)} · 완료 ${num(k.completed, 0)}건`, '', `최근 ${w}분 · 접수 ${num(k.submitted, 0)} / 완료 ${num(k.completed, 0)}`),
-      kpiCell(ICON.fail, '처리 실패율', pct(k.failure_rate, 1, '처리 없음'), `최근 ${w}분 · 실패 ${num(k.failed, 0)}건`, k.failure_rate == null ? 'neutral' : k.failure_rate > FAIL_LIMIT ? 'fault' : '', '작업 처리 실패 (재시도 후 FAILED) · 불량률과 별개'),
-      kpiCell(ICON.queue, 'Queue 대기', `${num(k.queue_ready, 0)}건`, `처리 중 ${num(k.queue_unacked, 0)} · 최장 ${k.oldest_wait_seconds === 0 ? '없음' : secs(k.oldest_wait_seconds)}`,
-        toneOf(stageOf('queue')) || (k.oldest_wait_seconds > WAIT_LIMIT ? 'warn' : ''),
-        ['RabbitMQ Ready · Unacked · 가장 오래 기다린 작업', basis(stageOf('queue')), k.oldest_wait_seconds > WAIT_LIMIT ? `최장 대기 ${WAIT_LIMIT}초 초과 (서버 지연 기준)` : ''].filter(Boolean).join(' · '))];
-  }
   function renderBar() {
     renderHead();
-    const inc = openIncidents(), overall = overallState(stages(), inc);
-    renderIncBanner(inc);
+    const overall = overallState(stages(), openIncidents());
+    if (!unchanged(hub || bar, overall)) hub?.overall(overall);
+    bar.hidden = !sim;
+    if (!sim) return;
     bar.dataset.state = overall.state;
-    bar.replaceChildren(availabilityCell(overall), ...kpiCells(inc));
+    bar.replaceChildren(kpiCell(ICON.status, '전체 상태', overall.head, overall.why, {fault: 'fault', warn: 'warn'}[overall.state]),
+      ...sim.kpis().map(([l, v, sub, tone], i) => kpiCell([ICON.intake, ICON.rate, ICON.review, ICON.queue, ICON.e2e, ICON.fail][i] || ICON.intake, l, v, `${sub} · 가상`, tone)));
   }
 
   // ------------------------------------------------------------------ 생산라인 선택 · 카드
@@ -1026,7 +969,7 @@
   // ------------------------------------------------------------------ 시계열 차트 (SVG, 외부 라이브러리 없음)
   // 축 · 단위 · 시각을 같이 그린다. 값 2개 미만이면 '수집 중', 모두 null 이면 '미수집'. 이중 축: right=true 인 계열은 오른쪽 눈금
   function chart(pts, series, {unit = '', unitR = '', w = 420, h = 132} = {}) {
-    const W = Math.max(220, Math.round(w)), H = h, L = 34, R = series.some(s => s.right) ? 34 : 10, T = 16, B = 22, x0 = L, x1 = W - R, y0 = T, y1 = H - B;
+    const W = Math.max(170, Math.round(w)), H = h, L = 34, R = series.some(s => s.right) ? 34 : 10, T = 16, B = 22, x0 = L, x1 = W - R, y0 = T, y1 = H - B;
     const svgC = sv('svg', {viewBox: `0 0 ${W} ${H}`, class: 'noc-chart', role: 'img'});
     const usable = series.filter(s => pts.filter(p => p[s.field] != null).length >= 2);
     const label = usable.length ? series.map(s => { const last = [...pts].reverse().find(p => p[s.field] != null); return `${s.label} 최근 ${last ? num(last[s.field]) : '—'}`; }).join(', ') : '데이터 부족';
@@ -1121,7 +1064,7 @@
   function renderNow() {
     renderQueued = false;
     if (view === 'line' || lent.has('line')) { renderProcess(); renderStageStrip(); }
-    if (view === 'infra' || lent.has('infra')) { renderBar(); resourceHost.hidden = data.resources?.usage?.status === 'ok'; renderTopo(); renderTrends(); }
+    if (view === 'infra' || lent.has('infra')) { renderBar(); resourceHost.hidden = data.resources?.usage?.status === 'ok'; if (hub?.area() === 'pipe' || lent.has('infra')) { renderTopo(); renderTrends(); } }
     placeTabSlider(false);
     if (dialog.open && current) fillSummary(current);
   }
@@ -1183,7 +1126,7 @@
   // 머리 도구는 관제 화면이 보일 때만 (페이지 제목 줄은 모든 화면이 같이 쓴다)
   const syncHead = () => { headTools.hidden = root.hidden || !!root.closest('[hidden]'); };
   // 화면을 떠나면 이동 표시를 정리한다 (다시 오면 새 기록부터 다시 보여 준다)
-  const leave = () => { syncHead(); syncViews(); if (!visible()) { clearTokens(); feed.line = null; } };
+  const leave = () => { syncHead(); syncViews(); if (!visible()) { clearTokens(); feed.line = null; } if (root.closest('[hidden]')) hub?.hide(false); };
   new MutationObserver(leave).observe(document.getElementById('panel-monitor'), {attributes: true, attributeFilter: ['hidden']});
   new MutationObserver(leave).observe(root, {attributes: true, attributeFilter: ['hidden']});
   document.addEventListener('visibilitychange', leave);

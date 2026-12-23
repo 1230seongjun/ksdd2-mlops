@@ -387,17 +387,22 @@ window.ZeroDefectMonitorPanels = (() => {
   };
   const areaModel = d => { const c = areaContext(d); return Object.fromEntries(Object.entries(AREA_MODEL).map(([key, build]) => [key, build(c)])); };
 
+  // 활성 경보 집계 (인프라 활성 경보 줄 · OPS 우선 확인이 함께 쓴다). 원천은 overview.prometheus.alerts 하나. 못 읽었으면 known = false 이며 0건이 아니다
+  function firingAlerts(d) {
+    const prom = d.overview?.prometheus, level = a => a.severity || a.labels?.severity || 'unknown', rank = {critical: 0, warning: 1, info: 2};
+    const list = (prom?.alerts || []).filter(a => a.state === 'firing').sort((a, b) => (rank[level(a)] ?? 3) - (rank[level(b)] ?? 3)), n = s => list.filter(a => level(a) === s).length;
+    return {known: !!prom && prom.source?.status === 'ok' && prom.alerts != null, list, level, critical: n('critical'), warning: n('warning'), info: n('info'), other: list.filter(a => !(level(a) in rank)).length};
+  }
+
   // NOC-only presentation panels: existing panel item/snapshot/anchor contracts below are unchanged.
   PANELS['infra.alert-health'] = {
     title: '활성 경보', needs: ['overview', 'alertRules'], admin: true,
     draw(root, d, o) {
       const prom = d.overview?.prometheus, active = prom?.alerts;
-      const firing = (active || []).filter(a => a.state === 'firing');
-      const priority = {critical: 0, warning: 1, info: 2};
-      firing.sort((a,b) => (priority[a.severity || a.labels?.severity] ?? 3) - (priority[b.severity || b.labels?.severity] ?? 3));
+      const F = firingAlerts(d), firing = F.list;
       const am = d.alertRules?.alertmanagers;
       const LEVEL = {critical: '심각', warning: '경고', info: '정보'};
-      const severity = a => a.severity || a.labels?.severity || 'unknown';
+      const severity = F.level;
       const tone = s => s === 'critical' ? 'fault' : s === 'warning' ? 'warn' : 'neutral';
       const rows = firing.map(a => {
         const start = Date.parse(a.active_at), known = Number.isFinite(start);
@@ -410,7 +415,7 @@ window.ZeroDefectMonitorPanels = (() => {
             h('small', {textContent: known ? `${fmtAgo(Math.max(0,(Date.now()-start)/1000))} 경과 · 조건 활성 시작` : '지속 시간 미확인'})),
           h('span', {className: 'noc-alert-level', textContent: '발생 중'}));
       });
-      const unavailable = !prom || prom.source?.status !== 'ok' || active == null;
+      const unavailable = !F.known;
       const serverAge = d.overview?.generated_at ? (Date.now()-Date.parse(d.overview.generated_at))/1000 : null;
       const stale = o._state === 'stale' || (serverAge != null && serverAge > 90);
       const pending = (active || []).filter(a => a.state === 'pending').length;
@@ -420,11 +425,11 @@ window.ZeroDefectMonitorPanels = (() => {
       const title = a => a.name || a.labels?.alertname || '경보 이름 미확인';
       const target = a => a.labels?.component || a.labels?.service || a.labels?.job || '영향 구성 요소 미확인';
       // 요약 한 줄: 확인할 수 없으면 '0건'이 아니라 '확인 불가'. 목록 · 전달 상태는 펼쳤을 때만
-      return h('div', {className: 'noc-alert-health', 'data-state': unavailable || doubt ? 'warn' : top ? tone(severity(top)) : 'ok'},
+      return h('div', {className: 'noc-alert-health', 'data-state': unavailable || doubt ? 'warn' : top ? tone(severity(top)) : null},
         h('div', {className: 'noc-alert-summary'},
+          ...(unavailable ? [] : [['critical', F.critical], ['warning', F.warning], ['info', F.info], ['unknown', F.other]].filter(([s, n]) => n || s === 'critical' || s === 'warning')
+            .map(([s, n]) => h('span', {'data-state': n ? tone(s) : null, textContent: `${LEVEL[s] || '등급 미확인'} ${n}`}))),
           h('b', {className: 'noc-alert-total', textContent: unavailable ? (o._state === 'loading' ? '확인 중' : '확인 불가') : firing.length ? `발생 중 ${firing.length}건` : '발생 중인 경보 없음'}),
-          ...(unavailable || !firing.length ? [] : ['critical', 'warning', 'info', 'unknown'].map(s => [s, firing.filter(a => (LEVEL[severity(a)] ? severity(a) : 'unknown') === s).length]).filter(([, n]) => n)
-            .map(([s, n]) => h('span', {'data-state': tone(s), textContent: `${LEVEL[s] || '등급 미확인'} ${n}`}))),
           top ? h('span', {className: 'noc-alert-top', textContent: `${title(top)} · ${target(top)}${firing.length > 1 ? ` 외 ${firing.length - 1}건` : ''}`}) : '',
           pending ? h('small', {textContent: `조건 충족 대기 ${pending}`, title: '규칙 조건은 맞지만 지속 시간(for)을 아직 채우지 못한 경보'}) : '',
           doubt ? h('small', {className: 'noc-alert-doubt', textContent: doubt}) : '',
@@ -754,5 +759,5 @@ window.ZeroDefectMonitorPanels = (() => {
   // 관제 화면 전용 패널 추가 (infra-view.js · ops-console.js). keys() · 패널 등록부(LLM 계약)에는 넣지 않는다
   const own = new Set();
   const register = (key, def) => { if (PANELS[key]) throw new Error(`이미 있는 패널: ${key}`); PANELS[key] = {admin: true, items: () => ({}), snapshot: () => ({}), ...def}; own.add(key); };
-  return {render, watch, poll, openHistory, register, kit: {h, svgEl, k8sOn, bytes, bps, fmtAgo, fmtTime, STAGE_ST, STATE_TEXT}, keys: () => Object.keys(PANELS).filter(k => !own.has(k)), _feeds: () => [...feeds.values()].map(f => ({url: f.url, subscribers: f.subs.size}))};
+  return {render, watch, poll, openHistory, register, kit: {firingAlerts, h, svgEl, k8sOn, bytes, bps, fmtAgo, fmtTime, STAGE_ST, STATE_TEXT}, keys: () => Object.keys(PANELS).filter(k => !own.has(k)), _feeds: () => [...feeds.values()].map(f => ({url: f.url, subscribers: f.subs.size}))};
 })();
