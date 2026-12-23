@@ -53,14 +53,14 @@ window.ZeroDefectMap = (() => {
   const ram = (x, y, v) => `<path class="lm-gold" d="M${x + 2} ${y + 11}h22v3h-22z"/><rect class="lm-part" x="${x}" y="${y + 2}" width="26" height="10" rx="1.5"/><rect class="lm-fill${heat(v)}" x="${x + 1}" y="${y + 3}" width="${.24 * full(v)}" height="8" rx="1"/>${[3, 9, 15, 21].map(k => `<rect class="lm-core" x="${x + k}" y="${y + 4.5}" width="3.4" height="5" rx=".6"/>`).join('')}`;
 
   const region = (k, x, w, level, side, link, body, name) => { const [y, h, title] = REG[k];
-    return `<g data-anchor="${name}"><rect class="bg" x="${x + .5}" y="${y + .5}" width="${w - 1}" height="${h - 1}" rx="13"/>${shp(level, x + 17, y + 17)}${t(x + 29, y + 22, title, 'h')}${t(x + 40 + wide(title, 12.6, 6.5), y + 22, side, 's')}<g class="go" role="link" tabindex="0" data-go="${link}" aria-label="${NAV[link][1]} 탭으로 이동">${t(x + w - 14, y + 21, '자세히 ↗', '', 'end')}</g>${body ? body(y) : t(x + w / 2, y + h / 2 + 12, '값 없음: 지금 읽을 수 없습니다', 's', 'middle')}</g>`; };
+    return `<g data-anchor="${name}"><rect data-frame class="bg" x="${x + .5}" y="${y + .5}" width="${w - 1}" height="${h - 1}" rx="13"/>${shp(level, x + 17, y + 17)}${t(x + 29, y + 22, title, 'h')}${t(x + 40 + wide(title, 12.6, 6.5), y + 22, side, 's')}<g class="go" role="link" tabindex="0" data-go="${link}" aria-label="${NAV[link][1]} 탭으로 이동">${t(x + w - 14, y + 21, '자세히 ↗', '', 'end')}</g>${body ? body(y) : t(x + w / 2, y + h / 2 + 12, '값 없음: 지금 읽을 수 없습니다', 's', 'middle')}</g>`; };
 
   // 벨트는 검사가 들어오는 중이라는 표시일 뿐이다 (상자 = 검사 1건이 아님). 불량은 옆의 숫자로만 보여 준다
   const lines = y0 => d.lines.rows.map((l, i) => {
     const y = y0 + 48 + i * 24.5, parcels = l.state === 'running' ? Array.from({length: 21}, (_, k) => `<rect class="lm-t" x="${82 + k * 28}" y="${y - 6}" width="13" height="12" rx="2.5"/>`).join('') : '';
-    return `<g data-anchor="line.${esc(l.line)}">${shp(l.level, 20, y)}${t(32, y + 4, l.name, 'b')}<rect class="lm-bed" x="98" y="${y - 9}" width="560" height="18" rx="9"/><clipPath id="lmb${i}"><rect x="106" y="${y - 9}" width="544" height="18"/></clipPath><g clip-path="url(#lmb${i})"><g class="lm-move">${parcels}</g></g>
+    return `<g data-anchor="line.${esc(l.line)}"><rect data-frame x="10" y="${y - 11}" width="880" height="22" fill="none"/>${shp(l.level, 20, y)}${t(32, y + 4, l.name, 'b')}<rect class="lm-bed" x="98" y="${y - 9}" width="560" height="18" rx="9"/><clipPath id="lmb${i}"><rect x="106" y="${y - 9}" width="544" height="18"/></clipPath><g clip-path="url(#lmb${i})"><g class="lm-move">${parcels}</g></g>
       <circle class="lm-roll" cx="107" cy="${y}" r="7"/><circle class="lm-roll" cx="649" cy="${y}" r="7"/><path class="lm-ray" d="M383 ${y - 6}l-7 13h14z"/><rect class="lm-cam" x="377" y="${y - 12}" width="12" height="7" rx="2"/>
-      ${l.state === 'running' ? t(674, y + 4, l.processed ? `${l.processed}건 · 불량 ${l.defects}건 (${(100 * l.defects / l.processed).toFixed(1)}%)` : '아직 검사 결과 없음', 's') : t(674, y + 4, l.state_label, 's w')}${t(886, y + 4, `판정 대기 ${l.pending}`, 's', 'end')}</g>`; }).join('') || t(W / 2, y0 + 80, '등록된 라인이 없습니다', 's', 'middle');
+      <g data-anchor="line.${esc(l.line)}.result">${l.state === 'running' ? t(674, y + 4, l.processed ? `${l.processed}건 · 불량 ${l.defects}건 (${(100 * l.defects / l.processed).toFixed(1)}%)` : '아직 검사 결과 없음', 's') : t(674, y + 4, l.state_label, 's w')}</g><g data-anchor="line.${esc(l.line)}.pending">${t(886, y + 4, `판정 대기 ${l.pending}`, 's', 'end')}</g></g>`; }).join('') || t(W / 2, y0 + 80, '등록된 라인이 없습니다', 's', 'middle');
 
   const PX = i => 16 + i * 128, PW = 100;
   function pipe(y0) {
@@ -78,13 +78,13 @@ window.ZeroDefectMap = (() => {
   const helm = (x, y) => `<g class="lm-helm"><circle cx="${x}" cy="${y}" r="6"/><circle cx="${x}" cy="${y}" r="1.6"/>${Array.from({length: 8}, (_, i) => { const a = i * Math.PI / 4; return `<path d="M${(x + 2 * Math.cos(a)).toFixed(1)} ${(y + 2 * Math.sin(a)).toFixed(1)}L${(x + 9 * Math.cos(a)).toFixed(1)} ${(y + 9 * Math.sin(a)).toFixed(1)}"/>`; }).join('')}</g>`;
   const nodes = y0 => d.nodes.map((n, i) => {
     const x = NX(i), y = NY(i, y0), off = n.state === 'down', bad = n.pods.filter(p => p.state === 'bad').length, h = R * .924, hot = heat(n.memory), top = y + h - 2 * h * full(n.memory) / 100;
-    const plate = `${n.label}${off ? '' : bad ? ` · 문제 ${bad}` : n.state === 'hold' ? ' · 배치 막힘' : n.pressure ? ' · 자원 압박' : ''}`, pw = 18 + wide(plate, 10.6, 6.3), kind = off || bad ? ' bad' : n.state === 'hold' || n.pressure ? ' warn' : '';
+    const plate = `${n.label}${off ? '' : bad ? ` · 문제 ${bad}` : n.state === 'hold' ? ' · 배치 막힘' : n.pressure ? ' · 자원 압박' : ''}`, pw = 18 + wide(plate, 10.6, 6.3), fw = Math.max(2 * R, pw) + 4, kind = off || bad ? ' bad' : n.state === 'hold' || n.pressure ? ' warn' : '';
     const show = n.pods.slice(0, n.pods.length > 6 ? 5 : 6), px = x - (show.length * 14.5 + (n.pods.length > 6 ? 14 : 0)) / 2 + 1;
     const inside = off ? `<path class="lm-plug" d="M${x - 34} ${y - 6}h14m0 -7v14h8v-14zm8 3.5h6m-6 7h6M${x + 34} ${y - 6}h-14m0 -7v14h-8v-14z"/><path class="lm-spark" d="M${x + 1} ${y - 22}l3 5M${x + 3} ${y + 11}l-3 -5M${x + 9} ${y - 20}l-1 4"/>${t(x, y + 26, n.note.replace(/ \S+째$/, ''), 'dr', 'middle')}${t(x, y + 40, `파드 ${n.pods.length}개 영향`, 's dk', 'middle')}`
       : `<g clip-path="url(#lmn${i})">${n.memory == null ? '' : `<g class="lm-back">${water(x - R - 10, top - 3, 2 * R + 44, y + R, n.memory)}</g>${water(x - R, top, 2 * R + 30, y + R, n.memory)}${[[-30, 2.2, 0], [22, 1.6, 1.3], [36, 2.6, 2.4]].map(([dx, br, dl]) => `<circle class="lm-air" cx="${x + dx}" cy="${y + h - 6}" r="${br}" style="${later(dl)};--up:${(top - y - h + 14).toFixed(0)}px"/>`).join('')}`}</g>
         <path class="lm-shine" d="M${x - 43} ${y - 14}V${y - 20}L${x - 20} ${y - 43}H${x - 12}"/><g transform="translate(${x - 33} ${y - 35}) scale(1.15)">${chip(0, 0, n.cpu)}</g>${t(x + 5, y - 21, shown(n.cpu), 'b')}<g transform="translate(${x - 38} ${y - 12}) scale(1.12)">${ram(0, 0, n.memory)}</g>${t(x + 5, y + 1, shown(n.memory), `b${hot ? ' w' : ''}`)}
         ${show.length ? show.map((p, k) => mini(px + k * 14.5, y + 17 + (k % 2) * 2, p, k)).join('') + (n.pods.length > 6 ? t(px + 5 * 14.5 + 1, y + 28, `+${n.pods.length - 5}`, 's b') : '') : n.pods_known ? helm(x, y + 24) : t(x, y + 28, '파드 값 없음', 's', 'middle')}`;
-    return `<g class="lm-node" data-node="${esc(n.name)}" data-anchor="node.${esc(n.name)}" role="button" tabindex="0" aria-label="${esc(n.name)} 안의 파드 보기"><title>${esc(n.name)}: 누르면 안의 파드가 보입니다</title><ellipse class="lm-shade" cx="${x}" cy="${y + h + 9}" rx="44" ry="5"/><g class="lm-cell"><clipPath id="lmn${i}"><polygon points="${oct(x, y, R - 4)}"/></clipPath><polygon class="lm-rim${kind}${off ? ' off' : ''}" points="${oct(x, y, R)}"/><polygon class="lm-glass${off ? ' off' : ''}" points="${oct(x, y, R - 4)}"/>${inside}
+    return `<g class="lm-node" data-node="${esc(n.name)}" data-anchor="node.${esc(n.name)}" role="button" tabindex="0" aria-label="${esc(n.name)} 안의 파드 보기"><rect data-frame x="${x - fw / 2}" y="${y - h - 9}" width="${fw}" height="${2 * h + 22}" fill="none"/><title>${esc(n.name)}: 누르면 안의 파드가 보입니다</title><ellipse class="lm-shade" cx="${x}" cy="${y + h + 9}" rx="44" ry="5"/><g class="lm-cell"><clipPath id="lmn${i}"><polygon points="${oct(x, y, R - 4)}"/></clipPath><polygon class="lm-rim${kind}${off ? ' off' : ''}" points="${oct(x, y, R)}"/><polygon class="lm-glass${off ? ' off' : ''}" points="${oct(x, y, R - 4)}"/>${inside}
       <circle class="lm-lamp" cx="${x}" cy="${y - h + 1}" r="9"/>${shp(nodeLevel(n), x, y - h + 1, 4.8)}<rect class="lm-plate${kind}" x="${x - pw / 2}" y="${y + h - 9}" width="${pw}" height="19" rx="9.5"/>${t(x, y + h + 4.5, plate, `b p${kind}`, 'middle')}</g></g>`; }).join('');
 
   // 사용량을 알 수 없는 노드 전용 볼륨(DB · RabbitMQ · 지표 · 로그)은 그리지 않는다. 연결에 문제가 있거나, 공유 저장소인데 못 읽은 것은 남긴다
@@ -113,6 +113,8 @@ window.ZeroDefectMap = (() => {
     const x1 = PX(i) + PW / 2, y1 = REG.pipe[0] + 105, x2 = NX(k) + 24, y2 = NY(k, REG.node[0]) - 56, mx = (x1 + x2) / 2 + 30, my = REG.node[0] - 4;
     return `<path class="lm-cause" d="M${x1} ${y1}C${x1} ${y1 + 36} ${x2 + 14} ${y2 - 62} ${x2} ${y2}"/><rect class="lm-tag" x="${mx - 47}" y="${my - 10}" width="94" height="19" rx="9.5"/>${t(mx, my + 3.5, '이 파드가 도는 곳', 's f', 'middle')}`;
   }
+  // 자리의 테두리. 물결 · 벨트처럼 움직이는 그림은 가려진 부분까지 크기에 들어가므로, 고정된 틀(data-frame)이 있으면 그것으로 잰다
+  const frame = node => node.querySelector?.('[data-frame]') || node;
   const byName = name => [...host.querySelectorAll('[data-anchor]')].find(n => n.dataset.anchor === name);
   function draw() {
     // 라인 · 노드 · 저장소가 늘면 칸을 키운다
@@ -156,7 +158,7 @@ window.ZeroDefectMap = (() => {
   // 말풍선 자리: 오른쪽 → 왼쪽 → 아래 → 위 순서로 들어가는 곳. 꼬리가 대상을 가리킨다
   function place() {
     if (!bub?.from.isConnected) return;
-    const {from: anchor, low} = bub, h = host.getBoundingClientRect(), r = anchor.getBoundingClientRect(), w = bub.offsetWidth, bh = bub.offsetHeight, G = 15;
+    const {from: anchor, low} = bub, h = host.getBoundingClientRect(), r = frame(anchor).getBoundingClientRect(), w = bub.offsetWidth, bh = bub.offsetHeight, G = 15;
     const a = {l: r.left - h.left, r: r.right - h.left, t: r.top - h.top, b: r.bottom - h.top}, cx = (a.l + a.r) / 2, cy = (a.t + a.b) / 2, fit = (v, max) => Math.max(4, Math.min(max, v));
     const side = low && a.b + G + bh < h.height ? 'below' : a.r + G + w < h.width ? 'right' : a.l - G - w > 0 ? 'left' : a.b + G + bh < h.height ? 'below' : 'above';
     const x = side === 'right' ? a.r + G : side === 'left' ? a.l - G - w : fit(Math.min(cx - w / 2, a.l + 90), h.width - w - 4);
@@ -258,8 +260,9 @@ window.ZeroDefectMap = (() => {
   }
 
   // ---------------------------------------------------------------- 주기적으로 읽기
-  let seen = '';
+  let seen = '', failed = 0, fresh = false;
   function update(data) {
+    failed = 0; fresh = false;
     const {generated_at: at, ...values} = data, now = JSON.stringify(values);
     if (now !== seen && !pic.querySelector('svg:active')) {   // 바뀐 값이 없거나 누르는 중이면 다시 그리지 않는다
       seen = now; d = data;
@@ -272,8 +275,8 @@ window.ZeroDefectMap = (() => {
     first?.done();
   }
   const poll = ZeroDefectQuery.poll({
-    read: signal => ZeroDefectQuery.json('/api/llm/map', {signal, timeout: 20000}), success: update, interval: () => EVERY, resume: true,
-    failure: () => { if (!d) { pic.classList.add('hint'); pic.textContent = '지금 상황을 불러오지 못했습니다. 잠시 뒤 다시 읽습니다.'; } tell({at: d?.generated_at, failed: true}); first?.done(); }});
+    read: signal => ZeroDefectQuery.json(`/api/llm/map${fresh ? '?fresh=true' : ''}`, {signal, timeout: 20000}), success: update, interval: () => EVERY / 2 ** Math.min(failed, 3), resume: true,   // poll 은 실패할수록 늦게(최대 8배) 읽는다. 장애 중에 옛 그림이 오래 남지 않게 늘 10초마다
+    failure: () => { failed++; if (!d) { pic.classList.add('hint'); pic.textContent = '지금 상황을 불러오지 못했습니다. 잠시 뒤 다시 읽습니다.'; } tell({at: d?.generated_at, failed: true}); first?.done(); }});
   const watch = new ResizeObserver(() => requestAnimationFrame(place));
   function start(root, onState) {
     host = root; tell = onState;
@@ -285,5 +288,5 @@ window.ZeroDefectMap = (() => {
   function stop() { poll.stop(); if (host) close(); }
   // 로그아웃 · 계정 변경: 앞 사람이 보던 값을 남기지 않는다
   function reset() { poll.reset(); if (host) close(); d = null; seen = ''; first = null; if (pic) { pic.classList.add('hint'); pic.textContent = '지금 상황을 불러오는 중'; } }
-  return {start, stop, reset, refresh: () => poll.refresh(), ready: () => first?.ready, reveal, explain, hidden, hush, link, areaOf, root: () => pic};
+  return {start, stop, reset, refresh: (now = false) => { fresh ||= now; poll.refresh(); }, ready: () => first?.ready, reveal, explain, hidden, frame, hush, link, areaOf, root: () => pic};
 })();

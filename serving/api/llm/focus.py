@@ -61,6 +61,18 @@ def _pattern(word: str) -> re.Pattern:
     return re.compile(rf"(?<![a-z0-9가-힣])(?<![a-z0-9][-.]){body}(?![a-z0-9]|[-.][a-z0-9])")
 
 
+# 번호로 부르는 노드: '워커 1번' · '1번 워커' · 'worker 1'. 역할과 번호는 실제 노드 이름의 끝(…-worker-01)에서 읽는다
+NUMBERED = re.compile(r"(?:^|-)([a-z]+)-?0*(\d+)$")
+SPOKEN = {"worker": "워커", "control": "컨트롤", "master": "마스터", "node": "노드"}
+
+
+def _numbered(role: str, number: str) -> re.Pattern:
+    """'워커 3개' 처럼 세는 말이 붙은 숫자는 번호가 아니다."""
+    words = "|".join(re.escape(w) for w in (role, SPOKEN.get(role)) if w)
+    return re.compile(rf"(?<![a-z0-9가-힣])(?<![a-z0-9][-.])(?:{words})\s*(?:노드\s*)?-?\s*0*{number}(?!\d|\s*(?:개|대|건|분|시간|%)|[-.]?[a-z0-9])(?:\s*(?:번|호))?"
+                      rf"|(?<![\d.-])0*{number}\s*(?:번|호)\s*(?:{words})(?![a-z0-9])")
+
+
 @lru_cache(maxsize=4)
 def _table(nodes: tuple, workloads: tuple, pvcs: tuple) -> tuple:
     """비교표 ((정규식, 종류, 실제 이름), ...). 인자(이름 목록)가 같으면 만들어 둔 표를 쓰고, 목록이 바뀔 때만 다시 만든다."""
@@ -74,6 +86,11 @@ def _table(nodes: tuple, workloads: tuple, pvcs: tuple) -> tuple:
         short = base.split("-", 1)[-1]
         if len(bases) > 1 and len(heads) == 1 and "-" in short:   # 모든 노드가 같은 머리말로 시작하면 뗀 이름도 받는다
             add("node", short, name)
+    numbered: dict[tuple[str, str], set[str]] = {}
+    for name, base in bases.items():
+        if m := NUMBERED.search(base.lower()):
+            for role in {m[1], "node"}:
+                numbered.setdefault((role, m[2]), set()).add(name)
     for name, aliases in workloads:
         for word in (name, *aliases):
             add("workload", word, name)
@@ -82,7 +99,9 @@ def _table(nodes: tuple, workloads: tuple, pvcs: tuple) -> tuple:
     for (kind, word), names in words.items():
         if len(names) > 1:
             log.warning("같은 이름 · 별칭이 여러 대상에 있어 고르지 않음: %s '%s' → %s", kind, word, ", ".join(sorted(names)))
-    return tuple((_pattern(word), kind, name) for (kind, word), names in words.items() for name in sorted(names))
+    # '노드 1번' 이 여럿이면(worker-01 · gpu-01) targets_of 가 고르지 않는다
+    return (*((_pattern(word), kind, name) for (kind, word), names in words.items() for name in sorted(names)),
+            *((_numbered(*key), "node", name) for key, names in numbered.items() for name in sorted(names)))
 
 
 def targets_of(question: str, inventory: dict) -> tuple[dict[str, str], list[str]]:
