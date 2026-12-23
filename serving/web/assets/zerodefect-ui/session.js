@@ -1194,7 +1194,7 @@
           passwordForm.reset();
           passwordDialog.close();
           await refreshSession();
-          status.textContent = "비밀번호가 변경되었습니다. 다시 로그인하세요.";
+          setLoginStatus("비밀번호가 변경되었습니다. 다시 로그인하세요.", "ok");
         } catch (error) {
           passwordStatus.textContent = error.message;
         } finally {
@@ -1323,6 +1323,7 @@
           entryRole = null;   // 첫 화면: 관리자 = 통합 운영 관제, 작업자 = 실시간 이미지 검사
           form.hidden = true;
           registerForm.hidden = true;
+          showLoginScreen(false);
           screen.style.removeProperty("display");
           window.dispatchEvent(new Event("session-ready"));
           return;
@@ -1334,6 +1335,21 @@
       }
 
       // 로그인 전 화면으로 되돌린다 (로그아웃 · 세션 만료 · 비밀번호 변경 전)
+      // 로그인 화면이 보이는 동안 머리말을 숨기고, 언어 · 야간 모드 · 글자 크기 버튼을 로그인 칸 아래로 옮긴다
+      function showLoginScreen(visible) {
+        document.getElementById("login-screen").hidden = !visible;
+        document.documentElement.toggleAttribute("data-login", visible);
+        const tools = [document.getElementById("theme-toggle"), document.querySelector(".text-size-controls")];
+        if (visible) document.getElementById("login-tools").append(...tools);
+        else document.querySelector(".header-actions").prepend(...tools);
+        syncProfileLanguage();
+      }
+
+      function setLoginStatus(text, tone = "error") {
+        status.dataset.tone = tone;
+        status.textContent = text;
+      }
+
       function showSignedOut() {
         passwordRequired = false;
         const accountName = document.getElementById("account-name");
@@ -1356,21 +1372,23 @@
         inviteForm.hidden = true;
         form.hidden = Boolean(inviteToken);
         registerForm.hidden = !inviteToken;
+        showLoginScreen(true);
         screen.style.display = "none";
       }
 
       window.addEventListener("inspection-session-expired", () => {
         refreshSession().then(() => {
-          if (!form.hidden) status.textContent = "세션이 만료되었습니다. 다시 로그인한 뒤 검사 재개를 누르세요.";
+          if (!form.hidden) setLoginStatus("세션이 만료되었습니다. 다시 로그인한 뒤 검사 재개를 누르세요.", "info");
         }).catch((error) => {
-          status.textContent = error.message;
+          setLoginStatus(error.message);
         });
       });
 
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         submit.disabled = true;
-        status.textContent = "";
+        submit.textContent = "확인하는 중";
+        setLoginStatus("");
 
         // 접속 화면 선택(작업자 · 관리자): 첫 화면만 고른다. 권한은 서버의 계정 역할(/auth/me)로만 정해진다
         entryRole = form.elements.entry?.value || "worker";
@@ -1386,9 +1404,11 @@
           });
 
           if (response.status === 401) {
-            status.textContent = "이메일 또는 비밀번호가 올바르지 않습니다.";
+            setLoginStatus("이메일 또는 비밀번호가 올바르지 않습니다.");
+            form.elements.password.select();
             return;
           }
+          if (response.status >= 500) throw new TypeError("server");   // 연결 실패(fetch 의 TypeError)와 같은 안내
           if (!response.ok) {
             const detail = await response.json().then(body => body?.detail, () => null);
             throw new Error(typeof detail === "string" ? detail : "로그인 요청에 실패했습니다.");
@@ -1399,12 +1419,13 @@
           if (remembered) remembered.checked = true;
           await refreshSession();
           if (!form.hidden) {
-            status.textContent = "세션을 확인할 수 없습니다. 접속 주소가 HTTPS인지 확인하세요.";
+            setLoginStatus("세션을 확인할 수 없습니다. 접속 주소가 HTTPS인지 확인하세요.");
           }
         } catch (error) {
-          status.textContent = error.message;
+          setLoginStatus(error instanceof TypeError ? "서버가 응답하지 않습니다. 잠시 뒤 다시 시도하세요. 계속되면 관리자에게 알려 주세요." : error.message);
         } finally {
           submit.disabled = false;
+          submit.textContent = "로그인";
         }
       });
       inviteForm.addEventListener("submit", async (event) => {
@@ -1489,7 +1510,7 @@
           registerForm.reset();
           registerForm.hidden = true;
           form.hidden = false;
-          status.textContent = "가입이 완료됐습니다. 초대받은 이메일로 로그인하세요.";
+          setLoginStatus("가입이 완료됐습니다. 초대받은 이메일로 로그인하세요.", "ok");
         } catch (error) {
           registerStatus.textContent = error.message;
         } finally {
@@ -2006,6 +2027,7 @@
       });
       refreshSession().catch((error) => {
         form.hidden = false;
-        status.textContent = error.message;
+        showLoginScreen(true);
+        setLoginStatus(error.message);
       });
     })();

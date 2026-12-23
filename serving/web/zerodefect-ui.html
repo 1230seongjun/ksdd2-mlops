@@ -75,27 +75,45 @@
   </div>
 </div>
 </header><p id="logout-status" role="status"></p>
+<section id="login-screen" class="lg" hidden>
+<div class="lg-view">
+<canvas id="login-photos" aria-hidden="true"></canvas>
+<button type="button" class="lg-pause" id="login-pause" hidden>움직임 멈추기</button>
+<small class="lg-credit">KolektorSDD2, CC BY-NC-SA 4.0</small>
+</div>
+<div class="lg-panel">
+<header class="lg-brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#090B10"/><path fill="#3984FF" d="M19.6 9.5H26L12.4 22.5H6Z"/><path fill="#83C7FF" d="M6 6h20v4H6zm0 16h20v4H6z"/></svg><strong>Zero<span>Defect</span></strong></header>
+<div class="lg-body">
 <form hidden="" id="register-form">
 <h2>작업자 계정 만들기</h2>
 <label for="register-password">새 비밀번호</label>
-<input autocomplete="new-password" id="register-password" maxlength="128" minlength="15" name="password" required="" type="password"/>
+<span class="lg-field"><input autocomplete="new-password" id="register-password" maxlength="128" minlength="15" name="password" required="" type="password"/><button type="button" data-reveal="register-password" aria-pressed="false">보기</button></span>
+<p class="hint">15자 이상으로 정하세요.</p>
 <button type="submit">가입하기</button>
 <p id="register-status" role="status"></p>
 <a href="/">로그인 화면으로 돌아가기</a></form>
 <form hidden="" id="login-form">
 <h2>로그인</h2>
 <fieldset id="login-role" class="login-role"><legend>접속 화면</legend>
-<label><input type="radio" name="entry" value="worker" checked/> 작업자 <small>검사 · 판정</small></label>
-<label><input type="radio" name="entry" value="admin"/> 관리자 <small>모니터링 · 운영</small></label>
-<p class="hint">권한은 계정에 저장된 역할을 따릅니다. 여기서는 로그인 뒤 첫 화면만 고릅니다.</p>
+<label><input type="radio" name="entry" value="worker" checked/><b>작업자</b><small>검사 · 판정</small></label>
+<label><input type="radio" name="entry" value="admin"/><b>관리자</b><small>모니터링 · 운영</small></label>
+<p class="hint">먼저 열리는 화면만 고릅니다. 권한은 계정을 따릅니다.</p>
 </fieldset>
 <label for="login-email">이메일</label>
 <input autocomplete="username" id="login-email" name="email" required="" type="email"/>
 <label for="login-password">비밀번호</label>
-<input autocomplete="current-password" id="login-password" name="password" required="" type="password"/>
-<button type="submit">로그인</button>
+<span class="lg-field"><input autocomplete="current-password" id="login-password" name="password" required="" type="password" aria-describedby="login-caps"/><button type="button" data-reveal="login-password" aria-pressed="false">보기</button></span>
+<p id="login-caps" class="lg-caps" hidden>Caps Lock이 켜져 있습니다</p>
 <p id="login-status" role="status"></p>
+<button type="submit">로그인</button>
+<button type="button" class="link lg-forgot" id="login-forgot" aria-expanded="false" aria-controls="login-help">비밀번호를 잊으셨나요?</button>
+<p class="lg-help" id="login-help" hidden>관리자에게 임시 비밀번호를 요청하세요. 받은 뒤 24시간 안에 로그인해 새 비밀번호로 바꾸면 됩니다.</p>
+<ul class="lg-use"><li>계정은 관리자가 발급합니다.</li><li>로그인은 8시간 유지됩니다. 공용 PC에서는 자리를 뜰 때 로그아웃하세요.</li></ul>
 </form>
+</div>
+<footer class="lg-foot" id="login-tools"></footer>
+</div>
+</section>
 <main id="inspection-screen" class="console-shell" style="display: none"><aside id="console-sidebar" class="console-sidebar" aria-label="콘솔 내비게이션"><nav class="console-nav tabs" aria-label="서비스 메뉴">
 <section class="console-nav-group" aria-label="공정 관리"><h2 class="sidebar-section-label">공정 관리</h2>
 <button type="button" data-tab="inspect" aria-pressed="true" title="이미지 검사" aria-label="이미지 검사"><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><rect height="16" rx="2" width="16" x="4" y="4"></rect><path d="m7 15 3-3 3 3 3-5 3 5"></path></svg><span class="nav-text">이미지 검사</span></button>
@@ -690,6 +708,7 @@
 <script src="./assets/zerodefect-ui/web-query.js"></script>
 <script src="./assets/zerodefect-ui/motion.js"></script>
 <script src="./assets/zerodefect-ui/inspection.js"></script>
+<script src="./assets/zerodefect-ui/login-screen.js"></script>
 <script src="./assets/zerodefect-ui/session.js"></script>
 <script src="./assets/zerodefect-ui/bbox-editor.js"></script>
 <script src="./assets/zerodefect-ui/image-state.js"></script>
