@@ -125,26 +125,26 @@
     infra: el('div', {className: 'noc-view', id: 'noc-view-infra'}),
     ops: el('div', {className: 'noc-view ops', id: 'noc-view-ops'}),
   };
-  // 인프라 보기 = 활성 경보 한 줄 + 관측 카드 6개 (infra-hub.js). 카드를 누르면 그 구역의 기존 상세 패널이 팝업으로 열린다
+  // 인프라 보기 = 우선 확인할 문제 · 실행 환경 + 관측 카드 5개 (infra-hub.js). 경보 상세는 장애 · 이벤트 팝업에 있다. 카드를 누르면 그 구역의 기존 상세 패널이 팝업으로 열린다
   const hosts = {}, slot = key => (hosts[key] ||= el('div'));
-  const hub = window.ZeroDefectInfraHub?.build({onShow: () => render(), areas: {
-    sum: [slot('infra.focus'), slot('infra.flow'), ovHost, slot('infra.coverage')], node: [slot('infra.nodes'), resourceHost], svc: [slot('infra.workloads'), slot('infra.components')],
-    pipe: [el('div', {className: 'noc-main noc-main-solo'}, topoPanel), el('div', {className: 'noc-row1 noc-row-charts'}, trendT, trendQ, trendE)], store: [slot('infra.storage'), slot('infra.network')], incident: [incHost, slot('infra.events')]}});
-  viewBox.infra.append(bar, healthHost, hub?.node || '');
+  const hub = window.ZeroDefectInfraHub?.build({onShow: () => render(), summary: [slot('infra.focus'), ovHost], coverage: slot('infra.coverage'), areas: {
+    node: [slot('infra.nodes'), resourceHost], svc: [slot('infra.workloads'), slot('infra.components')],
+    pipe: [el('div', {className: 'noc-main noc-main-solo'}, topoPanel), el('div', {className: 'noc-row1 noc-row-charts'}, trendT, trendQ, trendE)], store: [slot('infra.storage'), slot('infra.network')], incident: [healthHost, incHost, slot('infra.events')]}});
+  viewBox.infra.append(bar, hub?.node || '');
   // 문제 · 장애 → 해당 구역 팝업. OPS 화면에서 누르면 인프라 보기로 옮긴 뒤 연다
   function goIssue(x) {
     if (view !== 'infra') document.querySelector('[data-monitor-view="infra"]:not([hidden])')?.click();
     if (x.incident) infraPanels[1]?.update({incident: String(x.incident)});
-    hub?.show(x.incident ? 'incident' : x.tab || 'sum');
+    hub?.show(x.incident ? 'incident' : x.tab || 'incident');
   }
   const P = window.ZeroDefectMonitorPanels;
   let opsModel;   // OPS 판정(ops-state.js)이 정한 모델 단계 심각도. 셀의 두 장비가 종합 상태와 다른 말을 하지 않게 한다
   // 개요 영역 → 기존 상세(대화상자). 실행 인프라 행 목록은 개요 패널로 대신하고 상세 진입은 그대로 둔다
   const AREA_DETAIL = {line: 'lines', svc: 'web', pipe: 'consumer', model: 'model', node: 'nodes', store: 'storage', net: 'network', incident: 'incidents', obs: 'observe', deploy: 'registry'};
-  const infraPanels = P ? [P.render('infra.overview', ovHost, {onDetail: a => openDetail(AREA_DETAIL[a] || 'observe')}), P.render('infra.incidents', incHost)] : [];
+  const infraPanels = P ? [P.render('infra.overview', ovHost, {brief: true, onDetail: a => openDetail(AREA_DETAIL[a] || 'observe')}), P.render('infra.incidents', incHost)] : [];
   if (P) { P.render('infra.alert-health', healthHost).root.querySelector('.mp-head').prepend(icon(ICON.alert)); P.render('infra.system-resources', resourceHost, {onDetail: a => openDetail(a)}); }
   if (P?.register) {
-    for (const key of ['infra.focus', 'infra.flow', 'infra.nodes', 'infra.workloads', 'infra.components', 'infra.storage', 'infra.network', 'infra.events', 'infra.coverage']) P.render(key, hosts[key], {onGo: goIssue});
+    for (const key of ['infra.focus', 'infra.nodes', 'infra.workloads', 'infra.components', 'infra.storage', 'infra.network', 'infra.events', 'infra.coverage']) P.render(key, hosts[key], {onGo: goIssue});
     buildOps();
   }
   // OPS 통합 관제 (ops-console.js): 상태 판정은 ops-state.js. 전체 화면이면 메뉴 · 머리줄을 숨긴다. 로그인 · 권한은 다른 화면과 같다
@@ -322,10 +322,9 @@
     el('span', {className: 'noc-kpi-icon'}, icon(glyph)), el('span', {className: 'noc-kpi-text'}, el('small', {textContent: label}), el('b', {textContent: value}), sub ? el('small', {className: 'noc-kpi-sub', textContent: sub}) : ''));
   function renderBar() {
     renderHead();
-    const overall = overallState(stages(), openIncidents());
-    if (!unchanged(hub || bar, overall)) hub?.overall(overall);
     bar.hidden = !sim;
     if (!sim) return;
+    const overall = overallState(stages(), openIncidents());
     bar.dataset.state = overall.state;
     bar.replaceChildren(kpiCell(ICON.status, '전체 상태', overall.head, overall.why, {fault: 'fault', warn: 'warn'}[overall.state]),
       ...sim.kpis().map(([l, v, sub, tone], i) => kpiCell([ICON.intake, ICON.rate, ICON.review, ICON.queue, ICON.e2e, ICON.fail][i] || ICON.intake, l, v, `${sub} · 가상`, tone)));

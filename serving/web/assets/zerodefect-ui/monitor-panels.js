@@ -519,8 +519,8 @@ window.ZeroDefectMonitorPanels = (() => {
       const notOk = AREAS.filter(([k]) => M[k].st !== 'ok' && M[k].st !== 'na' && (CORE.has(k) || M[k].st !== 'neutral'));
       const minorMissing = AREAS.filter(([k]) => !CORE.has(k) && M[k].st === 'neutral');
       const facts = area === 'all' ? (notOk.length ? notOk.map(([k, n]) => ({label: n, value: `${SYM[M[k].st]} ${ST_TEXT[M[k].st]}`, src: M[k].st === 'neutral' ? 'missing' : 'collected',
-          note: (M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]) ? `${(M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).label}: ${(M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).note || (M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).value}` : ''}))
-        : [{label: '핵심 영역', value: '모두 정상', src: 'collected', note: '서비스 · 파이프라인 · 모델 · 저장'}])
+          note: (f => f ? `${f.label}: ${f.note || f.value}` : '')(M[k].facts.find(f => (f.src === 'missing') === (M[k].st === 'neutral')) || M[k].facts[0])}))
+        : o.brief ? [] : [{label: '핵심 영역', value: '모두 정상', src: 'collected', note: '서비스 · 파이프라인 · 모델 · 저장'}])
         : M[area].facts;
       const part = o.parts || null;   // 필요한 조각만: values(판단 근거) · pods(실행 인스턴스). 없으면 전부
       const insts = ['incident', 'net', 'deploy'].includes(area) || part && !part.includes('pods') ? [] : instances(d, area).filter(x => !part || !o.workload || x.group === o.workload);
@@ -537,7 +537,7 @@ window.ZeroDefectMonitorPanels = (() => {
         h('div', {className: 'mp-area-head', 'data-anchor': part ? `area.${area}` : null}, h('h5', {'aria-level': '3', textContent: name}), h('span', {className: `mp-badge st-${area === 'all' ? all : M[area].st}`, textContent: area === 'all' ? `${SYM[all]} ${all === 'neutral' ? '확인 필요' : ST_TEXT[all]}` : `${SYM[M[area].st]} ${ST_TEXT[M[area].st]}`}),
           o.onDetail && area !== 'all' ? h('button', {type: 'button', className: 'mp-link', textContent: '상세 열기 →', onclick: () => o.onDetail(area)}) : ''),
         area === 'all' && minorMissing.length ? h('p', {className: 'mp-note mp-minor', 'data-anchor': 'area.minor-missing'}, `미수집: ${minorMissing.map(([, n]) => n).join(' · ')} · 전체 판단에서 제외`) : '',
-        h('dl', {className: 'mp-facts'}, ...facts.map(f => h('div', {'data-src': f.src, 'data-anchor': `fact.${area}.${f.label}`},
+        !facts.length ? '' : h('dl', {className: 'mp-facts'}, ...facts.map(f => h('div', {'data-src': f.src, 'data-anchor': `fact.${area}.${f.label}`},
           h('dt', {textContent: f.label}), h('dd', {textContent: f.value}), h('small', {textContent: [f.src === 'missing' ? '미수집' : '', f.note].filter(Boolean).join(' · ')})))),
         insts.length ? h('div', {className: 'mp-insts'}, h('p', {className: 'mp-sub', textContent: `실행 인스턴스 · ${insts[0].kind === 'Pod' ? 'Kubernetes Pod' : 'Prometheus 수집 대상 (Pod 배치 미수집)'}`}), ...hexRows,
           pick ? h('div', {className: 'mp-inst-detail', role: 'status'}, h('b', {textContent: pick.id}), ...pick.lines.map(t => h('span', {textContent: t}))) : '')
