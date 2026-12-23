@@ -18,8 +18,19 @@ TARGETS = {**WORKERS, "zd-control.novalocal": "192.168.0.85",
            "zd-gpu-01": "192.168.0.5"}
 
 
+STOP = "zd-worker-04.novalocal"   # the only node this runner may stop (demo)
+# The restore timer runs on the node itself, before eviction (about 340s), even if this runner is gone.
+STOP_CMD = ("set -eu; test \"$(hostname -s)\" = zd-worker-04; "
+            "systemctl stop zd-kubelet-restore.timer 2>/dev/null || true; "
+            "systemctl reset-failed zd-kubelet-restore.service 2>/dev/null || true; "
+            "systemd-run --quiet --unit=zd-kubelet-restore --on-active=240 --timer-property=AccuracySec=1s "
+            "/usr/bin/systemctl start kubelet; "
+            "systemctl stop kubelet; systemctl show kubelet --property=ActiveState --value")
+
+
 def allowed(target, action):
-    return (action == "inspect" and target in TARGETS) or (action == "recover" and target in WORKERS)
+    return ((action == "inspect" and target in TARGETS) or (action == "recover" and target in WORKERS)
+            or (action == "stop" and target == STOP))
 
 NAME = "zd-worker04-session"
 
@@ -48,9 +59,15 @@ def check_node(d):
             "node-role.kubernetes.io/" + role in n["metadata"]["labels"] for role in ("control-plane", "master"))):
         raise ValueError("unexpected node role")
     ready = next(c for c in n["status"]["conditions"] if c["type"] == "Ready")
-    if (n["metadata"]["uid"] != d["uid"] or n["metadata"].get("deletionTimestamp")
+    stop = d["action"] == "stop"   # requested by chaos-console, which cannot read nodes
+    if ((not stop and n["metadata"]["uid"] != d["uid"]) or n["metadata"].get("deletionTimestamp")
             or not any(a["type"] == "InternalIP" and a["address"] == TARGETS[target] for a in n["status"]["addresses"])):
         raise ValueError("node identity changed")
+    if stop:
+        for name in WORKERS:
+            other = kube("get", "node", name)
+            if not any(c["type"] == "Ready" and c["status"] == "True" for c in other["status"]["conditions"]):
+                raise ValueError("a worker is not ready")
     if d["action"] == "recover" and (ready["status"] not in ("False", "Unknown")
                                      or ready["lastTransitionTime"] != d["transition"]):
         raise ValueError("incident changed")
@@ -63,6 +80,16 @@ def run(d):
     host = target.split(".")[0]
     recover = d["action"] == "recover"
     with tempfile.TemporaryDirectory() as tmp:
+        if d["action"] == "stop":
+            result = ansible_runner.run(private_data_dir=tmp, project_dir=str(ROOT),
+                                        inventory=str(ROOT / "inventory.ini"), host_pattern=host,
+                                        module="ansible.builtin.shell", module_args=STOP_CMD, cmdline="--become",
+                                        envvars={"ANSIBLE_HOST_KEY_CHECKING": "True"}, timeout=60)
+            out = [e["event_data"]["res"].get("stdout", "").strip() for e in result.events
+                   if e["event"] == "runner_on_ok" and e["event_data"]["host"] == host]
+            if result.status == "successful" and result.rc == 0 and out == ["inactive"]:
+                return "stopped", "kubelet 중지 · 4분 뒤 자동 시작"
+            return "failed", "kubelet 중지 실패 · zd-control 로그 확인"
         if target not in WORKERS:
             # A fixed read-only command. No recovery playbook for control or GPU.
             result = ansible_runner.run(private_data_dir=tmp, project_dir=str(ROOT),
@@ -213,7 +240,7 @@ def main():
     audit = Path.home() / ".zd-worker04-audit.json"
     continuous = os.getenv("ZD_CONTINUOUS") == "1"
     save(cm, protocol="nodes-v1", state="armed", session=session, until=str(end), message="한 번 실행 가능",
-         **snapshot(), **reports(audit), audits="v4",
+         **snapshot(), **reports(audit), audits="v4", stop="worker-04",
          mode="service" if continuous else "manual")
     print("Nodes | 상시 대기" if continuous else "Nodes | 10분간 1건 대기", flush=True)
     if continuous:

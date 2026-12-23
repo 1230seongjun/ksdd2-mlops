@@ -10,6 +10,8 @@ metadata: {name: chaos-console}
 rules:
   - {apiGroups: [""], resources: [pods], verbs: [list, delete]}
   - {apiGroups: [apps], resources: [statefulsets/scale], resourceNames: [line], verbs: [get, patch]}
+  # 워커 4번 kubelet 중지 요청을 zd-control 의 실행기에 남긴다 (stage 에만 있음)
+  - {apiGroups: [""], resources: [configmaps], resourceNames: [zd-worker04-session], verbs: [get, patch]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

@@ -16,17 +16,19 @@ class Kube:
     namespace = "stage"
 
     def __init__(self):
-        self.serial, self.line, self.running, self.deleted, self.scaled, self.fail = 0, 1, 1, [], [], None
+        self.serial, self.lines, self.deleted, self.stopped, self.fail = 0, 5, [], [], None
+        self.session = {"metadata": {"resourceVersion": "1"}, "data": {"stop": "worker-04", "state": "armed", "until": "9999"}}
         self.items = {s: [self.pod(s, i, "primary" if i == 0 else "replica") for i in range(n)] for s, n in APPS.items()}
 
     def pod(self, selector, index, role="replica", ready=True):
         self.serial += 1
         labels = {"cnpg.io/instanceRole": role} if "zd-pg" in selector else {}
         return {"metadata": {"name": f"{selector.split('=')[1]}-{index}", "uid": f"uid-{self.serial}", "labels": labels},
+                "spec": {"nodeName": chaos.NODE if "model-server" in selector else "other"},
                 "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": str(ready)}]}}
 
     def pods(self, selector):
-        return copy.deepcopy(self.items[selector])
+        return copy.deepcopy(self.items[selector] if selector else [p for pods in self.items.values() for p in pods])
 
     def delete_pod(self, name, uid):
         if self.fail:
@@ -35,14 +37,16 @@ class Kube:
         for selector, pods in self.items.items():
             self.items[selector] = [p for p in pods if p["metadata"]["uid"] != uid]
 
-    def line_scale(self):
-        return self.line, self.running
+    def line_count(self):
+        return self.lines
 
-    def set_line(self, replicas):
-        self.line = self.running = replicas
-        self.scaled.append(replicas)
+    def node_session(self):
+        return copy.deepcopy(self.session)
+
+    def stop_kubelet(self, session, actor, at):
         if self.fail:
             raise self.fail
+        self.stopped.append(at)
 
 
 class Store:
@@ -88,8 +92,8 @@ def env():
             self.now += seconds
             self.engine.tick()
 
-        def start(self, *faults, confirm="stage"):
-            self.engine.start(list(faults), 300, 30, confirm, 1)
+        def start(self, *faults, confirm="stage", line=None, ratio=None):
+            self.engine.start(list(faults), 300, 30, confirm, 1, line, ratio)
             self.tick()
 
     e = Env()
@@ -122,7 +126,7 @@ def test_bad_request_changes_nothing(env, faults, confirm):
     assert not env.kube.deleted and not env.store.rows
 
 
-@pytest.mark.parametrize("fault", [f for f in chaos.FAULTS if f != "surge"])
+@pytest.mark.parametrize("fault", [f for f in chaos.FAULTS if "selector" in chaos.FAULTS[f]])
 def test_refuses_without_spare_pod(env, fault):
     spec = chaos.FAULTS[fault]
     pods = env.kube.items[spec["selector"]]
@@ -155,43 +159,96 @@ def test_pod_recovery_needs_ready_replacement(env):
     assert env.store.finished == ["rabbitmq"] and env.store.rows[1]["detected_at"] == 1012.0
 
 
-def test_surge_restores_after_hold(env):
-    env.start("surge")
-    assert env.kube.scaled == [3]
-    env.tick(299)
-    assert env.kube.scaled == [3]
+@pytest.mark.parametrize("fault,seconds", [("surge", chaos.SURGE_SECONDS), ("defect", 300)])
+def test_line_boost_ends_on_time(env, fault, seconds):
+    env.start(fault, line="line-2", ratio=0.8)
+    record = env.store.rows[1]              # 라인은 이 기록을 읽어 적용한다
+    assert record["restore_at"] == 1000.0 + seconds
+    assert (record["rate"], record["defect_ratio"], record["target"]) == ((chaos.SURGE_RATE, None, "모든 라인") if fault == "surge" else (None, 0.8, "line-2"))
+    env.tick(seconds - 1)
+    assert env.engine.records[0]["phase"] == "injected"
     env.tick(1)
-    assert env.kube.scaled == [3, 1]
+    assert env.store.rows[1]["phase"] == "recovered" and env.store.rows[1]["restored_at"] == 1000.0 + seconds
+    assert not env.kube.deleted
 
 
-def test_surge_restores_after_restart_and_with_db_down(env):
+def test_line_boost_ends_after_restart_and_with_db_down(env):
     env.start("surge")
     env.make()                              # 서비스 재시작: DB 기록에서 이어 간다
     env.store.down = True
-    env.tick(300)
-    assert env.kube.scaled == [3, 1]
+    env.tick(chaos.SURGE_SECONDS)
     env.store.down = False
     env.tick(2)
     env.tick(chaos.SETTLE_SECONDS)
-    assert env.store.finished == ["surge"] and env.store.rows[1]["recovered_at"] == 1302.0
+    assert env.store.finished == ["surge"]
 
 
-def test_surge_keeps_manual_change(env):
-    env.start("surge")
-    env.kube.line = env.kube.running = 5
-    env.tick(300)
-    assert env.kube.scaled == [3] and "5대" in env.engine.records[0]["note"]
+@pytest.mark.parametrize("line,ratio", [(None, 0.8), ("line-9", 0.8), ("line-1/../x", 0.8), ("line-1", 1.0), ("line-1", None)])
+def test_defect_needs_a_running_line_and_listed_ratio(env, line, ratio):
+    with pytest.raises(chaos.Refused):
+        env.start("defect", line=line, ratio=ratio)
+    assert not env.store.rows
 
 
-def test_surge_requires_one_line(env):
-    env.kube.line = env.kube.running = 0
+def test_surge_requires_a_line(env):
+    env.kube.lines = 0
     with pytest.raises(chaos.Refused):
         env.start("surge")
 
 
+def node_ready(env, ready):
+    for p in env.kube.items["app=model-server"]:
+        p["status"]["conditions"][0]["status"] = str(ready)
+
+
+def test_kubelet_waits_for_node_down_then_ready(env):
+    env.start("kubelet")
+    assert env.kube.stopped == [1000] and not env.kube.deleted
+    env.tick(10)
+    assert env.engine.records[0]["phase"] == "injected"     # 아직 끊기지 않았는데 복구로 보지 않는다
+    node_ready(env, False)
+    env.tick(30)
+    env.tick(60)
+    assert env.engine.records[0]["phase"] == "injected"
+    node_ready(env, True)
+    env.tick(10)
+    assert (env.engine.records[0]["phase"], env.engine.records[0]["recovered_at"]) == ("recovered", 1110.0)
+
+
+@pytest.mark.parametrize("change", [{"state": "running"}, {"until": "900"}, {"stop": ""}, None])
+def test_kubelet_refused_when_not_safe(env, change):
+    if change is None:
+        node_ready(env, False)              # 이미 끊긴 노드
+    else:
+        env.kube.session["data"].update(change)
+    with pytest.raises(chaos.Refused):
+        env.start("kubelet")
+    assert not env.kube.stopped
+
+
+def test_kubelet_alone_and_stage_only(env):
+    with pytest.raises(chaos.Refused):
+        env.start("kubelet", "model")
+    env.kube.namespace = "prod"
+    with pytest.raises(chaos.Refused):
+        env.start("kubelet", confirm="prod")
+    assert "kubelet" not in env.engine.faults() and not env.kube.stopped
+
+
+def test_kubelet_failure_is_not_shown_as_recovered(env):
+    env.start("kubelet")
+    env.kube.session["data"].update(action="stop", state="failed", at="1000", message="kubelet 중지 실패")
+    env.tick(5)
+    assert (env.store.rows[1]["phase"], env.store.rows[1]["note"]) == ("failed", "kubelet 중지 실패")
+    env.kube.session["data"].update(state="armed")
+    env.start("kubelet")
+    env.tick(chaos.NODE_DOWN_SECONDS + 1)
+    assert env.store.rows[2]["phase"] == "failed"
+
+
 def test_bundle_order_interval_and_restore(env):
     env.start("consumer", "surge", "model")
-    assert env.kube.scaled == [3] and not env.kube.deleted
+    assert env.engine.records[0]["fault"] == "surge" and not env.kube.deleted
     with pytest.raises(chaos.Refused):      # 실행 중 중복 요청
         env.engine.start(["prometheus"], 300, 30, "stage", 1)
     env.tick(29)
@@ -199,8 +256,8 @@ def test_bundle_order_interval_and_restore(env):
     env.tick(1)
     assert len(env.kube.deleted) == 1 and env.kube.deleted[0].startswith("model-server")
     assert env.engine.restore() == 1        # 남은 Consumer 는 취소
-    env.tick(60)
-    assert env.kube.scaled == [3, 1] and len(env.kube.deleted) == 1
+    env.tick(2)
+    assert env.store.rows[1]["phase"] == "recovered" and len(env.kube.deleted) == 1
 
 
 def test_not_injected_when_record_fails(env):
@@ -215,9 +272,8 @@ def test_rejected_request_is_recorded_as_not_injected(env):
     assert env.store.rows[1]["phase"] == "failed" and not env.engine.records
 
 
-def test_lost_response_still_restores(env):
+def test_lost_response_keeps_watching(env):
     env.kube.fail = TimeoutError()
-    env.start("surge")
+    env.start("kubelet")
     env.kube.fail = None
-    env.tick(300)
-    assert env.kube.scaled == [3, 1]
+    assert env.engine.records[0]["phase"] == "injected" and "확인 못 함" in env.engine.records[0]["note"]

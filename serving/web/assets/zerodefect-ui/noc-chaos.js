@@ -29,11 +29,15 @@
   const bundles = el('div', {className: 'noc-chaos-bundles'}), list = el('div', {className: 'noc-chaos-list'});
   const count = el('h5', {id: 'noc-chaos-count', textContent: '장애 선택'});
   const hold = el('select', {id: 'noc-chaos-hold'}), gap = el('select', {id: 'noc-chaos-gap'});
-  const holdBox = el('div', {}, el('label', {htmlFor: 'noc-chaos-hold', textContent: '라인 급증 유지 시간'}), hold);
+  const line = el('select', {id: 'noc-chaos-line'}), ratio = el('select', {id: 'noc-chaos-ratio'});
+  const lineBox = el('div', {}, el('label', {htmlFor: 'noc-chaos-line', textContent: '불량을 늘릴 라인'}), line);
+  const ratioBox = el('div', {}, el('label', {htmlFor: 'noc-chaos-ratio', textContent: '불량 비율'}), ratio);
+  const holdBox = el('div', {}, el('label', {htmlFor: 'noc-chaos-hold', textContent: '불량 유지 시간'}), hold);
   const gapBox = el('div', {}, el('label', {htmlFor: 'noc-chaos-gap', textContent: '실행 간격'}), gap);
   const confirm = el('input', {id: 'noc-chaos-confirm', type: 'text', autocomplete: 'off', spellcheck: false, maxLength: 20});
   const flag = el('span', {className: 'noc-chaos-flag'}), ask = el('label', {htmlFor: 'noc-chaos-confirm'});   // 문구는 build() 에서 지금 환경 이름으로 채운다
-  const inject = button('선택한 장애 주입', 'noc-chaos-go', () => send('runs', {faults: [...picked], hold_seconds: Number(hold.value), interval_seconds: Number(gap.value), confirm: confirm.value.trim()}));
+  const inject = button('선택한 장애 주입', 'noc-chaos-go', () => send('runs', {faults: [...picked], hold_seconds: Number(hold.value), interval_seconds: Number(gap.value), confirm: confirm.value.trim(),
+    ...(picked.has('defect') ? {line: line.value, defect_ratio: Number(ratio.value)} : {})}));
   const restore = button('전체 원복', 'secondary', () => send('restore', {}));
   const message = el('p', {className: 'noc-chaos-message', role: 'status'});
   const history = el('div', {className: 'noc-chaos-history'});
@@ -42,10 +46,10 @@
     el('div', {className: 'noc-chaos-head'}, el('b', {textContent: '장애 주입'}), flag, fold, button('닫기', 'secondary', () => close())),
     el('div', {className: 'noc-chaos-body'},
       el('div', {}, el('h5', {textContent: '묶음 실행'}), bundles), el('div', {}, count, list),
-      el('div', {className: 'noc-chaos-two'}, holdBox, gapBox),
+      el('div', {className: 'noc-chaos-two'}, lineBox, ratioBox, holdBox, gapBox),
       el('div', {}, ask, confirm),
       el('div', {className: 'noc-chaos-two'}, inject, restore), message,
-      el('p', {className: 'hint', textContent: '전체 원복은 라인 수를 되돌리고 남은 주입을 취소합니다. 삭제된 파드는 자동으로 복구됩니다.'}),
+      el('p', {className: 'hint', textContent: '전체 원복은 전송 속도와 불량 비율을 되돌리고 남은 주입을 취소합니다. 삭제된 파드는 자동으로 복구되고, kubelet은 운영 자동화에서 복구합니다.'}),
       el('div', {}, el('h5', {textContent: '실행 기록'}), history)));
   tools.append(toggle);
   document.body.append(panel, tab);
@@ -84,6 +88,8 @@
         el('small', {}, el('span', {textContent: `영향: ${f.impact}`}), el('span', {textContent: `복구: ${f.recovery}`}))));
     }));
     hold.replaceChildren(...state.hold_seconds.map(s => new Option(duration(s), s, s === 300, s === 300)));
+    line.replaceChildren(...state.lines.map(l => new Option(l.name, l.code)));
+    ratio.replaceChildren(...state.defect_ratios.map(r => new Option(`${Math.round(r * 100)}%`, r, r === 0.8, r === 0.8)));
     gap.replaceChildren(...state.interval_seconds.map(s => new Option(duration(s), s, s === 30, s === 30)));
     built = true;
   }
@@ -102,7 +108,7 @@
     for (const b of bundles.children) b.setAttribute('aria-pressed', String(b.dataset.faults === key));
     for (const box of list.querySelectorAll('input')) box.checked = picked.has(box.value);
     count.textContent = `장애 선택 (${picked.size})`;
-    holdBox.hidden = !picked.has('surge'); gapBox.hidden = picked.size < 2;
+    lineBox.hidden = ratioBox.hidden = holdBox.hidden = !picked.has('defect'); gapBox.hidden = picked.size < 2;
     inject.disabled = sending || lost || demo || state.busy || !state.ready || !picked.size || confirm.value.trim() !== state.namespace;
     restore.disabled = sending || lost;
     const error = state.errors.at(-1);

@@ -198,8 +198,9 @@ def get_json(cookie, path, timeout=10):
         return json.load(response)
 
 
-def is_stopped(cookie):
-    return get_json(cookie, f"/lines/{LINE}/state")["stopped"]
+def line_state(cookie):
+    """{"stopped", "boost"}. boost = 장애 주입이 잠시 올린 값 {"rate": 전송 속도 배수, "defect_ratio": 불량 비율}. 끝나면 서버가 빼고 준다"""
+    return get_json(cookie, f"/lines/{LINE}/state")
 
 
 def send(cookie, path, job_id=None, data=None, timeout=60):
@@ -227,6 +228,7 @@ class Api:
     def __init__(self):
         self.cookie = None
         self.stopped = False
+        self.boost = {}
         self.checked = -1e9
         self.beat_at, self.beat_off, self.beat_missing = -1e9, False, False
 
@@ -237,8 +239,12 @@ class Api:
 
     def line_stopped(self, max_age=0.0):
         if time.monotonic() - self.checked >= max_age:
-            stopped = is_stopped(self.session())
+            state = line_state(self.session())
+            stopped, boost = state["stopped"], state.get("boost") or {}
             self.checked = time.monotonic()
+            if boost != self.boost:
+                self.boost = boost
+                log(f"장애 주입 값 적용: {boost}" if boost else "장애 주입 값 끝남: 설정값으로 돌아감")
             if stopped != self.stopped:
                 self.stopped = stopped
                 log("stopped" if stopped else "resumed")
@@ -586,19 +592,23 @@ def main():
                 direct = "pending"
         # 직접 투입이 우선: 보낼 것이 남아 있으면 자동 공급은 기다린다. 늦어진 자동 공급은 한 번만 보내고 주기를 다시 센다
         if mode != "direct" and direct == "idle" and time.monotonic() >= next_auto:
-            next_auto = time.monotonic() + float(settings["interval"])
+            started = time.monotonic()
+            next_auto = started + float(settings["interval"])
             try:
-                if api.line_stopped():
+                stopped = api.line_stopped(1.0 if api.boost.get("rate") else 0.0)   # 빠르게 보낼 때는 상태를 1초에 한 번만 묻는다
+                next_auto = started + float(settings["interval"]) / api.boost.get("rate", 1)
+                feed_settings = {**settings, **{k: v for k, v in api.boost.items() if k == "defect_ratio"}}
+                if stopped:
                     pass
                 elif settings.get("async", ASYNC):
                     if job is None:
-                        image = feed.pick(settings)
+                        image = feed.pick(feed_settings)
                         job = image and (uuid.uuid4(), *image)
                     if job:
                         send(api.session(), job[1], job[0], job[2], timeout=float(settings["submit_timeout_seconds"]))
                         log(f"{job[1].parent.name}/{job[1].name} -> 접수 {job[0]}")
                         job = None
-                elif image := feed.pick(settings):
+                elif image := feed.pick(feed_settings):
                     path, data = image
                     result = send(api.session(), path, data=data, timeout=float(settings["submit_timeout_seconds"]))
                     log(f"{path.parent.name}/{path.name} -> {result['prediction']} {result.get('defect_type') or ''}")

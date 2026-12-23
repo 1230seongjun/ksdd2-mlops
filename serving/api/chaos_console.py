@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 import db
-from chaos_engine import BUNDLES, FAULTS, HOLD_SECONDS, INTERVAL_SECONDS, Engine, Kube, Refused, iso, reason_of
+from chaos_engine import BUNDLES, DEFECT_RATIOS, FAULTS, HOLD_SECONDS, INTERVAL_SECONDS, Engine, Kube, Refused, iso, reason_of
 from deps import require_admin
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -34,7 +34,7 @@ class Store:
 
     def insert(self, r):
         spec = FAULTS[r["fault"]]
-        target = {"tab": "monitor", "view": "infra", "type": "pod", "id": r["target"]}
+        target = {"tab": "monitor", "view": "infra", "type": "node" if r["fault"] == "kubelet" else "pod", "id": r["target"]}
         facts = [f"관리자가 장애 주입 콘솔에서 실행: {spec['label']} (대상 {r['target']})", f"예상 영향: {spec['impact']}", f"기대 복구: {spec['recovery']}"]
         with db.connect_db() as conn:
             row = conn.execute(
@@ -68,6 +68,11 @@ class Store:
                 "    AND (stage = %(stage)s::text OR target->>'id' = %(target)s)) AS seen",
                 {"id": r["id"], "at": r["injected_at"], "stage": FAULTS[r["fault"]]["stage"], "target": r["target"]}).fetchone()[0]
 
+    def lines(self):
+        with db.connect_db() as conn:
+            rows = conn.execute("SELECT code, name FROM production_lines WHERE is_active ORDER BY length(code), code").fetchall()
+        return [{"code": code, "name": name} for code, name in rows]
+
     def load_open(self):
         with db.connect_db() as conn:
             rows = conn.execute("SELECT id, impact->'chaos' FROM incidents WHERE source = 'chaos' AND status <> 'resolved' ORDER BY id").fetchall()
@@ -99,17 +104,20 @@ class RunRequest(BaseModel):
     hold_seconds: int
     interval_seconds: int
     confirm: str = Field(max_length=20)
+    line: str | None = Field(default=None, max_length=20)   # 특정 라인 불량 증가에만 쓴다
+    defect_ratio: float | None = None
 
 
 def _status():
     live = {r["id"]: r for r in list(engine.records)}   # DB 에 아직 못 쓴 최신 상태가 우선
-    history = [{"id": r["id"], "label": FAULTS[r["fault"]]["label"], "phase": r["phase"], "note": r["note"], "injected_at": iso(r["injected_at"]),
+    history = [{"id": r["id"], "label": FAULTS[r["fault"]]["label"] + (f" ({r['target']})" if r["fault"] == "defect" else ""), "phase": r["phase"], "note": r["note"], "injected_at": iso(r["injected_at"]),
                 "detected_at": iso(r["detected_at"]), "recovered_at": iso(r["recovered_at"]),
                 "restore_at": iso(r["restore_at"]) if not r["restored_at"] else None, "watching": r["id"] in live}
                for r in (live.get(x["id"], x) for x in store.recent()) if r["fault"] in FAULTS]
     state = engine.snapshot()
     return {"enabled": True, "namespace": engine.kube.namespace, "bundles": BUNDLES, "hold_seconds": HOLD_SECONDS, "interval_seconds": INTERVAL_SECONDS,
-            "faults": [{"id": k, **{f: v[f] for f in ("label", "impact", "recovery")}} for k, v in FAULTS.items()],
+            "lines": store.lines(), "defect_ratios": DEFECT_RATIOS,
+            "faults": [{"id": k, **{f: v[f] for f in ("label", "impact", "recovery")}} for k, v in engine.faults().items()],
             **state, "next_at": iso(state["next_at"]), "errors": [{**e, "at": iso(e["at"])} for e in state["errors"]], "history": history}
 
 
@@ -126,7 +134,7 @@ def status(user: tuple[int, str] = Depends(require_admin)):
 @app.post("/runs", status_code=202)
 def start(body: RunRequest, user: tuple[int, str] = Depends(require_admin)):
     try:
-        engine.start(body.faults, body.hold_seconds, body.interval_seconds, body.confirm, user[0])
+        engine.start(body.faults, body.hold_seconds, body.interval_seconds, body.confirm, user[0], body.line, body.defect_ratio)
     except Refused as exc:
         raise HTTPException(409, str(exc)) from None
     except Exception as exc:

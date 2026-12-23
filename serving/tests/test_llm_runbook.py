@@ -115,7 +115,10 @@ CASES = {
 
 
 def test_every_injected_fault_has_a_runbook_item():
-    assert set(CASES) == set(FAULTS), "장애 주입 종류가 바뀌면 runbook 도 맞춘다"
+    # defect(불량 증가)는 시스템 장애가 아니라 라인 품질, kubelet 은 노드 항목(아래 검사)이다
+    assert set(CASES) | {"defect", "kubelet"} == set(FAULTS), "장애 주입 종류가 바뀌면 runbook 도 맞춘다"
+    found = d.group(d.find(cluster(down=("node-a",)), {}, {}, .5, .8, NOW.timestamp()), cluster(down=("node-a",)))
+    assert r.pick(r.DEFAULTS, found[0]["signals"])[0]["id"] == "node"
     for fault, (want, scenes) in CASES.items():
         for scene in scenes:
             assert diagnose(**scene) == want, (fault, scene, diagnose(**scene))
