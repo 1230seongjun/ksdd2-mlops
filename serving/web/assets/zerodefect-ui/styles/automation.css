@@ -91,3 +91,17 @@
   margin-top: 24px;
   margin-bottom: 14px;
 }
+
+#panel-automation .op-scroll { max-height:58vh; overflow:auto; margin-top:14px; font-variant-numeric:tabular-nums }
+#panel-automation .op-log { border-collapse:separate; border-spacing:0; font-size:14px }
+#panel-automation .op-log th { position:sticky; top:0; background:#f1f4fb; color:#455572; z-index:1 }
+#panel-automation .op-log :is(th,td) { padding:12px 14px; text-align:left; vertical-align:middle }
+#panel-automation .op-log th:first-child { border-radius:10px 0 0 0 }
+#panel-automation .op-log th:last-child { border-radius:0 10px 0 0 }
+#panel-automation .op-log small { display:block; opacity:.72; margin-top:3px; font-size:12px }
+#panel-automation .op-log tbody tr:hover { background:var(--op-tint) }
+#panel-automation .op-log .op-desc { white-space:normal; min-width:200px; overflow-wrap:anywhere }
+#panel-automation .op-restored { background:#e5eeff; color:#2252b9 }
+#panel-automation .op-count, #panel-automation .op-foot { font-size:13px; opacity:.82 }
+#panel-automation .op-foot { text-align:center; padding-top:14px }
+#panel-automation .op-row [hidden] { display:none }
