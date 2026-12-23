@@ -262,7 +262,7 @@ window.ZeroDefectMonitorPanels = (() => {
     if (k8sOn(d.k8s)) {
       return d.k8s.pods.filter(p => area === 'all' || area === 'node' || AREA_MATCH[area]?.test(p.app || p.name)).map(p => ({
         id: p.name, group: p.app || p.name.replace(/-[a-z0-9]+-[a-z0-9]+$/, ''), kind: 'Pod',
-        st: p.health === 'running' ? 'ok' : ['crashloop', 'failed'].includes(p.health) ? 'fault' : 'warn',
+        st: ['running', 'succeeded'].includes(p.health) ? 'ok' : ['crashloop', 'failed'].includes(p.health) ? 'fault' : 'warn',
         lines: [`${p.namespace || ''} · 노드 ${p.node || '미배치'}`, `${p.health} · 재시작 ${p.restarts ?? 0}회${p.last_terminated_reason ? ` · 직전 종료 ${p.last_terminated_reason}` : ''}`]}));
     }
     return (d.overview?.prometheus?.targets || []).filter(t => area === 'all' || AREA_MATCH[area]?.test(t.component || t.job || '')).map(t => ({
