@@ -1,6 +1,6 @@
-"""[LLM 도우미] 질문 → 볼 곳 (패널 키 · 선택 상태 · 근거 주제). LLM 을 부르기 전에 규칙으로 정한다 (빠르고 늘 같은 결과).
+"""[LLM 도우미] 질문 → 근거 주제와 대상. LLM 을 부르기 전에 규칙으로 정한다 (빠르고 늘 같은 결과).
 
-- 패널 키는 docs/monitoring-panel-contract.md 의 목록과 같다. 화면에 그 키가 등록되지 않았으면 화면은 아무것도 띄우지 않는다.
+- 자리 이름(anchors)은 분석 LLM 탭의 그림(llm-visual.js)이 data-anchor 로 단 이름과 같다 (docs/monitoring-panel-contract.md).
 - 주제(topics)는 routes/llm.py 가 모을 근거다. 질문과 관계있는 것만 모아 LLM 입력을 줄인다. 맞는 규칙이 없으면 지금처럼 전부.
 - 작업자는 생산라인 주제만 (파이프라인 · 장애 · 서버 자원 · 재학습은 관리자만, routes/llm.py 와 같은 기준).
 - 표준 라이브러리만 쓴다 (serving/tests 에서 바로 시험).
@@ -14,25 +14,22 @@ from functools import lru_cache
 log = logging.getLogger("llm.focus")
 
 PODS = r"파드|pod|재시작|crash"
-# (패널 키, 고정 선택, 근거 주제, 질문 키워드). 위에서부터 맞는 것을 모두 고른다. 키 · area 는 화면이 등록한 값
-# (monitor-panels.js · noc.js · retrain-pipeline.js · model-deploy.js)
+TRIAL = r"카나리|운영\s*반영|반영\s*(?:해|할|하)|모델\s*배포|시험\s*서버|새\s*모델|되돌리"   # 새 모델 비교 창을 여는 질문
+# (근거 주제, 질문 키워드). 맞는 것을 모두 고른다
 RULES = (
-    ("production-quality-trend", {}, "lines", r"불량"),
-    ("production-pending", {}, "lines", r"판정|재검토|미분류|검토\s*대기"),
-    ("infra-pipeline", {}, "risk", r"큐|queue|대기열|처리\s*대기|지연|느려|느림|처리량|병목|적체"),
-    ("infra-overview", {"area": "node"}, "resources", r"메모리|cpu|노드|node|자원|리소스|worker|워커|gpu|서버"),
-    ("infra-overview", {"area": "store"}, "resources", r"저장|디스크|disk|용량|스토리지|pvc?\b|볼륨"),
-    ("infra-overview", {"area": "node"}, "resources", PODS),
-    ("infra-incidents", {}, "risk", r"장애|고장|복구|incident"),
-    ("model-deploy", {}, "training", r"카나리|운영\s*반영|반영\s*(?:해|할|하)|모델\s*배포|시험\s*서버|새\s*모델|되돌리"),
-    ("retrain-flow", {}, "training", r"재학습|학습|후보"),
-    ("production-kpi", {}, "lines", r"(?:정상|양품|검사|생산)\s*(?:제품|품)?\s*(?:개수|갯수|건수|수량|량|몇)"),
+    ("lines", r"불량"),
+    ("lines", r"판정|재검토|미분류|검토\s*대기"),
+    ("risk", r"큐|queue|대기열|처리\s*대기|지연|느려|느림|처리량|병목|적체"),
+    ("resources", r"메모리|cpu|노드|node|자원|리소스|worker|워커|gpu|서버"),
+    ("resources", r"저장|디스크|disk|용량|스토리지|pvc?\b|볼륨"),
+    ("resources", PODS),
+    ("risk", r"장애|고장|복구|incident"),
+    ("training", TRIAL),
+    ("training", r"재학습|학습|후보"),
+    ("lines", r"(?:정상|양품|검사|생산)\s*(?:제품|품)?\s*(?:개수|갯수|건수|수량|량|몇)"),
     # '파이프라인' · '온라인' · 'pipeline' 은 생산라인이 아니다. 'line 파드' 는 워크로드 이름
-    ("production-process", {}, "lines", r"(?<![온프])라인|(?<![a-z])line(?![a-z]|\s*(?:파드|pod|서버))|생산|공정|검사\s*흐름"),
+    ("lines", r"(?<![온프])라인|(?<![a-z])line(?![a-z]|\s*(?:파드|pod|서버))|생산|공정|검사\s*흐름"),
 )
-# 화면 버튼(주제 질문)이 볼 곳
-TOPIC_PANELS = {"risk": (("infra-incidents", {}), ("infra-pipeline", {})), "lines": (("production-kpi", {}), ("production-process", {})),
-                "resources": (("infra-overview", {"area": "node"}),)}
 ALL_TOPICS = ("risk", "lines", "resources")
 
 # '라인 5개' 처럼 세는 말이 붙은 숫자는 라인 번호가 아니다
@@ -54,7 +51,7 @@ def line_of(q: str) -> str | None:
 # ---------------------------------------------------------------- 질문 속 대상 찾기 (노드 · 워크로드 · 파드 · PVC)
 # 이름 규칙을 코드에 두지 않는다. 쿠버네티스에서 읽은 실제 이름과 사람이 적은 별칭(annotation)으로만 찾는다.
 
-TARGET_AREAS = {"node": "node", "workload": "node", "pod": "node", "pvc": "store"}   # 대상 종류 → infra-overview 의 영역
+TARGET_KINDS = ("node", "workload", "pod", "pvc")
 GENERIC_WORDS = {"line", "node", "pod", "worker"}   # 현장에서 다른 뜻으로 쓰는 말. 같은 이름의 워크로드는 '파드'를 함께 물을 때만 고른다
 
 
@@ -62,6 +59,18 @@ def _pattern(word: str) -> re.Pattern:
     """이름 하나가 통째로 나올 때만 맞는다: 'llm' 은 'llm-api' 에 맞지 않고, 'llm이' 처럼 조사가 붙은 것은 맞는다."""
     body = r"\s*".join(map(re.escape, word.lower().split()))
     return re.compile(rf"(?<![a-z0-9가-힣])(?<![a-z0-9][-.]){body}(?![a-z0-9]|[-.][a-z0-9])")
+
+
+# 번호로 부르는 노드: '워커 1번' · '1번 워커' · 'worker 1'. 역할과 번호는 실제 노드 이름의 끝(…-worker-01)에서 읽는다
+NUMBERED = re.compile(r"(?:^|-)([a-z]+)-?0*(\d+)$")
+SPOKEN = {"worker": "워커", "control": "컨트롤", "master": "마스터", "node": "노드"}
+
+
+def _numbered(role: str, number: str) -> re.Pattern:
+    """'워커 3개' 처럼 세는 말이 붙은 숫자는 번호가 아니다."""
+    words = "|".join(re.escape(w) for w in (role, SPOKEN.get(role)) if w)
+    return re.compile(rf"(?<![a-z0-9가-힣])(?<![a-z0-9][-.])(?:{words})\s*(?:노드\s*)?-?\s*0*{number}(?!\d|\s*(?:개|대|건|분|시간|%)|[-.]?[a-z0-9])(?:\s*(?:번|호))?"
+                      rf"|(?<![\d.-])0*{number}\s*(?:번|호)\s*(?:{words})(?![a-z0-9])")
 
 
 @lru_cache(maxsize=4)
@@ -77,6 +86,11 @@ def _table(nodes: tuple, workloads: tuple, pvcs: tuple) -> tuple:
         short = base.split("-", 1)[-1]
         if len(bases) > 1 and len(heads) == 1 and "-" in short:   # 모든 노드가 같은 머리말로 시작하면 뗀 이름도 받는다
             add("node", short, name)
+    numbered: dict[tuple[str, str], set[str]] = {}
+    for name, base in bases.items():
+        if m := NUMBERED.search(base.lower()):
+            for role in {m[1], "node"}:
+                numbered.setdefault((role, m[2]), set()).add(name)
     for name, aliases in workloads:
         for word in (name, *aliases):
             add("workload", word, name)
@@ -85,7 +99,9 @@ def _table(nodes: tuple, workloads: tuple, pvcs: tuple) -> tuple:
     for (kind, word), names in words.items():
         if len(names) > 1:
             log.warning("같은 이름 · 별칭이 여러 대상에 있어 고르지 않음: %s '%s' → %s", kind, word, ", ".join(sorted(names)))
-    return tuple((_pattern(word), kind, name) for (kind, word), names in words.items() for name in sorted(names))
+    # '노드 1번' 이 여럿이면(worker-01 · gpu-01) targets_of 가 고르지 않는다
+    return (*((_pattern(word), kind, name) for (kind, word), names in words.items() for name in sorted(names)),
+            *((_numbered(*key), "node", name) for key, names in numbered.items() for name in sorted(names)))
 
 
 def targets_of(question: str, inventory: dict) -> tuple[dict[str, str], list[str]]:
@@ -107,7 +123,7 @@ def targets_of(question: str, inventory: dict) -> tuple[dict[str, str], list[str
     hits = [h for h in hits if not any(inside(h[0], other[0]) for other in hits)]
 
     found, matched = {}, []
-    for kind in TARGET_AREAS:
+    for kind in TARGET_KINDS:
         names = {name for _, k, name in hits if k == kind}
         if len(names) == 1:
             found[kind] = names.pop()
@@ -139,26 +155,6 @@ def _room_text(usages: list[dict], limits: dict | None) -> str | None:
     used_cpu, used_memory = sum(u["cpu_cores"] for u in usages), sum(u["memory_bytes"] for u in usages)
     return (f"CPU {max(0, cpu - used_cpu):.2f}코어 남음 (제한 {cpu:g}코어의 {used_cpu / cpu * 100:.0f}% 사용) · "
             f"메모리 {max(0, memory - used_memory) / 2**30:.1f}GiB 남음 (제한 {memory / 2**30:.1f}GiB의 {used_memory / memory * 100:.0f}% 사용)")
-
-
-def target_usage(targets: dict[str, str], inventory: dict, usage: dict) -> dict | None:
-    """질문이 가리킨 노드 · 워크로드의 CPU · 메모리 사용률 그림 값. 분모(노드 용량 · 파드 제한)가 없으면 None."""
-    pick = lambda key, name: next((x for x in inventory.get(key) or [] if x["name"] == name), None)   # noqa: E731
-    if "node" in targets:
-        rows = [r for r in node_rows(inventory, usage, targets["node"]) if r["state"] == "down" or None not in (r["cpu"], r["memory"])]
-        return {"kind": "nodes", "limit": USAGE_WARN * 100, "basis": "노드 용량", "rows": rows} if rows else None
-    if workload := pick("workloads", targets.get("workload")):
-        name, limits = workload["name"], workload.get("limits") or {}
-        names = [p["name"] for p in inventory.get("pods") or [] if _belongs(p, name) and ("pod" not in targets or p["name"] == targets["pod"])]
-        usages = [u for n in names if (u := (usage.get("pods") or {}).get(n))]
-        pairs = [(sum(u[key] for u in usages) if usages else None, (limits.get(limit) or 0) * len(usages))
-                 for key, limit in (("cpu_cores", "cpu"), ("memory_bytes", "memory"))]
-    else:
-        return None
-    if any(used is None or not total for used, total in pairs):
-        return None
-    cpu, memory = (used / total * 100 for used, total in pairs)
-    return {"kind": "nodes", "limit": USAGE_WARN * 100, "basis": "파드 제한", "rows": [{"name": name, "cpu": cpu, "memory": memory}]}
 
 
 def _belongs(pod: dict, workload: str) -> bool:
@@ -225,7 +221,7 @@ def target_facts(targets: dict[str, str], inventory: dict, usage: dict) -> tuple
 
 
 def node_rows(inventory: dict, usage: dict, only: str | None = None) -> list[dict]:
-    """노드 그림의 줄: 켜짐 여부 + CPU · 메모리. 값을 못 읽은 노드도 빼지 않는다 (꺼진 노드가 그림에서 사라지지 않게). 문제 있는 노드가 먼저."""
+    """노드의 켜짐 여부 + CPU · 메모리. 값을 못 읽은 노드도 빼지 않는다 (꺼진 노드가 사라지지 않게). 문제 있는 노드가 먼저."""
     rows, used = [], usage.get("nodes") or {}
     for n in inventory.get("nodes") or []:
         if only and n["name"] != only:
@@ -315,9 +311,9 @@ def log_clues(result: dict, hide) -> list[str]:
 def target_anchors(label: str, targets: dict[str, str], inventory: dict) -> list[str]:
     """대상 근거(target_facts)의 이름 → 자리 후보. 화면은 앞에서부터 실제로 있는 것 하나를 쓴다."""
     if label.endswith(" 볼륨"):
-        return ["area.store"]
+        return [f"pvc.{targets['pvc']}", "area.store"]
     if "node" in targets and label.startswith(f"{targets['node'].split('.')[0]} "):
-        return ["area.node"]
+        return [f"node.{targets['node']}", "area.node"]
     if "pod" in targets:
         return [f"instance.{targets['pod']}", "area.node"]
     if "workload" not in targets:
@@ -332,6 +328,12 @@ RUN_LABEL = {"queued": "대기 중", "running": "진행 중", "succeeded": "완�
 STEP_LABEL = {"pending": "대기", "waiting": "기다리는 중", "running": "진행 중", "succeeded": "완료", "failed": "실패", "skipped": "건너뜀"}
 RUN_KIND = {"daily": "일별", "weekly": "주별"}
 ADDED = re.compile(r"작업자 확정 (\d+)장")
+
+
+def _run_name(run: dict) -> str:
+    """재학습 탭과 같은 이름 (retrain_schedule.run_label): 사람이 버튼으로 시작한 학습은 '직접 실행 (일별)'."""
+    kind = RUN_KIND[run["kind"]]
+    return f"직접 실행 ({kind})" if run.get("trigger") == "manual" else kind
 
 
 def _when(value: datetime | None) -> str:
@@ -370,23 +372,22 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
     run = next((r for r in runs if r["status"] in ("queued", "running")), None) or (runs[0] if runs else None)
     if run:
         steps = {s["key"]: s for s in run["steps"]}
-        name, state = f"{RUN_KIND[run['kind']]} 학습 #{run['id']}", RUN_LABEL[run["status"]]
+        name, state = f"{_run_name(run)} 학습 #{run['id']}", RUN_LABEL[run["status"]]
         title = f"{name} {state}"
         busy = run["status"] in ("queued", "running")
         add("진행 중인 학습" if busy else "마지막 학습", f"{name} {state} · {_when(run['started_at'] if busy else run['finished_at'] or run['created_at'])}",
             "warn" if run["status"] == "failed" else "ok", ["train.last"], "주별은 새 후보를 만들고, 일별은 기록만 남김")
         step = lambda key: STEP_LABEL.get((steps.get(key) or {}).get("status"), "대기")   # noqa: E731
         bad = lambda *ks: "warn" if any((steps.get(k) or {}).get("status") == "failed" for k in ks) else "ok"   # noqa: E731
-        detail = (steps.get("data") or {}).get("detail")
-        added = [int(n) for line in (detail.get("anomaly") or [] if isinstance(detail, dict) else []) for n in ADDED.findall(line)]
-        add("학습 데이터", f"작업자 확정 {sum(added)}장 추가" if added else step("data"), bad("data"), ["train.data"], "작업자가 판정한 이미지를 더해 학습")
+        added = _added(run)
+        add("학습 데이터", f"작업자 확정 {added}장 추가" if added else step("data"), bad("data"), ["train.data"], "작업자가 판정한 이미지를 더해 학습")
         parts = [("이상 탐지", "anomaly"), *([("결함 분류", "classifier")] if run["kind"] == "weekly" else [])]
         add("모델 학습", " · ".join(f"{label} {step(key)}" for label, key in parts), bad(*(k for _, k in parts)), ["train.train"], "GPU 학습 서버에서 실행")
         if run["kind"] == "weekly":
             result = (steps.get("register") or {}).get("detail") or ""
             missed = "기준 미달" in result
             add("품질 검사", "기준 미달" if missed else "통과" if "후보 등록" in result else step("register"), "warn" if missed else "ok", ["train.quality"], "운영 모델과 점수를 비교")
-            add("새 후보", result or "아직 없음", "ok", ["train.cand", "train.candidate"], "등록만 됨. 운영 반영은 사람이 결정")
+            add("새 후보", result or "아직 없음", "ok", ["train.cand"], "등록만 됨. 운영 반영은 사람이 결정")
         else:
             notes.append("일별 학습은 새 후보를 만들지 않는다.")
         if run.get("message"):
@@ -394,18 +395,18 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
     else:
         add("마지막 학습", "기록 없음", "ok", ["train.last"])
     upcoming = next_schedule(schedules, now)
-    add("다음 자동 학습", f"{_when(upcoming[0])} ({upcoming[1]})" if upcoming else "꺼짐", "ok", ["train.next"], "재학습 탭의 자동 학습 일정")
+    add("다음 자동 학습", f"{_when(upcoming[0])} ({upcoming[1]})" if upcoming else "꺼짐", "ok", ["train.runs"], "재학습 탭의 자동 학습 일정")
 
     last = rollouts[0] if rollouts else None
     if last is None:
-        add("모델 배포", "기록 없음", "ok", ["deploy.test"])
+        add("모델 배포", "기록 없음", "ok", ["deploy.trial"])
         notes.append(NO_TRIAL)
         return facts, notes, title
     new = "from" if last["status"] in ("canary", "aborted") else "to"
-    add("운영 모델", _pair(last[f"detector_{new}"], last[f"classifier_{new}"]), "ok", ["deploy.stable", "train.champion"], "마지막 배포 기록 기준")
+    add("운영 모델", _pair(last[f"detector_{new}"], last[f"classifier_{new}"]), "ok", ["deploy.trial"], "마지막 배포 기록 기준")
     if last["status"] != "canary":
         label = {"promoted": "운영에 반영함", "aborted": "반영하지 않음", "rolled_back": "이전 모델로 되돌림"}[last["status"]]
-        add("마지막 모델 배포", f"{label} · {_when(last['finished_at'] or last['started_at'])}", "ok", ["deploy.prod"])
+        add("마지막 모델 배포", f"{label} · {_when(last['finished_at'] or last['started_at'])}", "ok", ["deploy.trial"])
         if last.get("reason"):
             notes.append(f"배포 사유: {last['reason'][:160]}")
         notes.append(NO_TRIAL)
@@ -414,24 +415,20 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
     waiting = (last.get("result") or {}).get("verdict") == "passed"
     left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0
     title = "새 모델 운영 반영 대기" if waiting else "새 모델 시험 중"
-    add("시험 중인 모델", _pair(last["detector_to"], last["classifier_to"]), "ok", ["deploy.test"], "시험 서버 1대만 이 모델로 검사")
+    add("시험 중인 모델", _pair(last["detector_to"], last["classifier_to"]), "ok", ["deploy.trial"], "시험 서버 1대만 이 모델로 검사")
     add("시험 비교", "기준 통과. 사람이 운영 반영을 결정할 차례" if waiting else f"판단까지 약 {max(0, left):.0f}분", "ok",
-        ["deploy.human"] if waiting else ["deploy.cmp"], "기준을 통과해도 자동으로 바뀌지 않음")
+        ["train.deploy"] if waiting else ["deploy.trial"], "기준을 통과해도 자동으로 바뀌지 않음")
     if live:
         result, reasons = live
         rules, model = result["rules"], (result.get("models") or {}).get(result["compared_by"]) or {}
         test, stable = model.get("canary") or {}, model.get("stable") or {}
         need, short = rules["min_samples"], min(test.get("samples") or 0, stable.get("samples") or 0) < rules["min_samples"]
-        add("시험 서버 검사 수", f"{test.get('samples') or 0}건 (운영 서버 {stable.get('samples') or 0}건)", "warn" if short else "ok", ["deploy.samples"], f"판단하려면 각각 최소 {need}건")
+        add("시험 서버 검사 수", f"{test.get('samples') or 0}건 (운영 서버 {stable.get('samples') or 0}건)", "warn" if short else "ok", ["deploy.trial"], f"판단하려면 각각 최소 {need}건")
         if test.get("defect_rate") is not None and stable.get("defect_rate") is not None:
             change = test["defect_rate"] - stable["defect_rate"]
             over = change > rules["max_defect_rise"] or -change > rules["max_defect_drop"]
             add("불량 판정 비율 차이", f"{change * 100:+.1f}%p (시험 {test['defect_rate'] * 100:.1f}% · 운영 {stable['defect_rate'] * 100:.1f}%)", "warn" if over and not short else "ok",
-                ["deploy.defect"], f"허용 +{rules['max_defect_rise'] * 100:.0f}%p / -{rules['max_defect_drop'] * 100:.0f}%p")
-        if test.get("latency_ms") and stable.get("latency_ms"):
-            ratio = test["latency_ms"] / stable["latency_ms"]
-            add("평균 검사 시간", f"시험 {test['latency_ms']:.0f}ms · 운영 {stable['latency_ms']:.0f}ms", "warn" if ratio > rules["max_latency_ratio"] else "ok",
-                ["deploy.latency"], f"운영의 {ratio:.2f}배. {rules['max_latency_ratio']:g}배까지 허용")
+                ["deploy.trial"], f"허용 +{rules['max_defect_rise'] * 100:.0f}%p / -{rules['max_defect_drop'] * 100:.0f}%p")
         if not waiting:
             notes += [f"아직 기준에 못 미친 점: {r}" for r in reasons[:3]] or ["지금까지는 모든 비교 기준 안에 있다."]
     notes.append("운영 반영은 사람이 재학습 탭의 모델 배포 화면에서 결정한다. 대신 결정하지 않는다.")
@@ -439,44 +436,67 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
 
 
 STEP_STATE = {"succeeded": "done", "failed": "hit", "running": "now"}
+LEVEL_OF_RUN = {"succeeded": "ok", "failed": "warn"}
 
 
-def training_visuals(runs: list[dict], rollouts: list[dict], live: tuple[dict, list[str]] | None, now: datetime) -> dict[str, dict]:
-    """재학습 단계 그림(steps)과 새 모델 시험 그림(trial)의 값. 인자는 training_facts 와 같다."""
-    out: dict[str, dict] = {}
+def _added(run: dict) -> int:
+    """학습에 더한 작업자 확정 이미지 수."""
+    detail = next((s.get("detail") for s in run["steps"] if s["key"] == "data"), None)
+    return sum(int(n) for line in (detail.get("anomaly") or [] if isinstance(detail, dict) else []) for n in ADDED.findall(line))
+
+
+def _run_at(run: dict) -> datetime | None:
+    return run["started_at"] if run["status"] in ("queued", "running") else run["finished_at"] or run["created_at"]
+
+
+def training_map(runs: list[dict], schedules: list[dict], now: datetime) -> dict:
+    """한 장 그림의 재학습 칸: 마지막(진행 중이면 그) 학습의 단계 + 일별 · 주별 · 직접 실행의 마지막 상태. runs 는 최근 것부터."""
     run = next((r for r in runs if r["status"] in ("queued", "running")), None) or (runs[0] if runs else None)
-    if run:
-        steps = {s["key"]: s for s in run["steps"]}
-        status = lambda key: (steps.get(key) or {}).get("status")   # noqa: E731
-        weekly, busy = run["kind"] == "weekly", run["status"] in ("queued", "running")
-        parts = [status(k) for k in ("anomaly", *(("classifier",) if weekly else ()))]
-        train = next((s for s in ("failed", "running") if s in parts), "succeeded" if all(p == "succeeded" for p in parts) else None)
-        rows = [("데이터", STEP_STATE.get(status("data"), "wait"), ""), ("학습", STEP_STATE.get(train, "wait"), "")]
-        if weekly:
-            result = str((steps.get("register") or {}).get("detail") or "")
-            missed, added = "기준 미달" in result, "후보 등록" in result
-            rows += [("품질 검사", "hit" if missed else "done" if added else STEP_STATE.get(status("register"), "wait"), "기준 미달" if missed else "통과" if added else ""),
-                     ("새 후보", "done" if added else "wait", "등록됨" if added else ""), ("운영 반영", "wait", "사람이 결정")]
-        out["steps"] = {"kind": "steps", "tone": "warn" if run["status"] == "failed" else "ok" if run["status"] == "succeeded" else "none",
-                        "title": f"{RUN_KIND[run['kind']]} 학습 {RUN_LABEL[run['status']]}",
-                        "sub": _when(run["started_at"] if busy else run["finished_at"] or run["created_at"]) or "",
-                        "rows": [{"label": label, "state": state, "note": note} for label, state, note in rows]}
+    kinds = [("일별", lambda r: r["trigger"] != "manual" and r["kind"] == "daily"), ("주별", lambda r: r["trigger"] != "manual" and r["kind"] == "weekly"), ("직접 실행", lambda r: r["trigger"] == "manual")]
+    rows = []
+    for name, match in kinds:
+        last = next((r for r in runs if match(r)), None)
+        rows.append({"name": name, "level": LEVEL_OF_RUN.get(last["status"], "none") if last else "none",
+                     "last": f"{_when(_run_at(last))} {RUN_LABEL[last['status']]}" if last else "기록 없음"})
+    upcoming = next_schedule(schedules, now)
+    out = {"title": "재학습 기록 없음", "when": "", "level": "none", "steps": [], "runs": rows,
+           "next": f"{_when(upcoming[0])} ({upcoming[1]})" if upcoming else "꺼짐"}
+    if not run:
+        return out
+    steps = {s["key"]: s for s in run["steps"]}
+    status = lambda key: (steps.get(key) or {}).get("status")   # noqa: E731
+    weekly = run["kind"] == "weekly"
+    parts = [status(k) for k in ("anomaly", *(("classifier",) if weekly else ()))]
+    train = next((s for s in ("failed", "running") if s in parts), "succeeded" if all(p == "succeeded" for p in parts) else None)
+    added = _added(run)
+    out["steps"] = [("train.data", "데이터", STEP_STATE.get(status("data"), "wait"), f"{added}장 추가" if added else ""),
+                    ("train.train", "학습", STEP_STATE.get(train, "wait"), "")]
+    if weekly:
+        result = str((steps.get("register") or {}).get("detail") or "")
+        missed, made = "기준 미달" in result, "후보 등록" in result
+        out["steps"] += [("train.quality", "품질 검사", "hit" if missed else "done" if made else STEP_STATE.get(status("register"), "wait"), "기준 미달" if missed else "통과" if made else ""),
+                         ("train.cand", "새 후보", "done" if made else "wait", " · ".join(re.findall(r"v\d+(?= 후보 등록)", result))),
+                         ("train.deploy", "운영 반영", "wait", "사람이 결정")]
+    out["steps"] = [dict(zip(("anchor", "label", "state", "note"), s)) for s in out["steps"]]
+    return out | {"title": f"{_run_name(run)} 학습 {RUN_LABEL[run['status']]}", "when": _when(_run_at(run)), "level": LEVEL_OF_RUN.get(run["status"], "ok")}
+
+
+def trial_visual(rollouts: list[dict], live: tuple[dict, list[str]] | None, now: datetime) -> dict | None:
+    """새 모델 시험의 비교 값 (자세한 설명 창 · 그림의 시험 칸). 시험 중이 아니면 None."""
     last = rollouts[0] if rollouts else None
-    if not last or last["status"] != "canary":
-        out["trial"] = {"kind": "trial", "state": "none"}
-    elif live:
-        result = live[0]
-        model = (result.get("models") or {}).get(result["compared_by"]) or {}
-        test, stable, need = model.get("canary") or {}, model.get("stable") or {}, result["rules"]["min_samples"]
-        samples = min(test.get("samples") or 0, stable.get("samples") or 0)
-        waiting = (last.get("result") or {}).get("verdict") == "passed"
-        rows = [{"label": label, "test": test[key] * scale, "stable": stable[key] * scale, "unit": unit}
-                for label, key, scale, unit in (("불량 판정 비율", "defect_rate", 100, "%"), ("평균 검사 시간", "latency_ms", 1, "ms"))
-                if test.get(key) is not None and stable.get(key) is not None]
-        left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0
-        out["trial"] = {"kind": "trial", "state": "passed" if waiting else "short" if samples < need else "running",
-                        "samples": samples, "need": need, "left": round(max(0, left)), "rows": rows}
-    return out
+    if not last or last["status"] != "canary" or not live:
+        return None
+    result = live[0]
+    model = (result.get("models") or {}).get(result["compared_by"]) or {}
+    test, stable, need = model.get("canary") or {}, model.get("stable") or {}, result["rules"]["min_samples"]
+    samples = min(test.get("samples") or 0, stable.get("samples") or 0)
+    waiting = (last.get("result") or {}).get("verdict") == "passed"
+    rows = [{"label": label, "test": test[key] * scale, "stable": stable[key] * scale, "unit": unit}
+            for label, key, scale, unit in (("불량 판정 비율", "defect_rate", 100, "%"),)
+            if test.get(key) is not None and stable.get(key) is not None]
+    left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0
+    return {"kind": "trial", "state": "passed" if waiting else "short" if samples < need else "running",
+            "samples": samples, "need": need, "left": round(max(0, left)), "rows": rows}
 
 
 def estimate_tokens(text: str) -> int:
@@ -484,63 +504,39 @@ def estimate_tokens(text: str) -> int:
     return int(sum(1 if "가" <= ch <= "힣" or ch.isdigit() else 0.5 for ch in text)) + 1
 
 
-def crop(panels: list[dict], q: str, lines: list[str]) -> list[dict]:
-    """패널마다 질문에 필요한 조각(parts)만 고른다. 조각 이름은 docs/monitoring-panel-contract.md 2.3"""
-    for p in panels:
-        if p["key"] == "production-process":
-            p["parts"] = ["lines"] if lines or re.search(r"라인|line", q) else ["flow"]
-            if lines and p["parts"] == ["lines"]:
-                p["selection"]["lines"] = lines
-        elif p["key"] == "infra-overview":
-            asks_pods = {"workload", "pod"} & p["selection"].keys() or re.search(PODS, q)
-            p["parts"] = ["values", "pods"] if asks_pods and p["selection"].get("area") == "node" else ["values"]
-        elif p["key"] in ("infra-pipeline", "infra-incidents"):
-            p["parts"] = ["stage"] if p["key"] == "infra-pipeline" else ["facts"]
-    return panels
+# '어디?' · '왜?' · '그럼 몇 개야?' 처럼 그것만으로는 무엇을 묻는지 알 수 없는 짧은 질문
+FOLLOW_UP = re.compile(r"(?:그럼|그러면|그래서|근데|그게|그거|그건|이게|이거|이건)?\s*(?:어디|언제|왜|뭐|뭔|무엇|누구|어느|어떤|어떻게|얼마|몇|자세히|이유|원인|더(?=\s|$|\?))")
+OWN_SUBJECT = re.compile(r"문제|에러|오류|장애|고장|이상")   # '뭐가 문제야?' 는 그 자체로 온전한 질문이다
+
+
+def follows(question: str, found: dict) -> bool:
+    """직전 질문에 이어 묻는 말인지. 대상 · 라인 · 키워드가 하나라도 있으면 새 질문으로 본다."""
+    q = question.strip().lower()
+    return (len(q) <= 15 and not (found["matched"] or found["targets"] or found["lines"])
+            and FOLLOW_UP.match(q) is not None and not OWN_SUBJECT.search(q))
 
 
 def focus(question: str, *, admin: bool, topic: str | None = None, inventory: dict | None = None) -> dict:
-    """{"panels": [{"key", "selection"}], "topics": [...], "line": 코드 | None, "lines": [질문 속 라인], "matched": [질문에서 맞은 말], "targets": {종류: 이름}}
-    inventory: monitoring.inventory() 결과 (관리자 질문만). 실제 이름과 맞춰 대상을 고른다."""
+    """{"topics": [...], "line": 코드 | None, "lines": [질문 속 라인], "matched": [질문에서 맞은 말], "targets": {종류: 이름}, "trial": 새 모델 반영을 물었는지}
+    inventory: k8s_inventory.collect_inventory() 결과 (관리자 질문만). 실제 이름과 맞춰 대상을 고른다."""
     if topic:   # 화면 버튼: 주제가 이미 정해졌다
-        panels = [{"key": k, "selection": dict(s)} for k, s in TOPIC_PANELS[topic]]
-        return {"panels": crop(panels, "라인", []), "topics": [topic], "line": None, "lines": [], "matched": [], "targets": {}}
+        return {"topics": [topic], "line": None, "lines": [], "matched": [], "targets": {}, "trial": False}
     q = question.lower()
     line, lines = line_of(q), lines_of(q)
     targets, words = targets_of(question, inventory) if admin and inventory else ({}, [])
     for word in words:   # '모델 서버' 의 '서버' 처럼 이름에 든 말은 키워드로 다시 세지 않는다
         q = q.replace(word, " ")
-    panels, topics, matched = [], [], []
-
-    def pick(key: str, selection: dict) -> dict:
-        """같은 패널 · 같은 영역은 한 번만 넣는다. 선택을 더할 수 있게 그 패널의 선택을 돌려준다."""
-        for p in panels:
-            if p["key"] == key and p["selection"].get("area") == selection.get("area"):
-                return p["selection"]
-        panels.append({"key": key, "selection": dict(selection)})
-        return panels[-1]["selection"]
-
-    if line:
-        pick("production-process", {"line": line})
-        topics.append("lines")
-    for key, fixed, subject, pattern in RULES:
+    topics, matched = ["lines"] if line else [], []
+    for subject, pattern in RULES:
         m = re.search(pattern, q)
         if not m or (subject != "lines" and not admin):
             continue
-        pick(key, {**fixed, **({"line": line} if line and subject == "lines" else {})})
         matched.append(m.group(0))
         if subject not in topics:
             topics.append(subject)
-    for kind, name in targets.items():
-        selection = pick("infra-overview", {"area": TARGET_AREAS[kind]})   # 키워드 없이 이름만 물어도 그 대상이 있는 패널을 고른다
-        selection[kind] = name
-        if kind == "pod":
-            selection["instance"] = name   # 패널이 그 파드를 눌린 상태로 보여 준다
-        if "resources" not in topics:
-            topics.append("resources")
-    if line and len(panels) == 1:   # 라인 하나만 물으면 그 라인의 추세를 같이 본다
-        pick("production-quality-trend", {"line": line})
+    if targets and "resources" not in topics:   # 키워드 없이 이름만 물어도 그 대상의 상태를 모은다
+        topics.append("resources")
     matched += [w for w in words if w not in matched]
     if not topics:
         topics = list(ALL_TOPICS) if admin else ["lines"]
-    return {"panels": crop(panels, question.lower(), lines), "topics": topics, "line": line, "lines": lines, "matched": matched, "targets": targets}
+    return {"topics": topics, "line": line, "lines": lines, "matched": matched, "targets": targets, "trial": admin and re.search(TRIAL, q) is not None}

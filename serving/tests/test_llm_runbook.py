@@ -1,12 +1,12 @@
-"""runbook 고치기 규칙 (serving/api/llm_runbook.py): 합치기, 저장 값 확인, 로그 문구로 고르기, 장애 주입마다 맞는 항목이 나오는지."""
+"""runbook 고치기 규칙 (serving/api/llm/runbook.py): 합치기, 저장 값 확인, 로그 문구로 고르기, 장애 주입마다 맞는 항목이 나오는지."""
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "serving/api"), str(ROOT / "serving/tests")]
 
-import llm_diagnose as d  # noqa: E402
-import llm_runbook as r  # noqa: E402
+from llm import diagnose as d  # noqa: E402
+from llm import runbook as r  # noqa: E402
 from chaos_engine import FAULTS  # noqa: E402
 from observability import build_pipeline  # noqa: E402
 from test_llm_diagnose import NOW, cluster, firing, load, pod  # noqa: E402
@@ -115,7 +115,10 @@ CASES = {
 
 
 def test_every_injected_fault_has_a_runbook_item():
-    assert set(CASES) == set(FAULTS), "장애 주입 종류가 바뀌면 runbook 도 맞춘다"
+    # defect(불량 증가)는 시스템 장애가 아니라 라인 품질, kubelet 은 노드 항목(아래 검사)이다
+    assert set(CASES) | {"defect", "kubelet"} == set(FAULTS), "장애 주입 종류가 바뀌면 runbook 도 맞춘다"
+    found = d.group(d.find(cluster(down=("node-a",)), {}, {}, .5, .8, NOW.timestamp()), cluster(down=("node-a",)))
+    assert r.pick(r.DEFAULTS, found[0]["signals"])[0]["id"] == "node"
     for fault, (want, scenes) in CASES.items():
         for scene in scenes:
             assert diagnose(**scene) == want, (fault, scene, diagnose(**scene))

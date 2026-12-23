@@ -1,0 +1,67 @@
+- name: Audit all eight nodes and the HA control plane
+  hosts: k8s_monitoring
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  check_mode: false
+  tasks:
+    - name: Reject a partial audit
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 8
+          - groups.control_all | length == 3
+          - groups.workers_all | length == 4
+          - groups.gpu_workers | length == 1
+      run_once: true
+    - name: Check nodes and etcd
+      delegate_to: "{{ groups.control[0] }}"
+      run_once: true
+      changed_when: false
+      register: audit
+      environment:
+        CP: "{{ groups.control_all | to_json }}"
+        NODES: "{{ groups.k8s_monitoring | to_json }}"
+        DOMAIN: "{{ node_domain }}"
+        GPU: "{{ groups.gpu_workers[0] }}"
+        LB: "{{ hostvars[groups.lb[0]].ansible_host }}"
+        API: "{{ control_plane_endpoint }}"
+        PORT: "{{ ha_api_port | string }}"
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import json,os,subprocess,sys
+        e=os.environ
+        cp=set(json.loads(e['CP']))
+        suffix='.'+e['DOMAIN']
+        names={n if n==e['GPU'] else n+suffix for n in json.loads(e['NODES'])}
+        controls={n+suffix for n in cp}
+        checks=[]
+        def check(label,ok):
+            print(('PASS ' if ok else 'FAIL ')+label,flush=True)
+            checks.append(ok)
+        def k(*args):
+            return subprocess.check_output(['kubectl','--kubeconfig=/etc/kubernetes/admin.conf',
+                '--server=https://'+e['LB']+':'+e['PORT'],'--tls-server-name='+e['API'],
+                '--request-timeout=15s',*args],text=True,timeout=25).strip()
+        nodes=json.loads(k('get','nodes','-o','json'))['items']
+        ready={n['metadata']['name'] for n in nodes if any(c['type']=='Ready' and c['status']=='True' for c in n['status']['conditions'])}
+        actual={n['metadata']['name'] for n in nodes if 'node-role.kubernetes.io/control-plane' in n['metadata']['labels']}
+        check('Control Plane {}/3'.format(len(ready & controls)),actual==controls and controls<=ready)
+        check('Worker {}/4'.format(len((names-controls-{e['GPU']}) & ready)),names-controls-{e['GPU']}<=ready)
+        check('GPU '+e['GPU'],e['GPU'] in ready)
+        check('Inventory matches cluster',names=={n['metadata']['name'] for n in nodes})
+        p='/etc/kubernetes/pki/etcd/'
+        def etcd(*args):
+            return k('-n','kube-system','exec','etcd-zd-control'+suffix,'--','etcdctl',
+                     '--endpoints=https://127.0.0.1:2379','--cacert='+p+'ca.crt',
+                     '--cert='+p+'healthcheck-client.crt','--key='+p+'healthcheck-client.key',*args)
+        members=json.loads(etcd('member','list','-w','json'))['members']
+        check('etcd voters',len(members)==3 and {m['name'] for m in members}==controls and not any(m.get('isLearner') for m in members))
+        health=json.loads(etcd('endpoint','health','--cluster','-w','json'))
+        check('etcd endpoints',len(health)==3 and all(h['health'] for h in health))
+        check('etcd alarms clear',not etcd('alarm','list'))
+        if not all(checks): sys.exit(1)
+        PY
+    - name: Report verified checks
+      ansible.builtin.debug:
+        var: audit.stdout_lines
+      run_once: true

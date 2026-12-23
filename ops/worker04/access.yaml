@@ -4,7 +4,7 @@ metadata: {namespace: stage, name: zd-worker04-session}
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["zd-worker04-session"]
+    resourceNames: ["zd-worker04-session", "zd-node-history"]
     verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

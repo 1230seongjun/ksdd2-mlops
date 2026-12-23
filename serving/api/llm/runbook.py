@@ -9,7 +9,7 @@ from pathlib import Path
 DEFAULTS = json.loads((Path(__file__).parent / "runbook.json").read_text(encoding="utf-8"))
 SYMPTOMS = {m for r in DEFAULTS if r.get("symptom_only") for m in r["match"]}   # 원인을 알려 주지 않는 신호. 원인 항목의 조건으로 쓰면 모든 재시작이 그 이름이 된다
 FIELDS = ("name", "match", "log", "cause", "steps", "checked")
-# 화면에서 고를 수 있는 신호 (llm_diagnose.find 가 만드는 값). 기본 항목이 없는 신호도 둔다: 새 항목을 만들 때 고를 수 있게
+# 화면에서 고를 수 있는 신호 (diagnose.find 가 만드는 값). 기본 항목이 없는 신호도 둔다: 새 항목을 만들 때 고를 수 있게
 # app:이름 = 그 워크로드의 파드가 부족한데 종료 이유가 없음 (파드 삭제 등). 목록에 없는 워크로드도 쓸 수 있다
 SIGNALS = {
     "app:model-server": "모델 서버 파드 부족", "app:inspection-consumer": "Consumer 파드 부족", "app:inspection-publisher": "Publisher 파드 부족",

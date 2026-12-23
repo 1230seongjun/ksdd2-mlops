@@ -1,4 +1,4 @@
-"""[분석 LLM 탭] runbook 보기 · 고치기 (관리자 전용). 항목을 합치고 고르는 규칙은 llm_runbook.py, 화면은 llm-runbook.js.
+"""[분석 LLM 탭] runbook 보기 · 고치기 (관리자 전용). 항목을 합치고 고르는 규칙은 llm/runbook.py, 화면은 llm-runbook.js.
 
 llm.py 가 자기 라우터에 붙이므로 api · llm-api 두 파드에 같이 들어간다. nginx 가 /api/llm/ 만 llm-api 로 보내므로 경로는 그 아래에 둔다.
 """
@@ -13,9 +13,9 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 import db
-import llm_runbook
 from deps import require_admin
-from llm_focus import KST
+from llm import runbook as llm_runbook
+from llm.focus import KST
 
 log = logging.getLogger("llm")
 router = APIRouter()

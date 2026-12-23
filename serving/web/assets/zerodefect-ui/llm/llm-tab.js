@@ -1,31 +1,31 @@
-// 분석 LLM 탭 (#panel-llm, 관리자): 질문 → 관련 화면을 띄우고, 답변의 번호(①)를 화면 위 그 자리에 표시한다 (조회 전용). 서버: routes/llm.py
-// 순서: POST /api/llm/analyze {cite: true} → focus(띄울 패널 · 번호 붙은 근거 · 그림 값) → delta(답 조각) → done
-// - 패널은 등록부(panel-registry.js)로 띄운다. 모니터링의 공정도 · 파이프라인은 복사가 아니라 실제 그림을 빌려 온다 (noc.js lend)
-// - 자리는 서버가 준 이름(facts[].anchors)을 패널 안의 data-anchor 에서 찾는다. 없으면 번호 없이 글 · 한눈에 보기 창으로만 보여 준다
-// - 패널은 질문에 필요한 조각(parts)만 보기 전용으로 띄운다. '한눈에 보기' 창의 그림은 llm-visual.js 가 서버 값으로 그린다
+// 분석 LLM 탭 (#panel-llm, 관리자): 왼쪽은 지금 상황 한 장 그림, 오른쪽은 질문. 답변의 번호(①)를 그림 위 그 자리에 표시한다 (조회 전용). 서버: routes/llm.py
+// 순서: POST /api/llm/analyze {cite: true} → focus(번호 붙은 근거 · 자세한 설명 값) → delta(답 조각) → done
+// - 그림(ZeroDefectMap)과 창의 그림(ZeroDefectVisual)은 llm-visual.js. 다른 탭의 화면을 빌려 오지 않는다. 더 자세한 값은 그 탭으로 옮기는 버튼으로
+// - 자리는 서버가 준 이름(facts[].anchors)을 그림의 data-anchor 에서 찾는다. 없으면 말풍선만 띄운다
+// - 번호를 누르면 말풍선(값 · 기준 · 1시간 추이). 창은 그림으로 못 보여 주는 에러 진단 · 새 모델 비교일 때만 연다
 // - 답변 번호는 나온 순서대로 1부터 다시 매긴다
 // session.js 의 LAZY.llm 이 탭을 처음 열 때 불러온다. 모양은 styles/llm-tab.css
 (() => {
   const lv = document.getElementById('panel-llm');
-  if (!lv || !window.ZeroDefectUI || !window.ZeroDefectPanels) return;
+  if (!lv || !window.ZeroDefectUI || !window.ZeroDefectMap) return;
   const {el} = ZeroDefectUI, $ = id => document.getElementById(id);
-  const view = $('lv-view'), wrap = $('lv-panels'), layer = $('lv-marks'), detail = $('lv-detail'), log = $('lv-log'), form = $('lv-form');
+  const view = $('lv-view'), wrap = $('lv-panels'), layer = $('lv-marks'), detail = $('lv-detail'), log = $('lv-log'), form = $('lv-form'), host = el('div', {className: 'lv-host'});
+  wrap.insertBefore(host, layer);
   const IDLE_MS = 75000;      // 답 조각 사이 최대 대기 (서버의 50초 제한보다 길게 → 서버가 이유를 먼저 보낸다)
-  const DETAIL_ROWS = 10;
-  const HOME = {panels: [{key: 'production-kpi'}, {key: 'production-process', parts: ['lines']}], marks: [], rows: []};   // 질문 전 · 관련 화면이 정해지지 않은 질문
-  const RETRAIN = ['retrain-flow', 'model-deploy'];
-  const LEVEL = {warn: '확인 필요', bad: '위험', unknown: '확인할 수 없는 값'};
+  const HOME = {marks: [], rows: []};   // 질문 전
   const wait = ms => new Promise(done => setTimeout(done, ms));
   const clock = seconds => new Date(seconds * 1000).toLocaleTimeString('ko-KR', {hour12: false, hour: '2-digit', minute: '2-digit'});
 
-  // cur = 지금 띄운 장면 {panels, marks: [{n: [번호], anchors: [자리 후보]}], rows, title, note}
-  let cur = null, live = [], turn = 0, hot = 0, busy = false, controller = new AbortController();
+  // cur = 지금 장면 {marks: [{n: [번호], anchors: [자리 후보]}], rows: 답변이 짚은 근거, visual, at}
+  let cur = null, turn = 0, hot = 0, busy = false, controller = new AbortController();
 
   // ---------------------------------------------------------------- 자리 찾기 · 번호
+  // 노드 방이 열려 있으면 방에 가려진 자리는 찾지 않는다 (번호가 방 위에 떠 보이지 않게)
   function spot(mark) {
+    const area = wrap.querySelector('.lm-room') || wrap;
     for (const name of mark.anchors) {
-      const id = CSS.escape(name), node = wrap.querySelector(`[data-anchor="${id}"], [data-anchor-alt="${id}"]`);
-      const box = node?.getBoundingClientRect();
+      const node = [...area.querySelectorAll('[data-anchor]')].find(n => n.dataset.anchor === name);
+      const box = node && ZeroDefectMap.frame(node).getBoundingClientRect();
       if (box?.width && box.height) return {node, box};
     }
     return null;
@@ -35,7 +35,7 @@
     const base = wrap.getBoundingClientRect(), seen = new Map();
     for (const mark of cur?.marks || []) {
       const found = spot(mark);
-      if (!found) continue;
+      if (!found || ZeroDefectMap.hidden(found.node)) continue;   // 방 안에서 스크롤에 가려진 파드
       const same = seen.get(found.node);
       if (same) { same.n.push(...mark.n); continue; }
       const {box} = found;
@@ -45,27 +45,21 @@
   }
   let drawn = '';
   function layout() {
-    const html = boxes().map(b => `<div class="lv-mark${b.n.includes(hot) ? ' hot' : ''}" style="left:${(b.x - 3).toFixed(1)}px;top:${(b.y - 3).toFixed(1)}px;width:${(b.w + 6).toFixed(1)}px;height:${(b.h + 6).toFixed(1)}px"><span>${b.n.map(n => `<b>${n}</b>`).join('')}</span></div>`).join('');
+    const html = boxes().map(b => `<div class="lv-mark${b.n.includes(hot) ? ' hot' : ''}${b.h < 30 ? ' slim' : ''}" style="left:${(b.x - 3).toFixed(1)}px;top:${(b.y - 3).toFixed(1)}px;width:${(b.w + 6).toFixed(1)}px;height:${(b.h + 6).toFixed(1)}px"><span>${b.n.map(n => `<b>${n}</b>`).join('')}</span></div>`).join('');
     if (html !== drawn) layer.innerHTML = drawn = html;
   }
   const setHot = n => { if (n !== hot) { hot = n; layout(); } };
 
-  // ---------------------------------------------------------------- 한눈에 보기 창
-  function union() {
-    const all = boxes();
-    if (!all.length) return null;
-    const x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y));
-    return {x, y, w: Math.max(...all.map(b => b.x + b.w)) - x, h: Math.max(...all.map(b => b.y + b.h)) - y, first: Math.min(...all.map(b => b.y))};
-  }
-  async function openView() {
-    const id = turn;
-    $('lv-zoom').textContent = '한눈에 보기 닫기';
-    const t = union();
-    if (t && view.scrollHeight > view.clientHeight) { view.scrollTo({top: Math.max(0, t.y - 12), behavior: 'instant'}); await wait(30); }
-    if (id === turn) openDetail();
+  // ---------------------------------------------------------------- 자세한 설명 창
+  function openView() {
+    if (!auto(cur)) return;
+    ZeroDefectMap.hush();
+    $('lv-zoom').textContent = '자세한 설명 닫기';
+    detail.classList.add('open');
+    place();
   }
   function closeView() {
-    $('lv-zoom').textContent = '한눈에 보기';
+    $('lv-zoom').textContent = '자세한 설명';
     detail.classList.remove('open');
   }
 
@@ -86,11 +80,9 @@
     detail.style.maxHeight = `${Math.round(area.height * .8)}px`;
     if (rects.length) {
       const l = Math.min(...rects.map(r => r.left)), t = Math.min(...rects.map(r => r.top)), r = Math.max(...rects.map(q => q.right)), b = Math.max(...rects.map(q => q.bottom));
-      const below = area.bottom - b - 20, beside = Math.max(area.right - r, l - area.left) - 24;
-      if (!cur.visual && beside < detail.offsetWidth && below < detail.offsetHeight) detail.style.maxHeight = `${Math.round(Math.max(below, 200))}px`;   // 자리가 모자라면 창을 줄인다 (안에서 스크롤)
       const w = detail.offsetWidth, h = detail.offsetHeight;
       const xs = [l, r - w, r + 14, l - w - 14, area.right - w - 16, area.left + 16], ys = [area.bottom - h - 16, b + 10, t - h - 10, t, area.bottom - h - 16, area.top + 16];
-      const drawnAt = live.flatMap(x => [...x.host.querySelectorAll('.noc-line,.noc-stage,.mp-chart,.mp-facts>div,.mp-ev,.mp-kpi,.mp-row,.mp-total')]).map(n => n.getBoundingClientRect());
+      const drawnAt = [...wrap.querySelectorAll('[data-anchor]:not([data-anchor^="area."],[data-anchor="train.last"])')].map(n => n.getBoundingClientRect());
       let best = null;
       for (const y0 of ys) for (const x0 of xs) {
         const x = Math.max(area.left + 8, Math.min(area.right - w - 8, x0)), y = Math.max(area.top + 8, Math.min(area.bottom - h - 8, y0)), c = covered(x, y, w, h, rects) * 20 + covered(x, y, w, h, drawnAt);
@@ -100,11 +92,6 @@
     } else put(area.right - detail.offsetWidth - 16, area.bottom - detail.offsetHeight - 16);
     size = `${detail.offsetWidth}x${detail.offsetHeight}`;
     placedAt = where();
-  }
-  function openDetail() {
-    if (!cur?.rows.length) return;
-    detail.classList.add('open');
-    place();
   }
   // 값이 늦게 오거나 화면 크기가 바뀌면 다시 자리를 잡는다
   function follow() {
@@ -125,70 +112,35 @@
 
   const numberButton = n => { const b = el('button', {type: 'button', className: 'lv-num', textContent: String(n)}); b.dataset.n = n; b.setAttribute('aria-label', `${n}번 위치 보기`); return b; };
   function fillDetail(scene) {
-    const row = r => el('tr', {}, el('td', {}, ...(r.n ? [numberButton(r.n)] : []), r.label), el('td', {textContent: r.value}), el('td', {textContent: [LEVEL[r.level], r.hint].filter(Boolean).join(' · ')}));
-    $('lv-dtitle').textContent = scene.title || '';
-    detail.classList.toggle('wide', scene.visual?.kind === 'diagnose' && !scene.visual.clear);
-    const picture = window.ZeroDefectVisual?.draw(scene.visual);
-    if (picture) { $('lv-dtitle').textContent = scene.at ? `${clock(scene.at)} 실제 값` : ''; $('lv-dbody').replaceChildren(el('div', {className: 'lv-v'}, ...picture)); return; }
-    $('lv-dbody').replaceChildren(...(scene.rows.length ? [
-      el('table', {className: 'lv-dt'}, el('thead', {}, el('tr', {}, ...['항목', '값', '뜻 · 기준'].map(textContent => el('th', {textContent})))), el('tbody', {}, ...scene.rows.map(row))),
-      el('p', {className: 'lv-note', textContent: `${scene.at ? `${clock(scene.at)} 수집 값 · ` : ''}${scene.marks.length ? '답변이 짚은 값만 보여 줍니다.' : '답변이 짚은 값이 없어 모은 값을 모두 보여 줍니다.'}`})] : []));
+    $('lv-zoom').hidden = !auto(scene);
+    detail.classList.toggle('wide', scene.visual?.kind === 'diagnose');
+    const picture = auto(scene) && ZeroDefectVisual.draw(scene.visual);
+    if (!picture) { $('lv-dbody').replaceChildren(); return; }
+    $('lv-dtitle').textContent = scene.at ? `${clock(scene.at)} 실제 값` : '';
+    $('lv-dbody').replaceChildren(el('div', {className: 'lv-v'}, ...picture, ZeroDefectMap.link(scene.visual.kind === 'trial' ? 'train' : ZeroDefectMap.areaOf(scene.rows[0]?.anchors))));
   }
 
-  // ---------------------------------------------------------------- 패널 띄우기
-  // 끝나면 정리한다: 빌려 온 그림은 모니터링 화면의 제자리로 돌아간다
-  function release() {
-    for (const {host, result} of live) { result.panel?.unmount?.(); host.remove(); }
-    live = [];
-    layer.innerHTML = drawn = '';
+  // ---------------------------------------------------------------- 장면: 그림은 그대로 두고 번호 · 말풍선 · 창만 바꾼다
+  const auto = scene => ['diagnose', 'trial'].includes(scene?.visual?.kind);
+  const rowOf = n => cur.rows.find(r => r.n === n), spotOf = n => cur.marks.filter(m => m.n.includes(n)).map(spot).find(Boolean);
+  // 답변이 끝나면: 창이 필요한 답이면 창을, 아니면 첫 번호의 말풍선을 연다
+  function tellFirst() {
+    if (auto(cur)) { openView(); return; }
+    const n = cur.marks[0]?.n[0], at = n && spotOf(n);
+    if (at) ZeroDefectMap.explain(at.node, rowOf(n));
   }
-  // 값을 받은 뒤 그려지는 그림을 기다린다 (최대 3초). 하나라도 보이면 나머지는 0.6초까지만: 이 화면에 없는 자리일 수 있다
-  async function settled(scene, id) {
-    for (let i = 0; i < 60 && id === turn && !scene.marks.every(spot) && !(i >= 12 && scene.marks.some(spot)); i++) await wait(50);
-    return id === turn;
-  }
-  // 답변이 라인을 짚었으면 그 라인 카드만 남긴다
-  function narrow(scene) {
-    const codes = scene.marks.map(m => /^line\.(.+)$/.exec(m.anchors[0])?.[1]).filter(Boolean);
-    if (codes.length) for (const {result} of live) result.panel?.only?.(codes);
-  }
-  async function show(scene, zoomIn = true) {
+  async function show(scene, open = true) {
     const id = ++turn;
-    release();
-    cur = scene; size = ''; hot = 0;
-    detail.classList.remove('open');
-    view.scrollTo(0, 0);
-    const panels = scene.panels.filter(p => ZeroDefectPanels.get(p.key));
-    for (const {key, selection = {}, parts} of panels) {
-      const host = el('div', {className: 'lv-host'});
-      wrap.insertBefore(host, layer);
-      const result = ZeroDefectPanels.mount(key, host, {selection, parts});
-      if (!result.ok) host.append(el('p', {className: 'hint', textContent: '이 화면을 띄우지 못했습니다.'}));
-      live.push({host, result});
-    }
-    $('lv-title').textContent = panels.map(p => ZeroDefectPanels.get(p.key).title).join(' · ') || '지금 상황';
-    $('lv-from').textContent = !panels.length ? '' : RETRAIN.includes(panels[0].key) ? '재학습 탭의 화면' : '모니터링 탭의 화면';
-    $('lv-open').hidden = !panels.length;
+    cur = scene; size = ''; hot = 0; moved = false;
+    closeView();
     fillDetail(scene);
-    $('lv-zoom').hidden = !scene.rows.length;
-    $('lv-zoom').textContent = '한눈에 보기';
-    await Promise.all(live.map(x => x.result.panel?.ready?.()));
-    if (id === turn) narrow(scene);
-    if (!await settled(scene, id)) return;
     layout();
-    if (zoomIn && scene.rows.length) await openView();
-  }
-  // 답변이 끝난 뒤: 띄워 둔 패널은 그대로 두고 번호만 단다
-  async function annotate(scene) {
-    if (lv.hidden) { cur = scene; return; }
-    const id = turn;
-    cur = scene;
-    fillDetail(scene);
-    $('lv-zoom').hidden = !scene.rows.length;
-    narrow(scene);
-    if (!await settled(scene, id)) return;
+    if (lv.hidden) return;
+    await ZeroDefectMap.ready();
+    if (id !== turn) return;
+    ZeroDefectMap.reveal(scene.marks[0]?.anchors);
     layout();
-    if (scene.rows.length) await openView();
+    if (open) tellFirst();
   }
 
   // ---------------------------------------------------------------- 답변 글의 번호
@@ -205,13 +157,16 @@
     for (const match of text.matchAll(CIRCLED)) {
       parts.push(text.slice(last, match.index));
       const n = cited.get(order(match[0]));
-      if (n) parts.push(numberButton(n));
       last = match.index + 1;
+      if (!n) continue;
+      const end = /^[.,!?]+/.exec(text.slice(last))?.[0] || '';   // 문장 부호만 다음 줄로 떨어지지 않게 번호와 묶는다
+      parts.push(end ? el('span', {className: 'lv-keep'}, numberButton(n), end) : numberButton(n));
+      last += end.length;
     }
     node.replaceChildren(...parts, text.slice(last));
     return cited;
   }
-  // LLM 이 번호를 하나도 안 붙였으면 답변이 실제로 말한 근거를 찾아 그 문장 끝에 번호를 넣는다 (3개까지).
+  // LLM 이 번호를 하나도 안 붙였으면 답변이 실제로 말한 근거를 찾아 그 문장 끝에 번호를 넣는다 (3개까지, 이름을 말한 라인은 모두).
   // 라인 이름 · 수치가 맞는 근거가 먼저고, 없을 때만 항목 이름으로 찾는다 (이름만 겹치는 다른 값에 번호가 붙지 않게).
   // 답변에 없는 값에는 번호를 달지 않는다. 라인 하나를 물었는데 아무것도 못 찾으면 그 라인만 짚는다
   const LINE_LABEL = /^line-0*(\d+)$/, FIGURE = /\d[\d,]*(?:\.\d+)?\s*(?:%p?|건|초|개|장|ms|GiB|코어)/g;
@@ -232,18 +187,16 @@
     };
     const marked = text.split(/(?<=[.!?])(?=\s)|(?=\n)/).map(sentence => {
       const hits = able.filter(f => exact(sentence, f));
-      return attach(sentence, (hits.length ? hits : able.filter(f => named(sentence, f))).filter(f => !used.has(f.n)).slice(0, 3 - used.size));
+      const fresh = (hits.length ? hits : able.filter(f => named(sentence, f))).filter(f => !used.has(f.n)), lines = fresh.filter(f => LINE_LABEL.test(f.label));
+      return attach(sentence, lines.length ? lines : fresh.slice(0, Math.max(0, 3 - used.size)));
     }).join('');
     if (used.size) return marked;
-    const line = focus.panels.find(p => p.selection?.line)?.selection.line;
-    return attach(text, able.filter(f => line && f.anchors[0] === `line.${line}`));
+    return attach(text, able.filter(f => focus.line && f.anchors[0] === `line.${focus.line}`));
   }
   function sceneOf(focus, cited) {
-    const {facts} = focus;
-    const picked = facts.filter(f => cited.has(f.n)).sort((a, b) => cited.get(a.n) - cited.get(b.n));
-    const rows = [...picked.map(f => ({...f, n: cited.get(f.n)})), ...(picked.length ? [] : facts).map(f => ({...f, n: 0}))].slice(0, Math.max(DETAIL_ROWS, picked.length));
-    const panels = focus.panels.length ? focus.panels : HOME.panels;
-    return {panels, rows, visual: focus.visual, at: focus.generated_at, title: `근거 ${picked.length || facts.length}개`, marks: picked.filter(f => f.anchors?.length).map(f => ({n: [cited.get(f.n)], anchors: f.anchors}))};
+    const at = focus.generated_at, rows = focus.facts.filter(f => cited.has(f.n)).map(f => ({...f, n: cited.get(f.n), at: clock(at)})).sort((a, b) => a.n - b.n);
+    // 창에는 답변이 번호를 안 붙였어도 원인 후보의 탭으로 가는 버튼이 있어야 하므로 첫 근거를 남긴다
+    return {rows: rows.length ? rows : focus.facts.slice(0, 1).map(f => ({...f, n: 0})), visual: focus.visual, at, marks: rows.filter(f => f.anchors?.length).map(f => ({n: [f.n], anchors: f.anchors}))};
   }
 
   // ---------------------------------------------------------------- 질문
@@ -299,28 +252,31 @@
   // [runbook] · [runbook에 추가]: 창은 처음 누를 때 불러온다 (llm-runbook.js)
   async function runbook(draft) {
     if (lv.querySelector('.lv-dialog')) return;
-    try { await ZeroDefectQuery.script('./assets/zerodefect-ui/llm-runbook.js'); } catch { window.alert('runbook 화면을 불러오지 못했습니다. 다시 눌러 주세요.'); return; }
+    try { await ZeroDefectQuery.script('./assets/zerodefect-ui/llm/llm-runbook.js'); } catch { window.alert('runbook 화면을 불러오지 못했습니다. 다시 눌러 주세요.'); return; }
     if (!lv.hidden && !lv.querySelector('.lv-dialog')) ZeroDefectRunbook.open(lv, draft);
   }
 
+  let previous = '';   // 직전 질문: '어디?' 처럼 이어 묻는 말을 서버가 알아듣게 함께 보낸다
   async function ask(question) {
     if (busy) return;
     setBusy(true);
     const {signal} = controller;
-    const step = el('span', {className: 'lv-step', role: 'status', textContent: '관련 화면을 고르는 중'}), answer = el('p', {className: 'lv-text la-text'});   // la-text: i18n.js 가 답변을 번역하지 않게
+    const step = el('span', {className: 'lv-step', role: 'status', textContent: '관련 값을 모으는 중'}), answer = el('p', {className: 'lv-text la-text'});   // la-text: i18n.js 가 답변을 번역하지 않게
     const box = el('div', {className: 'lv-ans'}, step, answer);
     log.append(el('div', {className: 'lv-me la-me', textContent: question}), box);
     const bottom = () => { log.scrollTop = log.scrollHeight; };
     bottom();
-    let focus = null, text = '', finished = false, failed = null, shown = null;
+    let focus = null, text = '', finished = false, failed = null;
     try {
-      await stream({question, cite: true}, signal, (name, data) => {
+      await stream({question, previous, cite: true}, signal, (name, data) => {
         if (signal.aborted) return;
         if (name === 'focus') {
           focus = data;
+          previous = data.asked || question;
           if (data.visual?.kind === 'diagnose' && data.visual.title) answer.before(el('span', {className: `lv-tag${data.visual.unknown ? ' new' : ''}`, textContent: data.visual.title}));   // 오류 이름표
           step.textContent = '답변을 쓰는 중';
-          if (!lv.hidden) shown = show({...HOME, panels: data.panels.length ? data.panels : HOME.panels}, false);
+          show(HOME, false);
+          ZeroDefectMap.refresh();   // 답변과 그림이 같은 때의 값을 보게
         } else if (name === 'delta') {
           const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;   // 위를 읽는 중이면 끌어내리지 않는다
           text += data.text;
@@ -334,7 +290,7 @@
       if (!text.trim()) throw new Error('답변이 비어 있습니다. 다시 시도하세요.');
     } catch (error) {
       if (signal.aborted) return;
-      box.append(el('p', {className: 'lv-err', textContent: `${reason(error)}${focus ? ' 왼쪽 화면과 한눈에 보기의 숫자는 실제 값입니다.' : ''}`}));
+      box.append(el('p', {className: 'lv-err', textContent: `${reason(error)}${focus ? ' 왼쪽 그림의 숫자는 실제 값입니다.' : ''}`}));
     }
     step.remove();
     setBusy(false);
@@ -346,8 +302,7 @@
       ...(report ? [el('button', {type: 'button', className: `${visual?.unknown ? 'primary' : 'secondary'} lv-again`, textContent: '외부 AI용 복사', onclick: () => preview(report)})] : []),
       ...(draft ? [el('button', {type: 'button', className: 'secondary lv-again', textContent: 'runbook에 추가', onclick: () => runbook(draft)})] : [])));
     bottom();
-    await shown;
-    if (!signal.aborted) await annotate(scene);
+    await show(scene);
   }
 
   // ---------------------------------------------------------------- 조작
@@ -360,21 +315,21 @@
     if (!button) return;
     const n = Number(button.dataset.n), scene = button.closest('.lv-ans')?.scene;
     if (button.closest('.lv-ans') && !scene) return;   // 아직 쓰는 중인 답변
-    if (scene && scene !== cur) await show(scene);
-    const found = cur.marks.filter(m => m.n.includes(n)).map(spot).find(Boolean);
-    if (!found) { openDetail(); return; }   // 화면에 자리가 없는 값은 한눈에 보기 창에서 보여 준다
-    found.node.scrollIntoView({block: 'nearest', behavior: 'instant'});
+    if (scene && scene !== cur) await show(scene, false);
+    const mark = cur.marks.find(m => m.n.includes(n)), at = mark && spot(mark);
+    if (mark && (!at || mark.anchors[0].startsWith('instance.') && !at.node.closest('.lm-room'))) ZeroDefectMap.reveal(mark.anchors);   // 파드는 그 노드의 방을, 방에 가려진 자리는 방을 닫고
     setHot(n); layout(); follow();
+    if (!detail.classList.contains('open') && rowOf(n)) ZeroDefectMap.explain(spotOf(n)?.node || ZeroDefectMap.root(), rowOf(n));   // 그림에 자리가 없는 값은 말풍선만
+  });
+  // 그림 위의 번호를 눌러도 같다. 다시 누르면 닫힌다
+  layer.addEventListener('click', event => {
+    const n = Number(event.target.closest('b')?.textContent), at = n && spotOf(n);
+    if (at && !detail.classList.contains('open')) ZeroDefectMap.explain(at.node, rowOf(n), true);
   });
   $('lv-zoom').onclick = () => detail.classList.contains('open') ? closeView() : openView();
   $('lv-close').onclick = closeView;
-  $('lv-open').onclick = () => {
-    const key = cur?.panels.find(p => ZeroDefectPanels.get(p.key))?.key || '';
-    const nav = target => document.querySelector(`.console-nav ${target}`)?.click();
-    if (RETRAIN.includes(key)) { nav('[data-tab="training"]'); window.ZeroDefectRetrain?.show(key === 'model-deploy' ? 'deploy' : 'train'); }
-    else nav(`[data-monitor-view="${key.startsWith('infra') ? 'infra' : 'line'}"]`);
-  };
-  wrap.inert = true;   // 띄운 화면은 보기 전용: 눌러도 다른 탭으로 넘어가지 않는다 (이동은 '원래 탭에서 열기'만)
+  const again = $('lv-refresh');   // 읽기가 끝나면 state() 가 되돌린다
+  again.onclick = () => { again.disabled = true; again.textContent = '읽는 중'; ZeroDefectMap.refresh(true); };
   $('lv-book-open').onclick = () => runbook();
   const hist = $('lv-hist'), histButton = $('lv-hist-open');
   histButton.onclick = async () => {
@@ -406,15 +361,24 @@
   });
 
   // 그림이 다시 그려지거나 크기가 바뀌어도 번호와 창이 따라간다
-  const track = () => { if (!lv.hidden && live.length) { layout(); follow(); } };
+  const track = () => { if (!lv.hidden) { layout(); follow(); } };
   new ResizeObserver(() => requestAnimationFrame(track)).observe(wrap);
+  wrap.addEventListener('scroll', track, true);   // 노드 방의 파드 목록
   addEventListener('resize', track);
   setInterval(track, 400);
 
-  // 탭을 떠나면 빌려 온 그림을 바로 돌려주고, 돌아오면 보던 장면을 다시 띄운다
+  // 그림 위 한 줄: 확인할 문제와 갱신 시각. 못 읽은 값이 있으면 '문제 없음' 이라고 하지 않는다
+  function state({at, issues, missing, failed}) {
+    again.disabled = false; again.textContent = '새로고침';
+    const shown = issues?.slice(0, 2).map(x => x.title).join(' · '), more = issues?.length > 2 ? ` 외 ${issues.length - 2}건` : '';
+    const text = failed ? '새 값을 불러오지 못함' : issues?.length ? `확인할 문제 ${issues.length}건: ${shown}${more}` : missing || !issues ? '읽지 못한 값이 있음' : '확인할 문제 없음';
+    $('lv-from').textContent = [text, at && `${clock(at)} ${failed ? '값' : '갱신'}`].filter(Boolean).join(' · ');
+  }
+  // 탭이 보이는 동안만 읽는다
   function sync() {
-    if (lv.hidden) { turn++; release(); detail.classList.remove('open'); }
-    else if (!live.length) show(cur || HOME, false);
+    if (lv.hidden) { turn++; ZeroDefectMap.stop(); closeView(); return; }
+    ZeroDefectMap.start(host, state);
+    show(cur || HOME, false);
   }
   new MutationObserver(sync).observe(lv, {attributes: true, attributeFilter: ['hidden']});
 
@@ -422,10 +386,11 @@
   function reset() {
     controller.abort();
     controller = new AbortController();
-    turn++; release(); cur = null; moved = false;
+    turn++; ZeroDefectMap.reset(); cur = HOME; moved = false; previous = '';
+    $('lv-from').textContent = '';
     lv.querySelector('.lv-dialog')?.close();
-    detail.classList.remove('open');
-    log.replaceChildren(el('div', {className: 'lv-ans'}, el('p', {textContent: '라인, 서버, 장애, 재학습에 대해 물어보세요. 왼쪽에 관련 화면을 띄우고 설명합니다. 조회만 하며 설비를 조작하지 않습니다.'})));
+    closeView(); layout();
+    log.replaceChildren(el('div', {className: 'lv-ans'}, el('p', {textContent: '라인, 서버, 장애, 재학습에 대해 물어보세요. 왼쪽 그림에 위치를 표시하며 설명합니다. 조회만 하며 설비를 조작하지 않습니다.'})));
     setBusy(false);
   }
   const logout = $('logout-button');

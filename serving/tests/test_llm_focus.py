@@ -1,4 +1,5 @@
-"""LLM 도우미의 질문 → 볼 곳 규칙 (serving/api/llm_focus.py). 표준 라이브러리만 쓰는 모듈이라 바로 불러 시험한다."""
+"""LLM 도우미의 질문 → 근거 주제 · 대상 규칙 (serving/api/llm/focus.py). 표준 라이브러리만 쓰는 모듈이라 바로 불러 시험한다."""
+import re
 import sys
 from datetime import datetime, time as clock, timedelta
 from pathlib import Path
@@ -6,11 +7,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 
 import k8s_inventory  # noqa: E402
-import llm_focus  # noqa: E402
+from llm import focus as llm_focus  # noqa: E402
 
 
-def keys(result):
-    return [p["key"] for p in result["panels"]]
+def topics(question, **kw):
+    return llm_focus.focus(question, **{"admin": True, **kw})["topics"]
 
 
 def test_line_codes_are_normalized():
@@ -22,28 +23,13 @@ def test_line_codes_are_normalized():
     assert llm_focus.line_of("line-01 불량률, 1번 라인 맞지?") == "line-1"
 
 
-def test_line_words_and_counts_open_production_panels():
-    for q in ("line 상태 어때?", "line-01, line-02 비교해줘", "라인 5개 다 괜찮아?"):
-        result = llm_focus.focus(q, admin=True)
-        assert (keys(result), result["topics"], result["panels"][0]["parts"]) == (["production-process"], ["lines"], ["lines"]), q
-    result = llm_focus.focus("최종 정상개수 보여줘", admin=True)
-    assert (keys(result), result["topics"]) == (["production-kpi"], ["lines"])
-    assert "production-process" not in keys(llm_focus.focus("line 파드 어때?", admin=True))
-    assert "production-process" not in keys(llm_focus.focus("pipeline 지연 있어?", admin=True))
-
-
-def test_line_question_selects_line_panels_and_topic():
-    result = llm_focus.focus("line-01 불량률이 왜 높아?", admin=True)
-    assert keys(result) == ["production-process", "production-quality-trend"]
-    assert result["panels"][1]["selection"] == {"line": "line-1"}
-    assert result["topics"] == ["lines"]
-    assert result["line"] == "line-1"
-
-
-def test_admin_infra_question_narrows_topics():
-    result = llm_focus.focus("큐가 쌓이고 처리가 느려요", admin=True)
-    assert result["panels"] == [{"key": "infra-pipeline", "selection": {}, "parts": ["stage"]}]
-    assert result["topics"] == ["risk"]
+def test_line_words_and_counts_are_production_questions():
+    for q in ("line 상태 어때?", "line-01, line-02 비교해줘", "라인 5개 다 괜찮아?", "최종 정상개수 보여줘", "line-01 불량률이 왜 높아?", "생산라인 상태 어때?"):
+        assert topics(q) == ["lines"], q
+    assert topics("line 파드 어때?") == ["resources"]
+    assert topics("pipeline 지연 있어?") == topics("파이프라인 지연 있어?") == ["risk"]
+    result = llm_focus.focus("line-00, line-01 비교해줘", admin=True)
+    assert (result["line"], result["lines"]) == (None, ["line-0", "line-1"])
 
 
 def cluster(nodes=(), workloads=(), pods=(), pvcs=()):
@@ -109,12 +95,11 @@ def test_table_is_rebuilt_only_when_names_change():
     assert llm_focus._table.cache_info().misses == 2
 
 
-def test_target_selects_panel_and_topic():
+def test_target_selects_topic():
     result = llm_focus.focus("node-a 메모리 괜찮아?", admin=True, inventory=CLUSTER)
-    assert result["panels"] == [{"key": "infra-overview", "selection": {"area": "node", "node": "node-a.example"}, "parts": ["values"]}]
+    assert (result["targets"], result["topics"]) == ({"node": "node-a.example"}, ["resources"])
     result = llm_focus.focus("대화 서버 어때?", admin=True, inventory=CLUSTER)
-    assert result["panels"] == [{"key": "infra-overview", "selection": {"area": "node", "workload": "chat"}, "parts": ["values", "pods"]}]
-    assert result["topics"] == ["resources"]
+    assert (result["targets"], result["topics"]) == ({"workload": "chat"}, ["resources"])
     assert llm_focus.focus("대화 서버 어때?", admin=False, inventory=CLUSTER)["targets"] == {}
 
 
@@ -143,10 +128,7 @@ def test_room_is_calculated_from_limits():
 
 
 def test_server_question_uses_resources_only():
-    result = llm_focus.focus("지금 서버 상태를 수치로 알려줘", admin=True, inventory=CLUSTER)
-    assert (keys(result), result["topics"]) == (["infra-overview"], ["resources"])
-    both = llm_focus.focus("디스크랑 메모리 어때?", admin=True)
-    assert [p["selection"]["area"] for p in both["panels"]] == ["node", "store"]
+    assert topics("지금 서버 상태를 수치로 알려줘", inventory=CLUSTER) == topics("디스크랑 메모리 어때?") == ["resources"]
 
 
 def test_node_pod_and_volume_facts():
@@ -211,7 +193,6 @@ def test_workload_note_reads_only_our_keys_and_hides_addresses():
 
 def test_worker_never_gets_admin_topics():
     result = llm_focus.focus("장애 있어? 메모리는?", admin=False)
-    assert result["panels"] == []
     assert result["topics"] == ["lines"]
 
 
@@ -220,47 +201,23 @@ def test_no_match_keeps_previous_behavior():
     assert llm_focus.focus("오늘 어때?", admin=False)["topics"] == ["lines"]
 
 
-def test_topic_button_uses_fixed_panels():
-    result = llm_focus.focus("", admin=True, topic="resources")
-    assert result["panels"] == [{"key": "infra-overview", "selection": {"area": "node"}, "parts": ["values"]}]
-    assert result["topics"] == ["resources"]
-
-
-def test_panel_keys_are_registered_by_the_web():
-    """서버가 보내는 키와 영역이 화면에 실제로 등록돼 있는지. 한쪽만 이름을 바꾸면 여기서 걸린다."""
-    web = Path(__file__).resolve().parents[1] / "web/assets/zerodefect-ui"
-    panels = (web / "monitor-panels.js").read_text(encoding="utf-8")
-    drawings = "".join((web / f).read_text(encoding="utf-8") for f in ("noc.js", "retrain-pipeline.js", "model-deploy.js"))
-    sent = [(key, fixed) for key, fixed, _, _ in llm_focus.RULES] + [x for xs in llm_focus.TOPIC_PANELS.values() for x in xs]
-    for key, fixed in sent:
-        assert f"'{key}': {{topics:" in panels or f"key: '{key}'" in drawings, key
-        if "area" in fixed:
-            assert f"['{fixed['area']}', '" in panels, fixed
-
-
-def test_pasted_pod_is_selected_in_the_panel():
-    result = llm_focus.focus("chat-7d9f-x2x 상태", admin=True, inventory=CLUSTER)
-    assert result["panels"][0]["selection"] == {"area": "node", "workload": "chat", "pod": "chat-7d9f-x2x", "instance": "chat-7d9f-x2x"}
+def test_topic_button_uses_its_topic():
+    assert topics("", topic="resources") == ["resources"]
 
 
 def test_training_questions():
-    assert keys(llm_focus.focus("재학습 어디까지 됐어?", admin=True)) == ["retrain-flow"]
-    result = llm_focus.focus("새 모델 반영해도 돼?", admin=True)
-    assert (keys(result), result["topics"]) == (["model-deploy"], ["training"])
-    assert llm_focus.focus("재학습 어디까지 됐어?", admin=False)["topics"] == ["lines"]
-
-
-def test_pipeline_is_not_a_production_line():
-    assert keys(llm_focus.focus("파이프라인 지연 있어?", admin=True)) == ["infra-pipeline"]
-    assert keys(llm_focus.focus("생산라인 상태 어때?", admin=True)) == ["production-process"]
+    assert topics("재학습 어디까지 됐어?") == topics("새 모델 반영해도 돼?") == ["training"]
+    trial = lambda q, admin=True: llm_focus.focus(q, admin=admin)["trial"]   # noqa: E731
+    assert trial("새 모델 반영해도 돼?") and not trial("재학습 어디까지 됐어?") and not trial("새 모델 반영해도 돼?", admin=False)
+    assert topics("재학습 어디까지 됐어?", admin=False) == ["lines"]
 
 
 def test_target_anchors_point_at_live_pods():
     inventory = {"pods": [pod("chat-7d9f-aaa", "chat-7d9f"), pod("chat-7d9f-old", "chat-7d9f", "failed"), pod("chat-api-5c5c-ccc", "chat-api-5c5c")]}
     anchors = lambda label, **t: llm_focus.target_anchors(label, t, inventory)   # noqa: E731
     assert anchors("chat 파드", workload="chat") == ["instance.chat-7d9f-aaa", "area.node"]
-    assert anchors("node-a CPU", node="node-a.example", workload="chat") == ["area.node"]
-    assert anchors("photo-data 볼륨", pvc="photo-data") == ["area.store"]
+    assert anchors("node-a CPU", node="node-a.example", workload="chat") == ["node.node-a.example", "area.node"]
+    assert anchors("photo-data 볼륨", pvc="photo-data") == ["pvc.photo-data", "area.store"]
 
 
 NOW = datetime(2026, 12, 22, 15, 0, tzinfo=llm_focus.KST)   # 화요일
@@ -272,7 +229,7 @@ def step(key, status="succeeded", detail=None):
 
 
 def run(kind="weekly", status="succeeded", register="이상 탐지: v8 후보 등록 · 결함 분류: v5 후보 등록"):
-    return {"id": 31, "kind": kind, "status": status, "message": None, "created_at": NOW, "started_at": NOW, "finished_at": NOW, "steps": [
+    return {"id": 31, "kind": kind, "trigger": "schedule", "status": status, "message": None, "created_at": NOW, "started_at": NOW, "finished_at": NOW, "steps": [
         step("data", detail={"anomaly": ["기본 2000장", "작업자 확정 86장 추가"]}), step("anomaly"), step("classifier"), step("register", detail=register)]}
 
 
@@ -299,7 +256,7 @@ def test_training_facts_after_a_weekly_run():
 def test_training_facts_during_a_trial():
     rollout = {"status": "canary", "detector_from": 7, "detector_to": 8, "classifier_from": 4, "classifier_to": 5,
                "started_at": NOW, "decide_at": NOW + timedelta(minutes=9), "finished_at": None, "result": {}, "reason": None}
-    rules = {"min_samples": 200, "max_defect_rise": .15, "max_defect_drop": .05, "max_latency_ratio": 1.5}
+    rules = {"min_samples": 200, "max_defect_rise": .15, "max_defect_drop": .05}   # 검사 시간은 판단 기준이 아니다
     side = lambda n, rate, ms: {"samples": n, "defect_rate": rate, "latency_ms": ms}   # noqa: E731
     live = ({"rules": rules, "compared_by": "detector", "models": {"detector": {"canary": side(142, .065, 156), "stable": side(400, .05, 148)}}}, ["검사 수 부족"])
     facts, notes, title = llm_focus.training_facts([], [rollout], live, [], NOW)
@@ -314,41 +271,57 @@ def test_training_facts_during_a_trial():
     assert dict(f[:2] for f in llm_focus.training_facts([], [done], None, [], NOW)[0])["운영 모델"] == "이상 탐지 v8 · 결함 분류 v5"
 
 
-def test_only_needed_parts_are_shown():
-    panel = lambda q, **kw: llm_focus.focus(q, admin=True, **kw)["panels"][0]   # noqa: E731
-    one = llm_focus.focus("1번 라인 어때?", admin=True)
-    assert keys(one) == ["production-process", "production-quality-trend"]   # 라인 하나면 추세도 같이
-    assert (one["panels"][0]["parts"], one["panels"][0]["selection"]["lines"]) == (["lines"], ["line-1"])
-    assert panel("line-00, line-01 비교해줘")["selection"] == {"lines": ["line-0", "line-1"]}
-    assert panel("검사 흐름 보여줘")["parts"] == ["flow"]
-    assert panel("노드 메모리 어때?")["parts"] == ["values"]
-    assert panel("죽은 파드 있어?")["parts"] == ["values", "pods"]
-    assert panel("대화 서버 어때?", inventory=CLUSTER)["parts"] == ["values", "pods"]
-    assert panel("장애 있어?")["parts"] == ["facts"]
+def test_training_map():
+    picture = lambda *runs: llm_focus.training_map(list(runs), SCHEDULES, NOW)   # noqa: E731
+    states = lambda r: [(x["label"], x["state"], x["note"]) for x in picture(r)["steps"]]   # noqa: E731
+    assert states(run()) == [("데이터", "done", "86장 추가"), ("학습", "done", ""), ("품질 검사", "done", "통과"), ("새 후보", "done", "v8 · v5"), ("운영 반영", "wait", "사람이 결정")]
+    assert states(run(register="이상 탐지: 기준 미달 (점수 하락)"))[2:4] == [("품질 검사", "hit", "기준 미달"), ("새 후보", "wait", "")]
+    both = picture(run("daily", status="failed"), {**run("weekly"), "trigger": "manual"})
+    assert [(r["name"], r["level"]) for r in both["runs"]] == [("일별", "warn"), ("주별", "none"), ("직접 실행", "ok")]
+    assert (both["level"], both["next"]) == ("warn", "12/23 02:00 (일별)")
+    assert picture()["steps"] == [] and picture()["level"] == "none"
+    assert llm_focus.trial_visual([], None, NOW) is None   # 시험 중이 아니면 판단할 비교가 없다
 
 
-def test_target_usage_needs_a_denominator():
-    node = {"name": "node-a.example", "ready": True, "allocatable_cpu_cores": 4, "allocatable_memory_bytes": 100}
-    inventory = {"nodes": [node], "workloads": [{"name": "chat", "limits": {"cpu": 2, "memory": 50}}, {"name": "free"}], "pods": [pod("chat-7d9f-aaa", "chat-7d9f")]}
-    usage = {"nodes": {"node-a.example": {"cpu_cores": 1, "memory_bytes": 90}}, "pods": {"chat-7d9f-aaa": {"cpu_cores": 1, "memory_bytes": 10}}}
-    rows = lambda **t: (llm_focus.target_usage(t, inventory, usage) or {}).get("rows")   # noqa: E731
-    assert rows(node="node-a.example") == [{"name": "node-a", "state": "up", "note": "켜짐", "cpu": 25, "memory": 90}]
-    assert rows(workload="chat") == [{"name": "chat", "cpu": 50, "memory": 20}]
-    assert rows(workload="free") is None   # 제한이 없으면 비율을 만들지 않는다
-    assert llm_focus.target_usage({"node": "node-a.example"}, inventory, {}) is None
+def test_short_follow_up_uses_the_previous_question():
+    follows = lambda q: llm_focus.follows(q, llm_focus.focus(q, admin=True, inventory=CLUSTER))   # noqa: E731
+    for q in ("어디?", "왜?", "그럼 몇 개야?", "원인이 뭐야?", "더 자세히"):
+        assert follows(q), q
+    for q in ("뭐가 문제야?", "에러 있어?", "라인상태", "어느 노드야?", "왜 1번 라인이 멈췄어?", "안녕", "더워?"):
+        assert not follows(q), q
 
 
-def test_training_visuals():
-    states = lambda r: [(x["label"], x["state"]) for x in llm_focus.training_visuals([r], [], None, NOW)["steps"]["rows"]]   # noqa: E731
-    assert states(run()) == [("데이터", "done"), ("학습", "done"), ("품질 검사", "done"), ("새 후보", "done"), ("운영 반영", "wait")]
-    missed = states(run(register="이상 탐지: 기준 미달 (점수 하락)"))
-    assert missed[2:4] == [("품질 검사", "hit"), ("새 후보", "wait")]
-    assert llm_focus.training_visuals([], [], None, NOW) == {"trial": {"kind": "trial", "state": "none"}}   # 시험 중이 아니면 판단할 비교가 없다
+def test_manual_run_is_named_like_the_training_tab():
+    now = datetime(2026, 12, 23, 9, 0, tzinfo=llm_focus.KST)
+    for trigger, name in (("manual", "직접 실행 (일별)"), ("schedule", "일별")):
+        runs = [{**run("daily"), "trigger": trigger}]
+        facts, _, title = llm_focus.training_facts(runs, [], None, [], now)
+        assert title.startswith(f"{name} 학습 #") and facts[0][1].startswith(f"{name} 학습 #")
+        assert llm_focus.training_map(runs, [], now)["title"] == f"{name} 학습 완료"
 
 
-def test_every_panel_has_a_registered_part():
-    """서버가 보내는 조각 이름을 화면이 아는지."""
-    web = Path(__file__).resolve().parents[1] / "web/assets/zerodefect-ui"
-    noc, panels = ((web / f).read_text(encoding="utf-8") for f in ("noc.js", "monitor-panels.js"))
-    assert "const PARTS = {line: {lines: " in noc and "flow: [procMode, stage]" in noc and "infra: {stage: " in noc
-    assert "o.parts?.includes('facts')" in panels and "part.includes('pods')" in panels
+def test_nothing_uses_the_old_llm_paths():
+    """LLM 파일을 폴더로 옮기고 패널 등록부를 없앴다. 다른 브랜치가 합쳐지며 옛 경로 · 이름이 되살아나면 여기서 걸린다."""
+    api, web = (Path(__file__).resolve().parents[1] / d for d in ("api", "web"))
+    assert not [f.name for f in (*api.glob("llm_*.py"), *(web / "assets/zerodefect-ui").glob("llm-*.js"), *(web / "assets/zerodefect-ui").glob("panel-registry.js")) if f.name != "llm_main.py"]
+    for f in api.rglob("*.py"):
+        assert not re.search(r"^\s*(?:import|from) llm_(?:focus|diagnose|runbook)\b", f.read_text(encoding="utf-8"), re.M), f
+    for f in (*web.glob("*.html"), *web.rglob("*.js")):
+        text = f.read_text(encoding="utf-8")
+        assert not re.search(r"zerodefect-ui/(?:llm-|panel-registry)", text), f
+        assert not re.search(r"ZeroDefectPanels\??\.(?!register\b)", text), f   # 남은 등록 코드(?.register)는 등록부가 없으면 아무 일도 하지 않는다
+
+
+def test_scripts_loaded_by_the_llm_tab_exist():
+    ui = Path(__file__).resolve().parents[1] / "web/assets/zerodefect-ui"
+    files = re.search(r"LAZY\.llm = \[(.*?)\];", (ui / "session.js").read_text(encoding="utf-8")).group(1)
+    assert re.findall(r'"([^"]+)"', files) == ["llm/llm-visual.js", "llm/llm-tab.js"]
+    assert all((ui / f).is_file() for f in re.findall(r'"([^"]+)"', files))
+
+
+def test_node_is_found_by_role_and_number():
+    inventory = {"nodes": [{"name": f"{n}.local"} for n in ("zd-worker-01", "zd-worker-02", "zd-gpu-01", "zd-control")]}
+    for q in ("워커1번 왜저래?", "워커 1번 어때", "1번 워커 왜 이래", "worker 1 상태", "worker-01 어때"):
+        assert targets(q, inventory) == {"node": "zd-worker-01.local"}, q
+    for q in ("노드 1번 어때", "워커 3개 있어?", "워커 2대 어때", "1번 라인 어때", "워커 12번"):   # 여럿이거나 번호가 아니면 고르지 않는다
+        assert targets(q, inventory) == {}, q

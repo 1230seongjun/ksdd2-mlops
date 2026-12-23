@@ -16,11 +16,12 @@ GRACE_MINUTES = int(os.getenv("RETRAIN_GRACE_MINUTES", "10"))
 QUEUE_MINUTES = int(os.getenv("RETRAIN_QUEUE_MINUTES", "120"))
 KINDS = {
     "daily": {"label": "일별", "model": "anomaly", "profile": "daily", "register": False,
-              "summary": "다음 날 작업 준비: 이상 탐지 기억 창고만 새로 만든다 (미세조정 없음 · 등록 안 함)"},
+              "summary": "다음 날 작업 준비: 최근 24시간 검사를 더해 이상 탐지 기억 창고만 새로 만든다 (미세조정 없음 · 등록 안 함)"},
     "weekly": {"label": "주별", "model": "both", "profile": "full", "register": True,
                "summary": "정식 후보: 두 모델 전체 학습, 품질 기준을 통과하면 @challenger 로 등록"},
 }
-MANUAL_LABEL = "직접 실행"   # 버튼으로 시작한 학습(trigger = manual). 하는 일은 주별과 같고 이름만 나눈다
+MANUAL_LABEL = "직접 실행"   # 버튼으로 시작한 학습(trigger = manual). 하는 일은 고른 종류(일별 · 주별)와 같고 이름만 나눈다
+DAILY_HOURS = 24             # 일별 학습에 더하는 검사 기록: 시작 시각 기준 최근 몇 시간 (자동 · 직접 실행 같음)
 FINAL = {"succeeded", "failed", "cancelled", "busy"}
 # 학습 데이터 준비 (containers/app/runtime/build_dataset.py): model/run_training.sh 가 학습 전에 실행하고 상태를 결과 파일에 남긴다
 # → 학습 서버 /jobs 의 data_prep · data_summary. 예전 학습 서버 이미지는 로그에만 남기므로 아래 두 값으로 로그에서 찾는다
@@ -31,8 +32,9 @@ METRIC_PREFIXES = ("val_", "champion_val_", "best_")
 
 
 def run_label(run):
-    """화면 · 안내에 쓰는 실행 이름: 일별 · 주별(일정이 시작) · 직접 실행(사람이 시작)."""
-    return MANUAL_LABEL if run["trigger"] == "manual" else KINDS[run["kind"]]["label"]
+    """화면 · 안내에 쓰는 실행 이름: 일별 · 주별(일정이 시작) · 직접 실행 (일별 · 주별)(사람이 시작)."""
+    label = KINDS[run["kind"]]["label"]
+    return f"{MANUAL_LABEL} ({label})" if run["trigger"] == "manual" else label
 
 
 def step(key, label):
@@ -121,15 +123,23 @@ def start_run(conn, run, trainer_error):
             finish_run(run, "failed", f"학습 서버에 {QUEUE_MINUTES}분 동안 연결하지 못함")
         return
     set_step(run["steps"], "trainer", "succeeded", "연결됨")
+    data_range = run["jobs"].get("data_range")   # [시작, 끝]. 없으면 확정된 검사 전체
+    if run["kind"] == "daily":
+        until = run["due_at"] or run["created_at"]
+        data_range = [(until - timedelta(hours=DAILY_HOURS)).isoformat(), until.isoformat()]
+    request = {"model": spec["model"], "register_model": spec["register"], "profile": spec["profile"]}
+    if data_range:
+        request["data_since"], request["data_until"] = data_range
     try:
-        job = call_training_gpu("POST", "/jobs", {"model": spec["model"], "register_model": spec["register"], "profile": spec["profile"]})
+        job = call_training_gpu("POST", "/jobs", request)
     except HTTPException as exc:
         if exc.status_code == 409 and waited <= timedelta(minutes=QUEUE_MINUTES):
             run["message"] = "다른 학습이 끝나길 기다리는 중"
             return
         finish_run(run, "failed", str(exc.detail))
         return
-    run["jobs"] = {job["model"]: {"job_id": job["job_id"]}, "batch_id": job.get("batch_id")}
+    run["jobs"] = {job["model"]: {"job_id": job["job_id"]}, "batch_id": job.get("batch_id"),
+                   **({"data_range": data_range} if data_range else {})}
     run["status"], run["started_at"], run["message"] = "running", now(), None
     set_step(run["steps"], "data", "running")
 
@@ -251,8 +261,19 @@ def advance_runs(conn):
             break   # trainer 는 한 번에 한 작업만 하므로 나머지는 다음 확인 때
 
 
-def queue_manual_run(kind, user_id):
+def usable_count(since=None, until=None):
+    """학습에 더할 수 있는 검사 수 (build_dataset.py 와 같은 조건: 작업자가 확정한 것만, 기간은 검사한 시각)."""
+    period, values = (" AND created_at >= %s AND created_at < %s", (since, until)) if since else ("", ())
+    with db.connect_db() as conn:
+        return {"count": conn.execute(
+            "SELECT count(*) FROM inference_requests WHERE review_status = 'finalized' AND reviewed_label IN ('normal', 'defect')" + period,
+            values).fetchone()[0]}
+
+
+def queue_manual_run(kind, user_id, since=None, until=None):
+    """직접 실행. 기간은 주별만 받는다 (일별은 최근 DAILY_HOURS 시간 고정: start_run)."""
     require_enabled()
+    jobs = {"data_range": [since.isoformat(), until.isoformat()]} if since and kind == "weekly" else {}
     with db.connect_db() as conn, conn.transaction():
         locked(conn, wait=True)
         busy = conn.execute("SELECT count(*) FROM retrain_runs WHERE status IN ('queued', 'running')").fetchone()[0]
@@ -261,10 +282,27 @@ def queue_manual_run(kind, user_id):
         if kind == "weekly" and active_rollout(conn):
             raise HTTPException(409, "카나리 · 반영 대기 중에는 새 후보를 만드는 학습을 시작할 수 없습니다 (평가 중인 후보가 바뀌지 않게).")
         row = conn.execute(
-            "INSERT INTO retrain_runs (kind, trigger, status, steps, requested_by) VALUES (%s, 'manual', 'queued', %s, %s) RETURNING id",
-            (kind, Jsonb(initial_steps(kind)), user_id),
+            "INSERT INTO retrain_runs (kind, trigger, status, steps, jobs, requested_by) VALUES (%s, 'manual', 'queued', %s, %s, %s) RETURNING id",
+            (kind, Jsonb(initial_steps(kind)), Jsonb(jobs), user_id),
         ).fetchone()
     return {"id": row[0], "status": "queued"}
+
+
+def delete_run(run_id):
+    """실행 기록 한 줄을 지운다 (만들어진 모델은 그대로). 대기 · 진행 중인 학습은 지우지 않는다."""
+    require_enabled()
+    with db.connect_db() as conn, conn.transaction():
+        locked(conn, wait=True)
+        row = conn.execute("SELECT kind, status, due_at FROM retrain_runs WHERE id = %s", (run_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "이미 지워진 기록입니다.")
+        kind, status, due_at = row
+        if status in ("queued", "running"):
+            raise HTTPException(409, "대기 중이거나 진행 중인 학습 기록은 지울 수 없습니다.")
+        conn.execute("DELETE FROM retrain_runs WHERE id = %s", (run_id,))
+        if due_at:   # 일정이 만든 기록: 지운 시각의 학습을 plan_schedules 가 다시 만들지 않게 한다
+            conn.execute("UPDATE retrain_schedules SET updated_at = GREATEST(updated_at, %s) WHERE kind = %s", (due_at, kind))
+    log.info("재학습 기록 #%s 삭제", run_id)
 
 
 def update_schedule(kind, enabled, run_time, weekday, user_id):

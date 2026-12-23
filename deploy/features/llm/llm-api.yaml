@@ -13,7 +13,7 @@ metadata:
     zerodefect.io/description: "LLM 질문을 받는 전용 API. DB · Prometheus · Loki · 쿠버네티스에서 현재 상태를 모아 llm 에 넘기고 답변을 화면으로 보낸다. 멈추면 LLM 질문만 안 되고 검사 API(api)는 계속된다."
     zerodefect.io/aliases: "LLM API"
 spec:
-  replicas: 1
+  replicas: 2
   revisionHistoryLimit: 3
   selector:
     matchLabels: {app: llm-api}
@@ -22,6 +22,13 @@ spec:
       labels: {app: llm-api}
     spec:
       serviceAccountName: api-monitor
+      topologySpreadConstraints:   # 2대를 서로 다른 노드에: 노드 하나가 끊겨도 분석 LLM 이 계속된다
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels: {app: llm-api}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -50,8 +57,8 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
           resources:
-            requests: {cpu: 200m, memory: 512Mi}
-            limits: {cpu: "1", memory: 1Gi}
+            requests: {cpu: 200m, memory: 256Mi}
+            limits: {cpu: "1", memory: 512Mi}
           readinessProbe:
             httpGet: {path: /ready, port: 8000}
             periodSeconds: 5

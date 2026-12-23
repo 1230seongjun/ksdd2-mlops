@@ -1,7 +1,12 @@
 """[공통 · 헤더] 로그인 · 로그아웃 · 내 정보. 화면: session.js"""
+import json
 import logging
+import os
+from functools import lru_cache
+from pathlib import Path
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi.responses import FileResponse
 from psycopg.errors import UndefinedColumn, UniqueViolation
 from pydantic import BaseModel, Field
 
@@ -13,6 +18,47 @@ from deps import get_signed_in_account, require_admin
 
 log = logging.getLogger("accounts")
 router = APIRouter()
+
+
+# 로그인 화면 배경: 데이터셋 볼륨(/opt/ksdd2)에 있는 KolektorSDD2 사진 중 정해 둔 것만 로그인 전에 보여 준다.
+# 화면이 위아래 끝을 겹쳐 이으므로 결함이 끝 84px 밖에 있는 사진만 고른다. 저장소에는 사진을 넣지 않는다 (CC BY-NC-SA 4.0). 검사 이미지 저장소와는 무관하다
+LOGIN_PHOTO_DIR = Path(os.getenv("ASSETS_DIR", "/opt/ksdd2")) / "dataset"
+LOGIN_PHOTOS = (
+    ("갈적색결함", "11299.png"), ("정상", "10237.png"), ("청색 결함", "11430.png"), ("정상", "10251.png"), ("흑색 결함", "10281.png"),
+    ("정상", "10279.png"), ("표면 결함", "10905.png"), ("정상", "11953.png"), ("갈적색결함", "12080.png"), ("정상", "11968.png"),
+    ("청색 결함", "20295.png"), ("정상", "11982.png"), ("갈적색결함", "12287.png"), ("정상", "11941.png"), ("청색 결함", "20660.png"),
+)
+
+
+@lru_cache(maxsize=1)
+def _login_photos():
+    """화면에 쓸 사진 번호 · 결함 유형 · 라벨 상자. 볼륨에 없는 사진은 뺀다."""
+    coco = json.loads((LOGIN_PHOTO_DIR / "coco.json").read_text(encoding="utf-8"))
+    ids = {image["file_name"]: image["id"] for image in coco["images"]}
+    boxes = {note["image_id"]: note["bbox"] for note in coco["annotations"]}
+    return [
+        {"id": index, "label": None if folder == "정상" else folder.removesuffix("결함").strip(),
+         "box": None if folder == "정상" else boxes.get(ids.get(name))}
+        for index, (folder, name) in enumerate(LOGIN_PHOTOS) if (LOGIN_PHOTO_DIR / folder / name).is_file()
+    ]
+
+
+@router.get("/auth/login-photos")
+def login_photos():
+    """로그인 전 공개: 로그인 화면 배경 사진 목록."""
+    try:
+        return _login_photos()
+    except (OSError, ValueError, KeyError):   # 볼륨이 없어도 로그인은 되어야 한다
+        log.warning("로그인 배경 사진을 읽을 수 없습니다: %s", LOGIN_PHOTO_DIR)
+        return []
+
+
+@router.get("/auth/login-photos/{index}")
+def login_photo(index: int):
+    path = LOGIN_PHOTO_DIR.joinpath(*LOGIN_PHOTOS[index]) if 0 <= index < len(LOGIN_PHOTOS) else None
+    if path is None or not path.is_file():
+        raise HTTPException(404, "사진이 없습니다.")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
 
 class LoginRequest(BaseModel):

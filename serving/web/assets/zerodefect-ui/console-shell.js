@@ -11,7 +11,7 @@
     'monitor-line': ['공정 관리', '생산라인 모니터링'],
     'monitor-infra': ['인프라 운영', '인프라 모니터링'],
     'monitor-ops': ['인프라 운영', 'OPS 통합 관제'],
-    automation: ['인프라 운영', '운영 자동화'],
+    automation: ['인프라 운영', '장애대응'],
     llm: ['인프라 운영', '분석 LLM'],
     training: ['인프라 운영', '재학습'],
     alerts: ['관리', '알림 관리'],

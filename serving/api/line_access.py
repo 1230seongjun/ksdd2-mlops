@@ -141,31 +141,49 @@ LINE_EVENTS = """
 """
 
 
+RECENT_MINUTES = 5   # 분석 LLM 의 불량률 기간. 10분 평균은 갑자기 오른 불량이 앞선 정상 사진에 묻힌다
+
+
 def list_line_summary(conn, minutes: int, codes: list[str] | None):
+    """라인별 건수. 조건은 LINE_EVENTS 와 같지만 세는 데 필요한 열만 읽는다 (하루치에 점수 · 결함 위치까지 붙이면 10초 넘게 걸린다)."""
     now = datetime.now(timezone.utc)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            WITH events AS (""" + LINE_EVENTS + """),
+            WITH events AS (
+                     SELECT split_part(filename, '/', 1) AS line, created_at,
+                            COALESCE(reviewed_label, prediction) = 'defect' AS defect, false AS review_required
+                       FROM inference_requests
+                      WHERE filename ~ %(pattern)s AND created_at > %(after)s
+                        AND review_status IN ('not_required', 'finalized')
+                     UNION ALL
+                     SELECT split_part(payload->>'filename', '/', 1), created_at, false, true
+                       FROM inference_review_queue
+                      WHERE payload IS NOT NULL AND payload->>'filename' ~ %(pattern)s AND created_at > %(after)s),
+                 seen AS (SELECT line, max(created_at) AS last_seen,
+                                 count(*) FILTER (WHERE created_at >= %(window)s) AS processed,
+                                 count(*) FILTER (WHERE created_at >= %(window)s AND defect) AS defects,
+                                 count(*) FILTER (WHERE created_at >= %(recent)s) AS recent_processed,
+                                 count(*) FILTER (WHERE created_at >= %(recent)s AND defect) AS recent_defects,
+                                 count(*) FILTER (WHERE review_required) AS reviews
+                            FROM events GROUP BY line),
                  lines AS (SELECT code AS line FROM production_lines WHERE is_active
-                           UNION SELECT line FROM events UNION SELECT line FROM line_controls)
+                           UNION SELECT line FROM seen UNION SELECT line FROM line_controls)
             SELECT l.line, COALESCE(pl.name, l.line) AS name, pl.id IS NOT NULL AS registered,
-                   COALESCE(lc.stopped, false) AS stopped,
-                   max(e.created_at) AS last_seen,
-                   count(e.created_at) FILTER (WHERE e.created_at >= %(window)s) AS processed,
-                   count(e.created_at) FILTER (WHERE e.created_at >= %(window)s AND e.status = 'defect') AS defects,
-                   count(e.created_at) FILTER (WHERE e.review_required) AS reviews
+                   COALESCE(lc.stopped, false) AS stopped, s.last_seen,
+                   COALESCE(s.processed, 0) AS processed, COALESCE(s.defects, 0) AS defects,
+                   COALESCE(s.recent_processed, 0) AS recent_processed, COALESCE(s.recent_defects, 0) AS recent_defects,
+                   COALESCE(s.reviews, 0) AS reviews
               FROM lines AS l
               LEFT JOIN production_lines AS pl ON pl.code = l.line
-              LEFT JOIN events AS e ON e.line = l.line
+              LEFT JOIN seen AS s ON s.line = l.line
               LEFT JOIN line_controls AS lc ON lc.line = l.line
              WHERE (%(codes)s::text[] IS NULL OR l.line = ANY(%(codes)s))
                AND (pl.id IS NULL OR pl.is_active)
-             GROUP BY l.line, pl.name, pl.id, lc.stopped
              ORDER BY length(l.line), l.line
             """,
             {"pattern": LINE_PREFIX, "after": now - timedelta(days=1),
-             "window": now - timedelta(minutes=minutes), "codes": codes},
+             "window": now - timedelta(minutes=minutes), "recent": now - timedelta(minutes=RECENT_MINUTES), "codes": codes},
         )
         return cur.fetchall()
 

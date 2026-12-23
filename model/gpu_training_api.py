@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent
 SCRIPT = ROOT / "run_training.sh"
@@ -54,6 +54,9 @@ class TrainingRequest(BaseModel):
     fold: int | None = Field(default=None, ge=0, le=9)
     register_model: bool = False
     profile: Literal["full", "daily"] = "full"   # daily: 이상 탐지만, 미세조정 없음 (재학습 일정의 일별 학습)
+    # 학습에 더할 검사 기록의 기간 [시작, 끝) (검사한 시각). 비우면 확정된 검사 전체
+    data_since: AwareDatetime | None = None
+    data_until: AwareDatetime | None = None
 
 
 def utc_now() -> datetime:
@@ -171,7 +174,8 @@ def describe_job(path: Path) -> dict:
     }
 
 
-def prepare_job(model: str, fold: int | None, register_model: bool, batch_id: str | None, profile: str = "full"):
+def prepare_job(model: str, fold: int | None, register_model: bool, batch_id: str | None, profile: str = "full",
+                data_range: list[str] | None = None):
     model_dir = ROOT / MODEL_DIRS[model]
     required_files = (SCRIPT, model_dir / "config.yaml", model_dir / "train.py")
     if not all(path.is_file() for path in required_files):
@@ -203,6 +207,7 @@ def prepare_job(model: str, fold: int | None, register_model: bool, batch_id: st
             "register_model": register_model,
             "batch_id": batch_id,
             "profile": profile,
+            "data_range": data_range,
             "started_at": None,
         })
         fd = os.open(job_config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -242,6 +247,8 @@ def launch_job(job: tuple[Path, Path]) -> subprocess.Popen:
         LOG_FILE=str(path / "training.log"),
         TRAINING_RESULT_FILE=str(path / "result.jsonl"),
     )
+    if values.get("data_range"):   # 학습 데이터 준비(build_dataset.py)가 이 기간의 검사만 더한다
+        train_env["TRAINING_DATA_SINCE"], train_env["TRAINING_DATA_UNTIL"] = values["data_range"]
     values["started_at"] = utc_now().isoformat()
     save_metadata(path, values)
     QUEUED.discard(path.name)
@@ -290,6 +297,9 @@ def start_job(payload: TrainingRequest) -> dict:
         raise HTTPException(422, "fold is only supported for classifier")
     if payload.profile == "daily" and payload.model != "anomaly":
         raise HTTPException(422, "daily profile is only supported for anomaly")
+    if (payload.data_since is None) != (payload.data_until is None) or (payload.data_since and payload.data_since >= payload.data_until):
+        raise HTTPException(422, "data_since must be before data_until")
+    data_range = [payload.data_since.isoformat(), payload.data_until.isoformat()] if payload.data_since else None
 
     if not os.access(TRAIN_PYTHON, os.X_OK):
         raise HTTPException(503, "Training Python is not executable")
@@ -303,7 +313,7 @@ def start_job(payload: TrainingRequest) -> dict:
         try:
             for model in models:
                 fold = (payload.fold if payload.fold is not None else 0) if model == "classifier" else None
-                jobs.append(prepare_job(model, fold, payload.register_model, batch_id, payload.profile))
+                jobs.append(prepare_job(model, fold, payload.register_model, batch_id, payload.profile, data_range))
             process = launch_job(jobs[0])
         except HTTPException:
             for job in jobs:
