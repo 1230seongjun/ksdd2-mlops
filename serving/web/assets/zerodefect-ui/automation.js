@@ -131,12 +131,12 @@
     const healthy = j.state === 'inspected' && j.message?.endsWith('kubelet active');
     const [label, tone] = ({
       armed:['실행 준비 완료','op-ok'], pending:['요청 접수',''],
-      running:['실행 중',''], done:['복구 성공','op-ok'],
+      running:['실행 중',''], stopped:['중지 완료',''], done:['복구 성공','op-ok'],
       inspected:healthy ? ['점검 완료','op-ok'] : ['점검 결과 확인','op-error'],
       failed:['실행 실패','op-error'], expired:['세션 만료','op-error'],
       offline:['연결 확인 필요','op-error']
     })[j.state] || ['조회 중',''];
-    card.append(h('div','op-row',h('b','',j.action==='recover'?'kubelet 복구':j.action==='inspect'?'상태 점검':'Ansible Runner'),h('span','op-pill '+tone,label)));
+    card.append(h('div','op-row',h('b','',j.action==='recover'?'kubelet 복구':j.action==='stop'?'kubelet 중지 (장애 주입)':j.action==='inspect'?'상태 점검':'Ansible Runner'),h('span','op-pill '+tone,label)));
     if (j.state === 'armed') {
       card.append(h('p','',j.mode==='service'?'관리자 요청 대기 중 · 한 번에 한 건씩 실행합니다.':'이번 세션은 관리자 전체가 한 번만 사용할 수 있습니다.'));
       return card;
@@ -285,14 +285,14 @@
         const audit=isAudit(e.action);
         const role=audit?'Ansible':name.includes('worker')?'Worker':name.includes('gpu')?'GPU':'Control Plane';
         const done=e.state==='done', ok=e.state==='inspected' && e.message?.endsWith('kubelet active');
-        const label=e.state==='audited'?'점검 완료':done?'복구 성공':ok?(e.action==='recover'?'변경 없음':'점검 완료'):e.state==='failed'?'실행 실패':'확인 필요';
+        const label=e.state==='audited'?'점검 완료':done?'복구 성공':ok?(e.action==='recover'?'변경 없음':'점검 완료'):e.state==='stopped'?'중지 완료':e.state==='failed'?'실행 실패':'확인 필요';
         const date=new Date(Number(e.at)*1000);
         const [day,clock]=isNaN(date)?['—','']:time.format(date).split(' ');
         const td=(...v)=>h('td','',...v);
         body.append(h('tr','',td(h('b','',clock),h('small','',day)),
           td(h('b','',alias(name)),h('small','',role)),
-          td(audit?labelOf(e.action):e.action==='recover'?'kubelet 복구':'상태 점검'),
-          td(h('span','op-pill '+(done?'op-restored':ok||e.state==='audited'?'op-ok':'op-error'),'● '+label)),
+          td(audit?labelOf(e.action):e.action==='recover'?'kubelet 복구':e.action==='stop'?'kubelet 중지 (장애 주입)':'상태 점검'),
+          td(h('span','op-pill '+(done?'op-restored':ok||e.state==='audited'?'op-ok':e.state==='stopped'?'':'op-error'),'● '+label)),
           h('td','op-desc',done?'kubelet 정상 · Heartbeat 갱신 · Ready':ok?'kubelet 정상 · 서비스 변경 없음':e.message || '—'),
           td(e.seconds?e.seconds+'초':'—'),td('관리자 ID '+(e.actor || '—'))));
       }

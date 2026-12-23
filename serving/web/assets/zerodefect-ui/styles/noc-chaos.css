@@ -24,6 +24,11 @@
 .noc-chaos-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .noc-chaos-two:not(:has(> :not([hidden]))) { display: none; }
 .noc-chaos-body :is(select, input[type="text"]) { width: 100%; }
+.noc-chaos-rate { display: grid; grid-template-columns: 1fr auto; align-items: baseline; }
+.noc-chaos-rate output { font-size: var(--fs-label); font-weight: 700; font-variant-numeric: tabular-nums; }
+.noc-chaos-rate input { grid-column: 1 / -1; width: 100%; margin: 2px 0; padding: 0; accent-color: var(--blue); }
+.noc-chaos-rate input ~ small:nth-of-type(2) { text-align: right; }
+.noc-chaos-rate small:last-child { grid-column: 1 / -1; margin-top: 4px; }
 .noc-chaos-go { border-color: var(--defect-ink); background: var(--defect-ink); color: var(--surface); }
 .noc-chaos-message { color: var(--untyped-ink); font-size: var(--fs-label); }
 .noc-chaos-message:empty { display: none; }

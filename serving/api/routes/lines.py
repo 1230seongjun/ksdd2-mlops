@@ -291,13 +291,31 @@ def report_heartbeat(line: str, body: LineHeartbeat, user: tuple[int, str] = Dep
     return {"line": line, "fresh_seconds": HEARTBEAT_FRESH_SECONDS}
 
 
+def line_boost(conn, line: str) -> dict:
+    """진행 중인 장애 주입(chaos_engine.py)이 이 라인에 잠시 올린 값. 없으면 {}.
+    끝나는 시각을 여기서도 확인한다: 장애 주입 서비스가 멈춰도 라인은 제때 원래 값으로 돌아간다."""
+    if conn.execute("SELECT to_regclass('incidents')").fetchone()[0] is None:
+        return {}
+    rows = conn.execute(
+        "SELECT impact->'chaos' FROM incidents WHERE source = 'chaos' AND status <> 'resolved' "
+        "   AND impact->'chaos'->>'phase' = 'injected' AND impact->'chaos'->>'restored_at' IS NULL "
+        "   AND (impact->'chaos'->>'restore_at')::float8 > extract(epoch FROM now())").fetchall()
+    boost = {}
+    for (chaos,) in rows:
+        if chaos.get("rate"):
+            boost["rate"] = chaos["rate"]
+        if chaos.get("defect_ratio") and chaos.get("target") == line:
+            boost["defect_ratio"] = chaos["defect_ratio"]
+    return boost
+
+
 @router.get("/lines/{line}/state")
 def read_line_state(line: str, user: tuple[int, str] = Depends(get_current_user)):
     check_line_name(line)
     with db.connect_db() as conn:
         if not line_access.can_access_line(user_lines(conn, user), line):
             raise HTTPException(404, "라인을 찾을 수 없습니다.")
-        return {"line": line, "stopped": db.read_line_stopped(conn, line)}
+        return {"line": line, "stopped": db.read_line_stopped(conn, line), "boost": line_boost(conn, line)}
 
 
 @router.put("/lines/{line}/state")

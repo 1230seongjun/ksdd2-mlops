@@ -261,9 +261,11 @@ window.ZeroDefectMap = (() => {
 
   // ---------------------------------------------------------------- 주기적으로 읽기
   let seen = '', failed = 0, fresh = false;
+  const state = x => tell({at: x.generated_at, issues: x.issues, missing: ['lines', 'pipeline', 'nodes', 'pvcs'].some(k => !x[k])});
   function update(data) {
     failed = 0; fresh = false;
     const {generated_at: at, ...values} = data, now = JSON.stringify(values);
+    if (d && at < d.generated_at) { state(d); first?.done(); return; }   // llm-api 가 2대라 조금 더 오래된 값이 올 수 있다: 그림과 시각을 되돌리지 않는다
     if (now !== seen && !pic.querySelector('svg:active')) {   // 바뀐 값이 없거나 누르는 중이면 다시 그리지 않는다
       seen = now; d = data;
       const key = bub?.from.dataset.anchor;
@@ -271,7 +273,8 @@ window.ZeroDefectMap = (() => {
       if (room) open(room.node, {again: true, up: room.up});   // 열어 둔 방 · 말풍선은 새 값으로 채워 그대로 둔다
       if (bub) { const from = key ? byName(key) : pic.firstElementChild; if (from) { bub.from = from; fill(); } else hush(); }
     }
-    tell({at, issues: data.issues, missing: ['lines', 'pipeline', 'nodes', 'pvcs'].some(k => !data[k])});
+    if (d) d.generated_at = at;
+    state(data);
     first?.done();
   }
   const poll = ZeroDefectQuery.poll({

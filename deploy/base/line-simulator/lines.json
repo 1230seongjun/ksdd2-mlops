@@ -1,3 +1,8 @@
 {
-  "default": {"interval": 1, "defect_ratio": 0.1, "weights": {}}
+  "default": {"interval": 2, "defect_ratio": 0.005, "weights": {}, "dataset_dir": "/opt/ksdd2/line-datasets/{line}"},
+  "line-0": {"interval": 2},
+  "line-1": {"interval": 2},
+  "line-2": {"interval": 2},
+  "line-3": {"interval": 2},
+  "line-4": {"interval": 2}
 }
