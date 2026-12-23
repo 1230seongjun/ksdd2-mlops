@@ -37,7 +37,7 @@
 .lv .lv-me{align-self:flex-end;max-width:86%;padding:8px 12px;border-radius:14px 14px 4px 14px;background:var(--blue-soft);color:var(--blue-ink)}
 .lv-ans{display:grid;gap:8px;line-height:1.7}
 .lv-ans p{margin:0}
-.lv-ans .lv-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.lv-ans .lv-text{white-space:pre-wrap;overflow-wrap:anywhere}.lv-keep{white-space:nowrap}
 .lv-ans .lv-err{color:var(--defect-ink)}
 .lv-ans .lv-step{color:var(--muted);font-size:var(--fs-caption)}
 .lv-again{justify-self:start;padding:4px 10px;font-size:var(--fs-caption)}

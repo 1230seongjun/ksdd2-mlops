@@ -499,6 +499,18 @@ def crop(panels: list[dict], q: str, lines: list[str]) -> list[dict]:
     return panels
 
 
+# '어디?' · '왜?' · '그럼 몇 개야?' 처럼 그것만으로는 무엇을 묻는지 알 수 없는 짧은 질문
+FOLLOW_UP = re.compile(r"(?:그럼|그러면|그래서|근데|그게|그거|그건|이게|이거|이건)?\s*(?:어디|언제|왜|뭐|뭔|무엇|누구|어느|어떤|어떻게|얼마|몇|자세히|이유|원인|더(?=\s|$|\?))")
+OWN_SUBJECT = re.compile(r"문제|에러|오류|장애|고장|이상")   # '뭐가 문제야?' 는 그 자체로 온전한 질문이다
+
+
+def follows(question: str, found: dict) -> bool:
+    """직전 질문에 이어 묻는 말인지. 대상 · 라인 · 키워드가 하나라도 있으면 새 질문으로 본다."""
+    q = question.strip().lower()
+    return (len(q) <= 15 and not (found["matched"] or found["targets"] or found["lines"])
+            and FOLLOW_UP.match(q) is not None and not OWN_SUBJECT.search(q))
+
+
 def focus(question: str, *, admin: bool, topic: str | None = None, inventory: dict | None = None) -> dict:
     """{"panels": [{"key", "selection"}], "topics": [...], "line": 코드 | None, "lines": [질문 속 라인], "matched": [질문에서 맞은 말], "targets": {종류: 이름}}
     inventory: monitoring.inventory() 결과 (관리자 질문만). 실제 이름과 맞춰 대상을 고른다."""

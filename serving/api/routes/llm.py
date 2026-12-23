@@ -131,6 +131,7 @@ class AnalyzeRequest(BaseModel):
     topic: Topic | None = None   # 없으면 자유 질문: 볼 수 있는 항목을 모두 근거로 쓴다
     line: str | None = None
     question: str = Field(default="", max_length=300)
+    previous: str = Field(default="", max_length=300)   # 직전 질문. '어디?' 처럼 이어 묻는 말일 때만 쓴다
     cite: bool = False           # LLM 탭: 근거 번호(①)를 답에 붙이게 한다. 떠 있는 버튼은 지금처럼 번호 없이
 
 
@@ -396,12 +397,17 @@ def _resources_summary() -> dict[str, Any]:
 
     values["pods"] = None
     if known("pods"):
-        broken = [p for p in inventory["pods"] if p["health"] not in ("running", "succeeded")]
-        values["pods"] = len(broken)
-        crashed = any(p["health"] in ("crashloop", "failed") for p in broken)
-        facts.append(_fact("파드", f"문제 {len(broken)}개" if broken else f"{len(inventory['pods'])}개 정상",
-                           "bad" if crashed else "warn" if broken else "ok", ["area.node"]))
-        notes += [f"문제 파드: {p['name']} ({p['reason'] or p['phase']})" for p in broken[:5]]
+        troubled, past, starting = llm_diagnose.pod_state(inventory)
+        broken = sum(len(w["pods"]) for w in troubled)
+        values["pods"] = max(broken, len(troubled))   # 파드가 아예 없는 워크로드도 문제로 센다
+        running = sum(p["health"] == "running" for p in inventory["pods"])
+        facts.append(_fact("파드", f"문제 {broken}개" if broken else f"파드가 없는 워크로드 {len(troubled)}개" if troubled else f"{running}개 정상",
+                           "bad" if any(w["level"] == "bad" for w in troubled) else "warn" if troubled else "ok", ["area.node"]))
+        notes += [f"문제 파드: {', '.join(w['pods'][:2]) or w['name']} ({w['note']})" for w in troubled[:5]]
+        if past:
+            notes.append(f"지난 실패 기록 {len(past)}개가 목록에 남아 있음 (지금 문제 아님)")
+        if starting:
+            notes.append(f"막 시작하는 중인 파드 {len(starting)}개 (아직 문제로 보지 않음)")
     else:
         facts.append(_fact("파드", None))
     model = next((w for w in inventory.get("workloads", []) if w["name"] == "model-server"), None)
@@ -931,9 +937,14 @@ def analyze_status(
     admin = user[1] == "admin"
     inventory = monitoring.inventory() if admin and not req.topic else {}   # 질문 속 이름을 실제 목록과 맞춰 본다 (10초 캐시)
     found = llm_focus.focus(question, admin=admin, topic=req.topic, inventory=inventory)
+    asked, previous = question, req.previous.strip()   # asked: 볼 곳을 고르는 데 쓰는 글
+    follow = bool(previous) and not req.topic and llm_focus.follows(question, found)
+    if follow:
+        asked = f"{previous} {question}"
+        found = llm_focus.focus(asked, admin=admin, inventory=inventory)
     role = _role_text(found["targets"].get("workload"), inventory)
     line = req.line or None
-    diagnosis = _diagnose(question, found, inventory, user) if admin and req.cite and not req.topic else None   # 떠 있는 버튼에는 그림 · 복사 버튼이 없다
+    diagnosis = _diagnose(asked, found, inventory, user) if admin and req.cite and not req.topic else None   # 떠 있는 버튼에는 그림 · 복사 버튼이 없다
     if diagnosis and diagnosis["body"]:   # 진단 결과만 근거로 준다: 다른 값과 섞이면 원인이 흐려진다
         found.update(topics=["diagnose"], panels=diagnosis["panels"])
     try:
@@ -948,7 +959,7 @@ def analyze_status(
         bodies = [_collect(topic, user, None) for topic in found["topics"]]
     target_level = _add_target(bodies, found["targets"], inventory)
     # 이유를 물었거나 대상이 정상이 아닐 때만 단서를 찾는다 (정상인데 지나간 에러 로그를 원인처럼 말하지 않게)
-    asks_cause = bool(found["targets"]) and (llm_focus.wants_cause(question) or target_level in ("warn", "bad"))
+    asks_cause = bool(found["targets"]) and (llm_focus.wants_cause(asked) or target_level in ("warn", "bad"))
     clues = _cause_clues(found["targets"], inventory) if asks_cause else []
     if diagnosis and diagnosis["body"]:
         asks_cause, clues = False, diagnosis["clues"]
@@ -960,7 +971,7 @@ def analyze_status(
     if diagnosis:
         visual = diagnosis["visual"]
     numbered = _number_facts(bodies)
-    ask = f"질문: {question}\n질문에 대한 답으로 끝내십시오. 질문한 값이 위 데이터에 없을 때만 어떤 값이 없는지 한 문장으로 말하십시오." if question else "위 데이터를 바탕으로 현재 상황을 설명해 주십시오."
+    ask = (f"직전 질문: {previous}\n이어서 묻는 " if follow else "") + f"질문: {question}\n질문에 대한 답으로 끝내십시오. 질문한 값이 위 데이터에 없을 때만 어떤 값이 없는지 한 문장으로 말하십시오." if question else "위 데이터를 바탕으로 현재 상황을 설명해 주십시오."
     trouble = any(n.startswith(("문제 파드", "진행 중 장애")) for b in bodies for n in b["notes"])
     system = (SYSTEM_PROMPT + (CITE_PROMPT if req.cite else "") + (TROUBLE_PROMPT if trouble else "") + (TARGET_PROMPT if found["targets"] else "")
               + (TRAINING_PROMPT if "training" in found["topics"] else "")
@@ -971,6 +982,7 @@ def analyze_status(
     focus = {"panels": found["panels"], "topics": found["topics"], "matched": found["matched"], "facts": numbered, "visual": visual,
              "report": (diagnosis or {}).get("report"),   # [외부 AI용 복사] 글. 기록(DB)에는 남기지 않는다
              "draft": (diagnosis or {}).get("draft"),     # [runbook에 추가] 에 미리 채울 값 (신규 오류일 때만)
+             "asked": previous if follow else question,   # 다음 질문의 previous: 이어 물은 말은 처음 질문을 그대로 물려준다
              "generated_at": time.time()}
     record = lambda answer, status, error: _save_log(user, "analyze", line, question or TOPIC_LABELS[req.topic], answer, status, error)
     return StreamingResponse(_stream_answer(messages, bodies[0] if req.topic else None, record, focus), media_type="text/event-stream",
