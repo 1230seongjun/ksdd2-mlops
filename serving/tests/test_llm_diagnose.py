@@ -201,6 +201,15 @@ def test_map_reads_the_shared_kubernetes_parsers():
     assert volumes[-1]["users"] == {"api": 1} and volumes[0]["name"] == "new-data"   # 누르면 보이는 실제 이름
 
 
+def test_shared_volumes_are_read_from_the_mount():
+    volume = {"name": "ksdd2-assets-shared", "capacity": "5Gi"}
+    read = lambda total: lambda paths: [{"mounts": paths, "total_bytes": total * 2**30, "used_bytes": 2**30}]   # noqa: E731
+    assert d._mounted(volume, read(5), lambda p: p == "/opt/ksdd2") == {"used_bytes": 2**30, "capacity_bytes": 5 * 2**30}
+    assert d._mounted(volume, read(5), lambda p: False) == {}      # 연결 안 된 경로는 파드 자체 디스크라 쓰지 않는다
+    assert d._mounted(volume, read(900), lambda p: True) == {}     # 저장소 전체 용량은 이 볼륨의 값이 아니다
+    assert d._mounted({"name": "zd-pg-1", "capacity": "5Gi"}, read(5), lambda p: True) == {}
+
+
 def test_map_marks_the_same_pods_as_the_diagnosis():
     old = pod("api-7d9f-old00", "api", health="failed", reason="Error", age=90000)
     inventory = cluster([OOM, old, pod("api-7d9f-aaaaa", "api")], [load("inspection-consumer", 1), load("api", 1, 1)])

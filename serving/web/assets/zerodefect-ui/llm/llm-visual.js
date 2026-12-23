@@ -87,10 +87,11 @@ window.ZeroDefectMap = (() => {
     return `<g class="lm-node" data-node="${esc(n.name)}" data-anchor="node.${esc(n.name)}" role="button" tabindex="0" aria-label="${esc(n.name)} 안의 파드 보기"><title>${esc(n.name)}: 누르면 안의 파드가 보입니다</title><ellipse class="lm-shade" cx="${x}" cy="${y + h + 9}" rx="44" ry="5"/><g class="lm-cell"><clipPath id="lmn${i}"><polygon points="${oct(x, y, R - 4)}"/></clipPath><polygon class="lm-rim${kind}${off ? ' off' : ''}" points="${oct(x, y, R)}"/><polygon class="lm-glass${off ? ' off' : ''}" points="${oct(x, y, R - 4)}"/>${inside}
       <circle class="lm-lamp" cx="${x}" cy="${y - h + 1}" r="9"/>${shp(nodeLevel(n), x, y - h + 1, 4.8)}<rect class="lm-plate${kind}" x="${x - pw / 2}" y="${y + h - 9}" width="${pw}" height="19" rx="9.5"/>${t(x, y + h + 4.5, plate, `b p${kind}`, 'middle')}</g></g>`; }).join('');
 
-  const stores = y0 => d.pvcs.map((v, i) => {
-    const x = 566 + (i % COLS) * 84, y = y0 + 52 + Math.floor(i / COLS) * 136, w = 50, h = 68, fy = y + h - (h - 6) * full(v.ratio) / 100, l = pvLevel(v), name = wide(v.label, 10.5, 6) > 80 ? `${v.label.slice(0, 11)}…` : v.label;
-    return `<g class="lm-cyl" data-pv="${esc(v.name)}" data-anchor="pvc.${esc(v.name)}" role="button" tabindex="0" aria-label="${esc(v.label)} 저장소 자세히"><title>${esc(v.name)}</title><rect x="${x - 14}" y="${y - 8}" width="74" height="116" fill="transparent"/><path class="lm-can" d="M${x} ${y}v${h}a${w / 2} 7 0 0 0 ${w} 0v${-h}"/>${v.ratio == null ? '' : `<path class="lm-fill${heat(v.ratio)}" opacity=".72" d="M${x + 1} ${fy}a${w / 2 - 1} 6 0 0 0 ${w - 2} 0V${y + h}a${w / 2 - 1} 6 0 0 1 ${2 - w} 0z"/><ellipse class="lm-fill${heat(v.ratio)}" cx="${x + w / 2}" cy="${fy}" rx="${w / 2 - 1}" ry="5.5"/>`}<ellipse class="lm-can" cx="${x + w / 2}" cy="${y}" rx="${w / 2}" ry="7"/><path class="lm-shine" d="M${x + 8} ${y + 14}v${h - 20}"/>
-      ${l === 'ok' ? '' : shp(l, x + w + 6, y - 2)}${t(x + w / 2, y + h + 22, v.bound ? v.ratio == null ? '값 없음' : `${v.ratio}%` : v.phase, `b${l === 'bad' ? ' f' : l === 'warn' ? ' w' : ''}`, 'middle')}${t(x + w / 2, y + h + 35, name, 's', 'middle')}</g>`; }).join('');
+  // 저장소 세 줄 = 노드 두 줄 높이: 줄이 늘면 통을 낮춰 그림 전체가 작아지지 않게 한다
+  const stores = y0 => { const step = Math.min(136, (REG.store[1] - 42) / Math.ceil(d.pvcs.length / COLS)); return d.pvcs.map((v, i) => {
+    const x = 566 + (i % COLS) * 84, y = y0 + 52 + Math.floor(i / COLS) * step, w = 50, h = Math.min(68, step - 52), fy = y + h - (h - 6) * full(v.ratio) / 100, l = pvLevel(v), name = wide(v.label, 10.5, 6) > 80 ? `${v.label.slice(0, 11)}…` : v.label;
+    return `<g class="lm-cyl" data-pv="${esc(v.name)}" data-anchor="pvc.${esc(v.name)}" role="button" tabindex="0" aria-label="${esc(v.label)} 저장소 자세히"><title>${esc(v.name)}</title><rect x="${x - 14}" y="${y - 8}" width="74" height="${h + 48}" fill="transparent"/><path class="lm-can" d="M${x} ${y}v${h}a${w / 2} 7 0 0 0 ${w} 0v${-h}"/>${v.ratio == null ? '' : `<path class="lm-fill${heat(v.ratio)}" opacity=".72" d="M${x + 1} ${fy}a${w / 2 - 1} 6 0 0 0 ${w - 2} 0V${y + h}a${w / 2 - 1} 6 0 0 1 ${2 - w} 0z"/><ellipse class="lm-fill${heat(v.ratio)}" cx="${x + w / 2}" cy="${fy}" rx="${w / 2 - 1}" ry="5.5"/>`}<ellipse class="lm-can" cx="${x + w / 2}" cy="${y}" rx="${w / 2}" ry="7"/><path class="lm-shine" d="M${x + 8} ${y + 14}v${Math.max(8, h - 20)}"/>
+      ${l === 'ok' ? '' : shp(l, x + w + 6, y - 2)}${t(x + w / 2, y + h + 22, v.bound ? v.ratio == null ? '값 없음' : `${v.ratio}%` : v.phase, `b${l === 'bad' ? ' f' : l === 'warn' ? ' w' : ''}`, 'middle')}${t(x + w / 2, y + h + 35, name, 's', 'middle')}</g>`; }).join(''); };
 
   function train(y0) {
     const r = d.training, y = y0 + 58, X = i => 62 + i * 108, tr = r.trial;
@@ -113,7 +114,7 @@ window.ZeroDefectMap = (() => {
   const byName = name => [...host.querySelectorAll('[data-anchor]')].find(n => n.dataset.anchor === name);
   function draw() {
     // 라인 · 노드 · 저장소가 늘면 칸을 키운다
-    const rows = Math.max(2, Math.ceil((d.nodes?.length || 0) / COLS), Math.ceil((d.pvcs?.length || 0) / COLS)), lh = 42 + 24.5 * Math.max(4, d.lines?.rows.length || 0), nh = 38 + 139 * rows;
+    const rows = Math.max(2, Math.ceil((d.nodes?.length || 0) / COLS), Math.ceil(Math.ceil((d.pvcs?.length || 0) / COLS) * 2 / 3)), lh = 42 + 24.5 * Math.max(4, d.lines?.rows.length || 0), nh = 38 + 139 * rows;
     REG = {line: [0, lh, '생산라인'], pipe: [lh + 8, 120, '검사 흐름'], node: [lh + 136, nh, '노드'], store: [lh + 136, nh, '저장소 (PV)'], train: [lh + nh + 144, 120, '재학습']};
     H = lh + nh + 264;
     const p = d.pipeline, r = d.training, down = d.nodes?.filter(n => n.state === 'down').length, focused = pic.contains(document.activeElement) && document.activeElement.dataset;
