@@ -87,7 +87,7 @@
 <fieldset id="login-role" class="login-role"><legend>접속 화면</legend>
 <label><input type="radio" name="entry" value="worker" checked/> 작업자 <small>검사 · 판정</small></label>
 <label><input type="radio" name="entry" value="admin"/> 관리자 <small>모니터링 · 운영</small></label>
-<p class="hint">권한은 계정에 저장된 역할로 서버가 판단합니다. 여기서는 로그인 뒤 첫 화면만 고릅니다.</p>
+<p class="hint">권한은 계정에 저장된 역할을 따릅니다. 여기서는 로그인 뒤 첫 화면만 고릅니다.</p>
 </fieldset>
 <label for="login-email">이메일</label>
 <input autocomplete="username" id="login-email" name="email" required="" type="email"/>
@@ -104,6 +104,7 @@
 </section>
 <section class="console-nav-group" aria-label="인프라 운영"><h2 class="sidebar-section-label">인프라 운영</h2>
 <button type="button" data-tab="monitor" data-monitor-view="infra" aria-pressed="false" title="인프라 모니터링" aria-label="인프라 모니터링" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg><span class="nav-text">인프라 모니터링</span></button>
+<button type="button" data-tab="monitor" data-monitor-view="ops" aria-pressed="false" title="OPS 통합 관제" aria-label="OPS 통합 관제" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4M7 12l3-3 2 2 4-4"/></svg><span class="nav-text">OPS 통합 관제</span></button>
 <button type="button" data-tab="automation" aria-pressed="false" title="운영 자동화" aria-label="운영 자동화" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path d="M3 6h8m4 0h6M3 12h3m4 0h11M3 18h11m4 0h3"/><circle cx="13" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg><span class="nav-text">운영 자동화</span></button>
 <button type="button" data-tab="llm" aria-pressed="false" title="분석 LLM" aria-label="분석 LLM" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"></path><path d="M8 9h8M8 12h5"></path></svg><span class="nav-text">분석 LLM</span></button>
 <button type="button" data-tab="training" aria-pressed="false" title="재학습" aria-label="재학습" hidden><svg aria-hidden="true" class="nav-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M20 7a8 8 0 0 0-14-1L3 9M3 3v6h6M4 17a8 8 0 0 0 14 1l3-3M15 15h6v6"></path></svg><span class="nav-text">재학습</span></button>
@@ -114,8 +115,8 @@
 </section>
 </nav><div class="sidebar-footer"><span id="sidebar-role-badge" class="sidebar-role-badge"></span></div></aside>
 <div class="console-content console-workspace">
-<div class="console-page-heading"><p id="console-breadcrumb" class="hint">품질 검사 / 이미지 검사</p><h1 id="console-page-title">이미지 검사</h1><p id="console-page-note" class="hint">이상치 탐지·결함 분류 모델을 선택하고 이미지를 검사합니다.</p><div id="console-page-tools" class="console-page-tools"></div></div>
-<section id="panel-inspect"><div id="integrated-inspection" hidden></div><dialog id="manual-inspection" class="manual-dialog" aria-labelledby="manual-title"><div class="manual-head"><div><h2 id="manual-title">수동 이미지 검사</h2><p class="hint">생산라인 자동 검사와 별도 실행 · 결과는 라인 통계에 반영되지 않음 · 운영 모델 기본 사용</p></div><button type="button" class="secondary" id="manual-close">닫기</button></div><div class="layout" id="manual-inspection-layout">
+<div class="console-page-heading"><p id="console-breadcrumb" class="hint">품질 검사 / 이미지 검사</p><h1 id="console-page-title">이미지 검사</h1><p id="console-page-note" class="hint" hidden></p><div id="console-page-tools" class="console-page-tools"></div></div>
+<section id="panel-inspect"><div id="integrated-inspection" hidden></div><dialog id="manual-inspection" class="manual-dialog" aria-labelledby="manual-title"><div class="manual-head"><div><h2 id="manual-title">수동 이미지 검사</h2><p class="hint">생산라인 자동 검사와 별도 실행 · 결과는 라인 통계에 반영되지 않음</p></div><button type="button" class="secondary" id="manual-close">닫기</button></div><div class="layout" id="manual-inspection-layout">
 <!-- 검사 이미지 -->
 <section class="card side">
 <div class="inspection-heading"><h2>검사 이미지</h2><div class="selection-tools"><label><input checked id="follow-progress" type="checkbox"/> 검사 진행 따라가기</label></div></div>
@@ -128,7 +129,7 @@
 <button class="secondary" id="mc-webcam" type="button">웹캠 켜기</button>
 <button class="secondary" id="mc-capture" type="button" disabled hidden>촬영</button>
 </div>
-<p class="hint">PNG·JPEG · 5MB 이하 · 파일과 폴더를 끌어놓아도 됩니다. 결과는 생산라인 통계에 반영되지 않습니다.</p>
+<p class="hint">PNG·JPEG · 5MB 이하 · 파일과 폴더를 끌어놓아도 됩니다.</p>
 <div id="added-image-count" role="status" hidden></div>
 </div>
 <video id="mc-video" class="mc-video" autoplay playsinline muted hidden></video>
@@ -170,7 +171,7 @@
 </details>
 <div id="inspection-left">
 <section class="inspection-list-panel" aria-label="검사 이미지 목록">
-<input type="hidden" id="type-filter" value="all"/><h3 class="list-title">검사 이미지 목록</h3><div aria-label="결과 분류" class="categories" id="category-tabs"></div><select id="category-select" aria-label="검사 결과 유형"></select><p class="hint" id="list-empty">선택한 이미지가 없습니다.</p><div class="list" id="list"></div></section></div></section>
+<input type="hidden" id="type-filter" value="all"/><h3 class="list-title" aria-level="2">검사 이미지 목록</h3><div aria-label="결과 분류" class="categories" id="category-tabs"></div><select id="category-select" aria-label="검사 결과 유형"></select><p class="hint" id="list-empty">선택한 이미지가 없습니다.</p><div class="list" id="list"></div></section></div></section>
 <div id="inspection-center"><section class="card image-panel"><h2>이미지 상세</h2><div id="counts" class="inspection-stats" aria-label="검사 현황"></div><p class="hint" id="viewer-empty">
             표시할 이미지 없음
           </p><div class="viewer" hidden="" id="viewer">
@@ -302,7 +303,7 @@
 <nav id="history-pagination" aria-label="검사 이력 페이지" hidden></nav>
 </div>
 <section id="history-detail" aria-labelledby="history-detail-title" tabindex="-1">
-  <h3 id="history-detail-title">검사 상세</h3>
+  <h3 id="history-detail-title" aria-level="2">검사 상세</h3>
   <p id="history-detail-selection" role="status">검사 기록의 행을 선택하세요.</p>
   <div id="history-detail-data" hidden></div>
 </section>
@@ -343,7 +344,7 @@
             <li>SPOF: 최소 복제본 1개, 또는 Ready Pod 가 한 노드에만 있음(실측). 경고: 노드 분산 없음 · PDB 없음 · requests 없음 · RWO 공유.</li>
             <li>근거 표시: 설정(매니페스트 · K8s spec) · 실측(현재 Pod 배치) · 추정(N-1 은 bin-packing · 다른 namespace 미반영).</li>
             <li>복구 주체: K8s 자가 복구(ReplicaSet 교체 · kubelet 재시작), 앱 자체 복구(임대 만료 재예약 · 사라진 메시지 재발행 · 재시도). 정책 복구는 장애·복구 화면의 데모뿐입니다.</li>
-            <li>변화 추적은 API 프로세스 메모리(재시작 시 초기화). 장애 전후 지표: 직전(-60초) · 장애 중 최댓값 · 회복 120초 뒤.</li>
+            <li>변화 추적은 서버를 재시작하면 비워집니다. 장애 전후 지표: 직전(-60초) · 장애 중 최댓값 · 회복 120초 뒤.</li>
           </ul></details>
       </div>
       <div id="ix-network" data-infra-panel="network" class="rm-main" hidden></div>
@@ -388,7 +389,7 @@
     <li>출처: Prometheus 발생 중 경보, K8s Node 상태 · Warning 이벤트(최근 10분), 저장 공간 사용률. 30초마다 서버가 동기화합니다.</li>
     <li>같은 원인은 한 건: 파이프라인 단계에 걸린 경보는 단계 단위로 묶고, 해결 후 10분 안에 다시 뜨면 같은 기록을 다시 엽니다.</li>
     <li>발생 = 경보가 처음 조건을 넘은 시각(Prometheus activeAt) · 탐지 = 이 시스템이 기록한 시각 · 해결 = 조건이 사라진 시각. 출처를 읽지 못하는 동안에는 해결로 바꾸지 않습니다.</li>
-    <li>관측 사실 · 추정 원인(규칙 기반) · 미확인을 나눠 둡니다. LLM 분석은 팀원 연동 예정, 정책 복구 흐름은 데모(실제 명령 실행 없음)입니다.</li>
+    <li>관측 사실 · 추정 원인(규칙 기반) · 미확인을 나눠 둡니다. 정책 복구 흐름은 데모(실제 명령 실행 없음)입니다.</li>
   </ul></details>
 </section>
 <section id="worker-monitor" class="sm" aria-labelledby="wm-title" hidden>
@@ -396,16 +397,30 @@
     <div class="row"><span id="wm-updated" class="hint" role="status"></span><button type="button" class="secondary" id="wm-refresh">새로고침</button></div></div>
   <div id="wm-lines"></div>
   <section aria-labelledby="wm-reviews-title"><h4 id="wm-reviews-title">검토 대기</h4><ul id="wm-reviews" class="sm-alert-list"></ul></section>
-  <p class="hint">배정된 라인만 표시합니다 (서버에서 거름). 처리량 · 불량률 · 처리 지연은 최근 10분, 실패는 최근 24시간 기준입니다.</p>
+  <p class="hint">배정된 라인만 표시합니다. 처리량 · 불량률 · 처리 지연은 최근 10분, 실패는 최근 24시간 기준입니다.</p>
 </section>
 <div id="admin-monitor-dashboard" hidden>
   <div class="row gf-bar"><label>대시보드 <select id="grafana-dashboard">
     <option value="/grafana/d/pipeline-dashboard?refresh=30s&amp;kiosk">비동기 파이프라인 · 네트워크 · 자원 (시계열)</option>
     <option value="/grafana/d/admin-dashboard?refresh=30s">검사 현황 (관리자)</option>
-  </select></label><span class="hint">시계열 상세 분석 · 모니터링 화면이 열려 있는 동안만 불러오고 다른 메뉴로 이동하면 내립니다 · 30초 갱신</span></div>
+  </select></label><span class="hint">30초 갱신</span></div>
   <iframe class="monitor-dashboard" id="monitor-dashboard"
     data-src="/grafana/d/pipeline-dashboard?refresh=30s&amp;kiosk" title="Grafana 시계열 분석 대시보드"></iframe>
 </div>
+<dialog id="line-settings-dialog" class="acc-dialog acc-dialog-wide" aria-labelledby="line-settings-title">
+<div class="acc-dialog-head"><div><h2 id="line-settings-title">라인 설정</h2><p class="hint">작업자 배정은 계정 관리의 [라인 배정]에서 바꿉니다.</p></div><button class="secondary" type="button" data-close>닫기</button></div>
+<section class="line-manage" hidden id="panel-lines" aria-labelledby="lines-title">
+  <div class="ii-bar"><h3 id="lines-title">등록 생산라인</h3><button class="secondary" id="lm-refresh" type="button">새로고침</button></div>
+  <form class="row lm-form" id="lm-form">
+    <label>라인 코드 <input name="code" required pattern="line-[0-9]{1,3}" placeholder="line-2" aria-describedby="lm-code-hint"></label>
+    <label>표시 이름 <input name="name" required maxlength="50" placeholder="Line-2"></label>
+    <button class="primary" type="submit">라인 등록 · 이름 변경</button>
+    <small class="hint" id="lm-code-hint">코드는 라인 시뮬레이터 파일명 앞부분(line-N/)과 같아야 합니다.</small>
+  </form>
+  <p class="hint" id="lm-status" role="status"></p>
+  <div class="lm-grid" id="lm-lines"></div>
+</section>
+</dialog>
 </section>
 <section id="panel-automation" hidden aria-labelledby="console-page-title"><p>운영 자동화 화면을 불러오는 중입니다.</p></section>
 <section id="panel-llm" class="lv" hidden aria-labelledby="console-page-title">
@@ -436,9 +451,9 @@
   <p id="training-feedback" class="status" role="status"></p>
   <div class="training-top-grid">
     <section class="card" aria-labelledby="training-models-title">
-      <div class="ii-bar"><h3 id="training-models-title">운영 · 후보 모델</h3><span id="training-models-status" class="hint" role="status"></span></div>
+      <div class="ii-bar"><h3 id="training-models-title" aria-level="2">운영 · 후보 모델</h3><span id="training-models-status" class="hint" role="status"></span></div>
       <div id="training-models"></div>
-      <p class="hint">등록 → @challenger(후보) · @champion 승격은 MLflow에서 관리자 수동 처리 · 모델 서버는 30초마다 운영 모델 확인·교체</p>
+      <p class="hint">등록하면 @challenger(후보)가 됩니다 · 모델 서버는 30초마다 운영 모델 확인·교체</p>
     </section>
     <section class="card training-progress" aria-labelledby="training-progress-title">
       <div class="training-progress-line">
@@ -455,13 +470,13 @@
   </div>
   <div class="training-secondary training-results">
     <section class="card training-detail" aria-labelledby="training-detail-title">
-      <h3 id="training-detail-title">모델 성능 비교</h3>
+      <h3 id="training-detail-title" aria-level="2">모델 성능 비교</h3>
       <p id="training-detail">선택한 작업이 없습니다.</p>
       <button id="training-retry" type="button" class="secondary" hidden>같은 설정으로 다시 실행</button>
       <div id="training-compare"></div>
     </section>
     <section class="card" aria-labelledby="training-history-title">
-      <h3 id="training-history-title">학습 이력</h3>
+      <h3 id="training-history-title" aria-level="2">학습 이력</h3>
       <p id="training-empty" class="status">학습 이력을 불러오는 중입니다.</p>
       <div class="training-scroll">
         <table class="training-table">
@@ -481,7 +496,7 @@
   </div>
   <div class="training-secondary" id="training-insight">
     <section class="card" aria-labelledby="training-data-title">
-      <div class="ii-bar"><h3 id="training-data-title">학습 대상 데이터</h3><span id="training-data-status" class="hint" role="status"></span></div>
+      <div class="ii-bar"><h3 id="training-data-title" aria-level="2">학습 대상 데이터</h3><span id="training-data-status" class="hint" role="status"></span></div>
       <div id="training-data"></div>
     </section>
   </div>
@@ -517,8 +532,8 @@
 </div>
 
 <div id="account-subpanel-accounts" class="card">
-<div class="acc-head"><h3>계정 목록</h3>
-<div class="acc-actions"><button class="secondary" id="open-line-settings" type="button" aria-haspopup="dialog">라인 설정</button><button class="primary" id="open-invite" type="button" aria-haspopup="dialog">계정 발급</button></div></div>
+<div class="acc-head"><h3 aria-level="2">계정 목록</h3>
+<div class="acc-actions"><button class="primary" id="open-invite" type="button" aria-haspopup="dialog">계정 발급</button></div></div>
 <form class="acc-filter" id="account-filter" role="search" aria-label="계정 검색">
   <label>검색 <input id="account-search" type="search" placeholder="이메일 · 라인" autocomplete="off"></label>
   <label>역할 <select id="account-role-filter"><option value="">전체</option><option value="worker">작업자</option><option value="admin">관리자</option></select></label>
@@ -546,54 +561,48 @@
 
 <dialog id="invite-dialog" class="acc-dialog acc-dialog-wide" aria-labelledby="invite-dialog-title">
 <div class="acc-dialog-head"><h2 id="invite-dialog-title">계정 발급</h2><button class="secondary" type="button" data-close>닫기</button></div>
-<div class="account-invitation-grid">
-<div id="account-subpanel-invite" class="card">
-<h3>작업자 초대 링크</h3>
-<p class="hint" id="invite-hint">작업자 계정은 1회용 초대 링크로 발급합니다. 링크는 만료 전 한 번만 가입에 쓸 수 있고, 작업자가 직접 비밀번호를 정합니다. 가입한 뒤 계정 목록에서 생산라인을 배정하세요.</p>
-<form hidden="" id="invite-form">
-<label for="invite-email">초대할 작업자 이메일</label>
-<input id="invite-email" name="email" required="" type="email"/>
-<button type="submit">초대 링크 발급</button>
-<label for="invite-link">발급된 초대 링크</label>
-<input id="invite-link" readonly="" type="url"/>
-<p id="invite-status" role="status"></p>
-</form>
-
+<div class="issue-layout">
+<section class="issue-main" aria-label="새 작업자 계정">
+<div class="ii-filters issue-methods" id="issue-methods" role="group" aria-label="발급 방법">
+<button type="button" data-method="direct" aria-pressed="true">직접 발급</button>
+<button type="button" data-method="invite" aria-pressed="false">초대 링크</button>
 </div>
-
-<div id="account-subpanel-history" class="card">
-<h3>초대 내역</h3>
-<p id="invitation-management-status" role="status"></p>
-<div style="overflow-x: auto">
+<form id="issue-form" class="issue-form" autocomplete="off">
+<p class="hint">계정을 바로 만들고 임시 비밀번호를 발급합니다. 작업자는 첫 로그인 때 새 비밀번호로 바꿔야 합니다.</p>
+<label for="issue-email">작업자 이메일</label>
+<input id="issue-email" name="email" type="email" required maxlength="254" autocomplete="off"/>
+<fieldset><legend>배정할 생산라인</legend><div id="issue-lines" class="issue-lines"></div></fieldset>
+<p class="hint" id="issue-lines-hint" role="status"></p>
+<p class="form-error" id="issue-status" role="alert"></p>
+<button class="primary" type="submit">계정 만들고 임시 비밀번호 발급</button>
+</form>
+<form hidden="" id="invite-form" class="issue-form">
+<p class="hint">24시간 동안 한 번만 쓸 수 있는 가입 링크를 만듭니다. 작업자가 비밀번호를 직접 정하고, 생산라인은 가입 후 계정 목록에서 배정합니다.</p>
+<label for="invite-email">초대할 작업자 이메일</label>
+<input id="invite-email" name="email" required="" type="email" maxlength="254"/>
+<p class="form-error" id="invite-status" role="alert"></p>
+<button class="primary" type="submit">초대 링크 발급</button>
+</form>
+<div class="issue-result" id="issue-result" tabindex="-1" hidden>
+<h3 id="issue-result-title" aria-level="2"></h3>
+<dl class="acc-detail" id="issue-result-facts"></dl>
+<label for="issue-secret" id="issue-secret-label"></label>
+<div class="issue-secret"><input class="acc-secret" id="issue-secret" type="text" readonly autocomplete="off" spellcheck="false"/><button class="primary" id="issue-copy" type="button">복사</button></div>
+<p class="hint" id="issue-result-note"></p>
+<p id="issue-copy-status" role="status"></p>
+<button class="secondary" id="issue-again" type="button">다른 계정 발급</button>
+</div>
+</section>
+<section class="issue-history" aria-labelledby="issue-history-title">
+<div class="issue-history-head"><h3 id="issue-history-title">발급 내역</h3><p class="hint" id="invitation-management-status" role="status"></p></div>
+<div class="issue-table">
 <table>
-<thead>
-<tr>
-<th scope="col">이메일</th>
-<th scope="col">초대한 관리자</th>
-<th scope="col">만료 일시</th>
-<th scope="col">초대 상태</th>
-<th scope="col">관리</th>
-</tr>
-</thead>
+<thead><tr><th scope="col">이메일</th><th scope="col">방법</th><th scope="col">상태</th><th scope="col">관리</th></tr></thead>
 <tbody id="invitation-management-rows"></tbody>
 </table>
 </div>
-</div>
-</div>
-</dialog>
-<dialog id="line-settings-dialog" class="acc-dialog acc-dialog-wide" aria-labelledby="line-settings-title">
-<div class="acc-dialog-head"><div><h2 id="line-settings-title">라인 설정</h2><p class="hint">라인 등록 · 이름 변경 · 정지 · 재개 · 활성 상태를 관리합니다. 작업자 배정은 계정 목록의 [라인 배정]에서 바꿉니다.</p></div><button class="secondary" type="button" data-close>닫기</button></div>
-<section class="line-manage" hidden id="panel-lines" aria-labelledby="lines-title">
-  <div class="ii-bar"><h3 id="lines-title">등록 생산라인</h3><button class="secondary" id="lm-refresh" type="button">새로고침</button></div>
-  <form class="row lm-form" id="lm-form">
-    <label>라인 코드 <input name="code" required pattern="line-[0-9]{1,3}" placeholder="line-2" aria-describedby="lm-code-hint"></label>
-    <label>표시 이름 <input name="name" required maxlength="50" placeholder="Line-2"></label>
-    <button class="primary" type="submit">라인 등록 · 이름 변경</button>
-    <small class="hint" id="lm-code-hint">코드는 라인 시뮬레이터 파일명 앞부분(line-N/)과 같아야 합니다.</small>
-  </form>
-  <p class="hint" id="lm-status" role="status"></p>
-  <div class="lm-grid" id="lm-lines"></div>
 </section>
+</div>
 </dialog>
 <dialog id="assign-dialog" class="acc-dialog" aria-labelledby="assign-title">
 <div class="acc-dialog-head"><div><h2 id="assign-title">생산라인 배정</h2><p class="hint" id="assign-user"></p></div><button class="secondary" type="button" data-close>닫기</button></div>
@@ -609,11 +618,20 @@
 <dl id="user-detail-body" class="acc-detail"></dl>
 <div class="acc-dialog-foot" id="user-detail-actions"></div>
 </dialog>
+<dialog id="temp-password-dialog" class="acc-dialog" aria-labelledby="temp-password-title">
+<div class="acc-dialog-head"><div><h2 id="temp-password-title">임시 비밀번호</h2><p class="hint" id="temp-password-user"></p></div><button class="secondary" type="button" data-close>닫기</button></div>
+<label for="temp-password-value">발급된 임시 비밀번호</label>
+<input id="temp-password-value" class="acc-secret" type="text" readonly autocomplete="off" spellcheck="false"/>
+<p class="hint" id="temp-password-note"></p>
+<p id="temp-password-status" role="status"></p>
+<div class="acc-dialog-foot"><button class="primary" id="temp-password-copy" type="button">복사</button></div>
+</dialog>
 </section>
 </div>
 </main>
 <dialog id="password-change-dialog" aria-labelledby="password-change-title">
 <h2 id="password-change-title">비밀번호 변경</h2>
+<p class="hint" id="password-change-required" hidden>관리자가 발급한 임시 비밀번호로 로그인했습니다. 새 비밀번호로 바꿔야 다른 화면을 쓸 수 있습니다.</p>
 <form id="password-change-form">
 <label for="current-password">현재 비밀번호</label>
 <input id="current-password" name="current_password"

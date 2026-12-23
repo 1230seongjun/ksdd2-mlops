@@ -57,6 +57,12 @@ window.ZeroDefectQuery = (() => {
       if (document.hidden) { clear(); controller?.abort(); }
       else if (active && !busy) run();
     });
+    // 네트워크가 돌아오면 늘어난 재시도 간격(최대 8배)을 기다리지 않고 바로 다시 읽는다
+    window.addEventListener("online", () => {
+      if (!failures) return;
+      failures = 0;
+      if (active && !busy && !document.hidden) run();
+    });
     // 조회 중에 다시 요청되면(필터 변경 등) 진행 중인 요청을 버리고 끝나는 즉시 새 조건으로 한 번 더 읽는다
     function refresh() {
       if (!active) return;

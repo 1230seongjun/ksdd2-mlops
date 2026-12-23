@@ -16,8 +16,6 @@
 #history-table-scroll, .training-scroll { min-width: 0; max-width: 100%; border-radius: var(--radius-sm); }
 .history-score-values { white-space: normal; overflow-wrap: anywhere; }
 #panel-training .training-progress { padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--line); }
-#panel-invite #invite-form { display: grid; grid-template-columns: minmax(0, 1fr); }
-#invite-link, #invite-status { grid-column: auto; }
 .monitor-dashboard { border-radius: var(--radius-md); background: var(--surface-subtle); }
 /* 모니터링 단일 화면: 관제 패널을 위에서 아래로 이어 표시한다 (기존 토큰만, 배치 변경 없음) */
 #panel-monitor > :is(.sm, #admin-monitor-dashboard) { min-width: 0; max-width: 100%; scroll-margin-top: calc(var(--console-header-height) + var(--space-4)); }
@@ -27,9 +25,6 @@
 @container workspace (min-width: 640px) {
   #manual-inspection-layout { grid-template-columns: minmax(220px, .85fr) minmax(0, 1.15fr); }
   #manual-inspection-layout .result-panel { grid-column: 1 / -1; }
-  #panel-invite #invite-form { grid-template-columns: minmax(120px, .7fr) minmax(0, 1.6fr) auto; }
-  #invite-link { grid-column: 2 / 4; }
-  #invite-status { grid-column: 1 / -1; }
 }
 @container workspace (min-width: 840px) {
   #panel-training .training-settings-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
@@ -60,22 +55,13 @@
 /* Account and training layouts: scoped to their own panels. */
 #panel-invite .acc-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-3); margin-bottom:var(--space-4); }
 #panel-invite .acc-summary > div { display:flex; flex-direction:column; padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface); }
-#panel-invite .acc-summary strong, #panel-training .tr-summary-value { font-size:calc(22px * var(--text-scale,1)); }
+#panel-invite .acc-summary strong, #panel-training .tr-summary-value { font-size: var(--fs-heading); }
 #panel-invite .acc-summary small { color:var(--muted); word-break:keep-all; }   /* 한국어 낱말 중간에서 줄이 갈리지 않게 (잘라내지 않고 낱말 단위로 줄바꿈) */
-/* 계정 관리 화면만: 반투명 카드 표면(--card-surface, 흰색 84%)이 배경 그라데이션과 섞여 흐려 보이던 문제 → 불투명 표면 토큰 */
-#panel-invite { --card-surface: var(--surface); }
-#panel-invite [id^="account-subpanel-"] { min-width:0; padding:var(--space-4); }
-#panel-invite .account-invitation-grid, #panel-training .training-top-grid, #panel-training #training-insight, #panel-training .training-results { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-3); }
-#panel-invite .account-invitation-grid { margin-top:var(--space-3); }
+#panel-training .training-top-grid, #panel-training #training-insight, #panel-training .training-results { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-3); }
 #panel-invite #account-filter { display:flex; flex-wrap:wrap; align-items:end; gap:var(--space-3); }
 #panel-invite #account-filter label { margin:0; min-width:0; }
 #panel-invite #account-filter label:first-child { flex:1 1 16em; }
 #panel-invite #account-search { width:100%; }
-#panel-invite #invite-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--space-2); padding:0; }
-#panel-invite #invite-form label { grid-column:1 / -1; margin:0; }
-#panel-invite #invite-form input { margin:0; }
-#panel-invite #invite-form button { width:auto; margin:0; }
-#panel-invite #invite-link, #panel-invite #invite-status { grid-column:1 / -1; }
 #panel-training .training-top-grid > *, #panel-training .training-results > *, #panel-training .tr-summary-grid > * { min-width:0; }
 #panel-training .training-top-grid .training-progress { padding:var(--space-4); border:1px solid var(--line); }
 #panel-training .training-secondary { margin-top:var(--space-3); }
@@ -98,7 +84,6 @@
   #panel-training .training-top-grid { grid-template-columns:minmax(0,3fr) minmax(0,2fr); }
   #panel-training .tr-dataset-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #panel-training .tr-summary-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
-  #panel-invite .account-invitation-grid { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
 }
 @container workspace (min-width:1040px) {
   #panel-training .training-results { grid-template-columns:minmax(0,2fr) minmax(0,3fr); align-items:start; }
@@ -107,18 +92,8 @@
   #panel-invite .acc-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #panel-invite #account-filter > label { flex:1 1 100%; }
   #panel-invite #account-filter select { width:100%; }
-  #panel-invite #invite-form { grid-template-columns:minmax(0,1fr); }
 }
 
-/* Invitation is a short action, account lists remain the primary workspace. */
-#panel-invite .account-invitation-grid { align-items: start; }
-#panel-invite #account-subpanel-invite { max-width: 480px; }
-#panel-invite #invite-form { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); }
-#panel-invite #invite-form button { align-self: flex-start; }
-#panel-invite #invite-form label { color: var(--ink); font-weight: 600; }
-#panel-invite .acc-table { font-size: calc(14px * var(--text-scale, 1)); }
+#panel-invite .acc-table { font-size: var(--fs-body); }
 #panel-invite .acc-table th { color: var(--ink); background: var(--surface-subtle); }
-#panel-invite h3 { font-size: calc(16px * var(--text-scale, 1)); }
-@container workspace (min-width:840px) {
-  #panel-invite .account-invitation-grid { grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); }
-}
+#panel-invite h3 { font-size: var(--fs-section); }

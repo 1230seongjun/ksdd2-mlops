@@ -55,6 +55,54 @@ def record_owner(conn, request_id, user_id: int, role: str, codes: list[str] | N
     return None
 
 
+# 검사 한 건의 저장된 단계 기록. 확정 기록과 판정 대기 기록은 저장 위치가 달라 같은 모양으로 합친다
+TRACE_RESULT = """
+    SELECT r.filename, r.created_at, r.prediction, r.total_latency_ms, r.model_choice, r.review_status,
+           r.reviewed_label, r.reviewed_defect_type, r.reviewed_at,
+           json_build_object('model_name', d.model_name, 'anomaly_score', d.anomaly_score, 'threshold', d.threshold,
+                             'is_defect', d.is_defect, 'latency_ms', d.latency_ms) AS detector,
+           CASE WHEN c.request_id IS NOT NULL THEN json_build_object('model_name', c.model_name, 'defect_type', c.defect_type,
+                             'confidence', c.confidence, 'regions', c.regions, 'latency_ms', c.latency_ms) END AS classifier
+      FROM inference_requests AS r
+      LEFT JOIN detector_results AS d ON d.request_id = r.id
+      LEFT JOIN classifier_results AS c ON c.request_id = r.id
+     WHERE r.id = %(id)s
+    UNION ALL
+    SELECT payload->>'filename', created_at, payload->>'prediction', (payload->>'total_latency_ms')::int, payload->>'model_choice',
+           'pending', NULL, NULL, NULL, (payload->'detector')::json, NULLIF(payload->'classifier', 'null'::jsonb)::json
+      FROM inference_review_queue WHERE request_id = %(id)s AND payload IS NOT NULL
+"""
+
+
+def inspection_trace(conn, request_id, user_id: int, role: str, codes: list[str] | None) -> dict | None:
+    """검사 ID 하나의 접수 → 큐 전달 → 처리 → 결과를 저장된 값만으로 돌려준다. 저장되지 않은 단계 시각은 만들지 않는다.
+    작업 기록(inspection_jobs)은 완료 1일 뒤 정리되므로 job 이 None 일 수 있다. 권한은 검사 기록과 같다 (record_owner)."""
+    job = None
+    with conn.cursor(row_factory=dict_row) as cur:
+        if cur.execute("SELECT to_regclass('inspection_jobs') AS t").fetchone()["t"] is not None:
+            job = cur.execute(
+                "SELECT j.user_id, j.filename, j.status, j.attempt_count, j.max_attempts, j.created_at, j.started_at, j.completed_at, "
+                "       j.next_retry_at, (SELECT o.published_at FROM inspection_outbox AS o WHERE o.job_id = j.job_id "
+                "                          ORDER BY o.attempt_no DESC LIMIT 1) AS published_at "
+                "  FROM inspection_jobs AS j WHERE j.job_id = %s", (request_id,)).fetchone()
+        result = cur.execute(TRACE_RESULT, {"id": request_id}).fetchone()
+    if record_owner(conn, request_id, user_id, role, codes) is None:
+        # 아직 결과가 없는 작업: 같은 규칙을 작업 기록의 라인 · 접수 계정에 적용한다
+        if result is not None or job is None:
+            return None
+        line = line_of(job["filename"])
+        if not (role == "admin" or (line in (codes or []) if line else job["user_id"] == user_id)):
+            return None
+    filename = (result or job or {}).get("filename")
+    if filename is None:
+        return None
+    if job:
+        job = {k: v for k, v in job.items() if k not in ("user_id", "filename")}
+    if result:
+        result.pop("filename")
+    return {"id": str(request_id), "line": line_of(filename), "filename": filename, "job": job, "result": result}
+
+
 def set_reviewer(conn, request_id, reviewer_id: int) -> None:
     conn.execute(
         "UPDATE inference_requests SET reviewed_by = %s WHERE id = %s AND review_status = 'finalized'",

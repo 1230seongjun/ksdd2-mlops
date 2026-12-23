@@ -57,6 +57,14 @@ _state = {"last_sync": 0.0, "last_error": None, "thread": None}
 _sync_lock = threading.Lock()
 
 
+def _short(value) -> str:
+    """Prometheus 값 문자열(1.8793897999999998e+00)을 읽을 수 있는 자릿수로. 숫자가 아니면 그대로."""
+    try:
+        return f"{float(value):.4g}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def _ts(value):
     if not value:
         return None
@@ -96,7 +104,7 @@ def candidates(overview, inventory, filesystems, now=None):
                 continue
             stage = observability.stage_of_alert(a)
             labels = a.get("labels") or {}
-            fact = f"경보 {a['name']}: {a.get('summary') or ''}" + (f" (값 {a['value']})" if a.get("value") not in (None, "") else "")
+            fact = f"경보 {a['name']}: {a.get('summary') or ''}" + (f" (값 {_short(a['value'])})" if a.get("value") not in (None, "") else "")
             suspected = [f"{SUSPECT[a['name']]} (추정)"] if a["name"] in SUSPECT else []
             if stage:
                 st = stages.get(stage, {})
@@ -197,8 +205,8 @@ def apply(conn, cands, sources, changes=(), since=0.0):
             cur.execute(f"SELECT {COLUMNS} FROM incidents WHERE fingerprint = %s AND status <> 'resolved' FOR UPDATE", (c["fingerprint"],))
             row = cur.fetchone()
             if row is None:
-                cur.execute(f"SELECT id, resolved_at FROM incidents WHERE fingerprint = %s AND status = 'resolved' "
-                            f"AND resolved_at > now() - make_interval(secs => %s) ORDER BY resolved_at DESC LIMIT 1 FOR UPDATE",
+                cur.execute("SELECT id, resolved_at FROM incidents WHERE fingerprint = %s AND status = 'resolved' "
+                            "AND resolved_at > now() - make_interval(secs => %s) ORDER BY resolved_at DESC LIMIT 1 FOR UPDATE",
                             (c["fingerprint"], REOPEN_SECONDS))
                 again = cur.fetchone()
                 if again:   # 깜빡임: 해결 직후 다시 발생 → 새 장애가 아니라 같은 장애를 다시 연다
@@ -236,7 +244,7 @@ def apply(conn, cands, sources, changes=(), since=0.0):
             if escalate:
                 _event(cur, row["id"], "escalated", {"severity": "critical"})
                 counts["escalated"] += 1
-        cur.execute(f"SELECT id, fingerprint, source, stage, target, facts FROM incidents WHERE status <> 'resolved'")
+        cur.execute("SELECT id, fingerprint, source, stage, target, facts FROM incidents WHERE status <> 'resolved'")
         for row in cur.fetchall():
             if row["source"] in sources and row["fingerprint"] not in live:
                 cur.execute("UPDATE incidents SET status = 'resolved', resolved_at = now() WHERE id = %s", (row["id"],))

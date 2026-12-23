@@ -4,7 +4,7 @@
 // 조회 주기 = 실제 갱신 주기: 파이프라인 10초(overview 캐시 5초), 로그 15초, 장애 15초, Grafana 30초. 보기가 숨겨지거나 탭이 비활성이면 멈춘다.
 (() => {
   if (!window.ZeroDefectQuery || !window.ZeroDefectUI) return;
-  const {NA, $, el, badge, kv, num, bytes, cores, secs, pct, time, when, failed, unavailable, table, whenVisible, metric, icon} = ZeroDefectUI;
+  const {NA, $, el, badge, kv, num, bytes, cores, secs, pct, time, when, failed, unavailable, table, whenVisible, metric} = ZeroDefectUI;
   const nav = target => window.ZeroDefectNav?.go(target);
   const take = types => window.ZeroDefectNav?.take(types);
   const STATUS = {normal: ['정상', 'normal'], delayed: ['지연', 'untyped'], failed: ['장애', 'defect'], unavailable: ['미수집', ''], disconnected: ['미연결', '']};
@@ -190,10 +190,12 @@
   // ------------------------------------------------------------------ 작업자: 배정 라인 현황 (처리량 · 정상/불량률 · 검토 대기 · 처리 지연 · 라인 상태)
   const LINE_STATE = {stopped: ['정지', ''], running: ['가동 중', 'normal'], silent: ['수신 없음', 'untyped']};
   const waited = v => v == null ? '대기 없음' : secs(v);
+  let wmLoaded = false;
   const wm = ZeroDefectQuery.poll({interval: () => 10000,
     read: signal => Promise.all(['/api/lines', '/api/lines/reviews'].map(url => ZeroDefectQuery.json(url, {signal}))),
-    failure(e) { $('wm-updated').textContent = failed(e); },
+    failure(e) { $('wm-updated').textContent = failed(e); if (!wmLoaded) $('wm-lines').replaceChildren(el('p', {className: 'hint', textContent: '배정 라인 현황을 불러오지 못했습니다. 자동으로 다시 조회합니다.'})); },
     success([summary, {records}]) {
+      wmLoaded = true;
       $('wm-updated').textContent = `최근 ${summary.window_minutes}분 기준 · ${time(Date.now())} 갱신 · 10초`;
       $('wm-lines').replaceChildren(!summary.lines.length ? el('p', {className: 'hint', textContent: summary.allowed?.length === 0
         ? '배정된 라인이 없습니다. 관리자에게 라인 배정을 요청하세요.' : '최근 하루 동안 신호를 보낸 라인이 없습니다.'})
@@ -208,17 +210,18 @@
         : [el('li', {className: 'hint', textContent: '검토 대기 검사가 없습니다.'})]));
     }});
   $('wm-refresh').addEventListener('click', () => wm.refresh());
+  $('wm-lines').replaceChildren(el('p', {className: 'hint', role: 'status', textContent: '배정 라인 현황을 불러오는 중입니다.'}));
   whenVisible($('worker-monitor'), [wm]);
 
   // ------------------------------------------------------------------ 시계열 분석: 단일 Grafana 대시보드 (session.js 가 보기를 열 때만 src 를 붙이고 떠나면 뗀다)
   const frame = $('monitor-dashboard');
   $('grafana-dashboard').addEventListener('change', e => { frame.dataset.src = e.target.value; frame.src = e.target.value; });
 
-  // ------------------------------------------------------------------ 장애·복구 (TX27 실제 기록 + LLM 분석 연동 예정 + 정책 복구 흐름 DEMO)
+  // ------------------------------------------------------------------ 장애·복구 (TX27 실제 기록 + LLM 분석 연동 예정)
   const SEV = {critical: ['심각', 'defect'], warning: ['경고', 'untyped']};
   const IC_STATUS = {open: ['진행 중', 'defect'], acknowledged: ['확인함', 'untyped'], resolved: ['해결', 'normal']};
   const IC_EVENT = {opened: '발생 기록', repeated: '관련 경보 추가', escalated: '심각도 상승', acknowledged: '확인 처리', resolved: '해결', reopened: '재발 (다시 열림)', change: '변화'};
-  const ic = {list: null, selected: null, detail: null, approved: new Set()};   // approved: 데모 승인 표시 (브라우저 안에서만, 서버에 보내지 않음)
+  const ic = {list: null, selected: null, detail: null, request: 0};   // request: 마지막으로 연 상세의 순번 (늦게 온 이전 응답을 버린다)
   const stageName = id => pl.body?.pipeline?.stages?.find(s => s.id === id)?.label || id || '—';
   const span = (a, b) => secs((Date.parse(b || new Date().toISOString()) - Date.parse(a)) / 1000);
   function renderIncidents() {
@@ -231,12 +234,16 @@
       : el('p', {className: 'hint', textContent: $('ic-status').value === 'open' ? '진행 중인 장애 없음' : '기록된 장애 없음'}));
   }
   async function selectIncident(id) {
+    const request = ++ic.request;
     ic.selected = id;
     if (ic.list) renderIncidents();
     const box = $('ic-detail');
     box.replaceChildren(el('h4', {textContent: '장애 상세'}), el('p', {className: 'hint', textContent: '불러오는 중'}));
-    try { ic.detail = await ZeroDefectQuery.json(`/api/monitoring/incidents/${encodeURIComponent(id)}`); renderIncident(); }
-    catch (e) { box.replaceChildren(el('h4', {textContent: '장애 상세'}), el('p', {className: 'hint', textContent: e.status === 404 ? `장애 #${id} 기록을 찾을 수 없습니다 (잘못된 링크이거나 삭제됨).` : failed(e)})); }
+    try {
+      const detail = await ZeroDefectQuery.json(`/api/monitoring/incidents/${encodeURIComponent(id)}`);
+      if (request !== ic.request) return;   // 그 사이 다른 장애를 골랐다
+      ic.detail = detail; renderIncident();
+    } catch (e) { if (request === ic.request) box.replaceChildren(el('h4', {textContent: '장애 상세'}), el('p', {className: 'hint', textContent: e.status === 404 ? `장애 #${id} 기록을 찾을 수 없습니다 (잘못된 링크이거나 삭제됨).` : failed(e)})); }
   }
   const items = (title, list, note) => el('section', {className: 'ic-col'}, el('h5', {textContent: title}),
     list.length ? el('ul', {className: 'sm-alert-list'}, ...list.map(x => el('li', {textContent: x}))) : el('p', {className: 'hint', textContent: '없음'}),
@@ -244,39 +251,14 @@
   const eventText = e => e.kind === 'change' ? `${e.detail.kind} ${e.detail.object}: ${e.detail.from ?? '—'} → ${e.detail.to}`
     : e.detail.rules ? e.detail.rules.join(', ') : e.detail.severity || e.detail.reason || '';
   async function acknowledge(button) {
+    const id = String(ic.detail.id);   // 처리하는 동안 다른 장애를 골라도 누른 장애에만 적용
     button.disabled = true;
     try {
-      const res = await fetch(`/api/monitoring/incidents/${ic.detail.id}/acknowledge`, {method: 'POST'});
+      const res = await fetch(`/api/monitoring/incidents/${encodeURIComponent(id)}/acknowledge`, {method: 'POST'});
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `확인 처리 실패 (${res.status})`);
-      await selectIncident(String(ic.detail.id)); icPoll.refresh();
+      if (ic.selected === id) await selectIncident(id);
+      icPoll.refresh();
     } catch (e) { button.disabled = false; button.textContent = e.message; }
-  }
-
-  // 정책 복구 DEMO: 단계별 흐름만 보여 준다. 장애 확인 · 원인 분석 · 결과 확인은 실제 기록, 복구 절차 · 승인은 데모 (서버 호출 없음)
-  const DEMO_RUNBOOKS = [
-    [d => ['consumer', 'model', 'result'].includes(d.stage), ['Consumer · Model Server 상태와 임대 만료 작업 수 확인', '임대 만료 작업 재예약 (앱 자체 복구가 주기적으로 수행)', '계속되면 Consumer 재시작 (rollout restart)']],
-    [d => ['intake', 'outbox', 'publisher', 'queue'].includes(d.stage), ['RabbitMQ 대기 · Outbox 미전송 확인', '큐에서 사라진 작업 재발행 (requeue)', 'Publisher 재시작']],
-    [d => d.fingerprint.startsWith('k8s:Node/'), ['Node 상태 · kubelet 확인', 'cordon · drain 후 점검', 'Pod 재배치 · 서비스 회복 확인']],
-    [d => d.target?.type === 'storage', ['사용량 상위 경로 확인', '보관 기간 지난 이미지 · 로그 정리', 'PVC 확장 검토']],
-    [() => true, ['관련 로그 · 지표 확인', '담당자 판단으로 조치']],
-  ];
-  function recoveryFlow(d) {
-    const steps = DEMO_RUNBOOKS.find(([match]) => match(d))[1], approved = ic.approved.has(d.id);
-    const flow = [
-      ['장애 확인', d.status === 'open' ? 'current' : 'done', d.acknowledged_at ? `확인 ${when(d.acknowledged_at)}` : d.status === 'resolved' ? '해결됨 (확인 없이)' : '확인 처리 대기'],
-      ['원인 분석', d.suspected.length ? 'done' : 'current', d.suspected.length ? `규칙 기반 추정 ${d.suspected.length}건` : '추정 원인 없음'],
-      ['복구 절차', 'demo', `Runbook ${steps.length}단계 · DEMO`],
-      ['관리자 승인', 'demo', approved ? '승인 표시 · DEMO (실행 안 함)' : '승인 대기 · DEMO'],
-      ['결과 확인', d.status === 'resolved' ? 'done' : 'pending', d.status === 'resolved' ? `해결 ${when(d.resolved_at)} · 아래 전후 지표` : '해결 전'],
-    ];
-    const approve = el('button', {type: 'button', className: 'secondary', textContent: approved ? '데모 승인 취소' : '승인 (데모 · 실행하지 않음)'});
-    approve.setAttribute('aria-pressed', String(approved));
-    approve.onclick = () => { approved ? ic.approved.delete(d.id) : ic.approved.add(d.id); renderIncident(); };
-    return el('section', {className: 'ic-recovery'},
-      el('h5', {}, '정책 복구 흐름 ', badge('DEMO', 'untyped')),
-      el('ol', {className: 'ic-steps'}, ...flow.map(([title, state, note]) => { const li = el('li', {}, el('b', {textContent: title}), el('small', {textContent: note})); li.dataset.state = state; return li; })),
-      el('details', {className: 'hr-more'}, el('summary', {textContent: '복구 절차 (DEMO Runbook)'}), el('ol', {}, ...steps.map(t => el('li', {textContent: t})))),
-      el('div', {className: 'row'}, approve, el('small', {className: 'hint', textContent: '실제 복구 명령은 실행하지 않습니다. 팀원 복구 기능 연동 시 이 장애의 id · status 를 그대로 씁니다.'})));
   }
 
   function renderIncident() {
@@ -294,7 +276,6 @@
       el('div', {className: 'ic-cols'}, items('관측 사실', d.facts), items('추정 원인', d.suspected, '규칙 기반 추정입니다. 사실로 확인되지 않았습니다.'), items('미확인', d.unverified)),
       el('section', {className: 'ic-llm'}, el('h5', {}, 'LLM 분석 ', badge('팀원 연동 예정', '')),
         el('p', {className: 'hint', textContent: '분석 결과는 아직 표시하지 않습니다. 입력은 이 장애의 기록 · 타임라인 · 관련 로그(같은 상세 API)입니다.'})),
-      recoveryFlow(d),
       el('h5', {textContent: '타임라인'}), table(['시각', '기록', '내용'], d.events.map(e => [when(e.at), IC_EVENT[e.kind] || e.kind, eventText(e)])),
       el('h5', {textContent: '장애 전후 지표 (Prometheus)'}),
       table(['시점', '처리 (건/분)', '큐', '최장 대기', '실패 (5분)', 'E2E p95'], [kpiRow('직전 (-60초)', imp.before),

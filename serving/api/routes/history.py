@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, StrictInt
 import db
 import image_store
 import line_access
-from deps import get_current_user, require_admin
+from deps import get_current_user
 
 router = APIRouter()
 
@@ -225,6 +225,17 @@ def save_final_review(
     if not (cancelled or finalized):
         raise HTTPException(409, "이미 처리된 판정이거나 재검토 대상이 아닙니다.")
     return {"id": request_id, **record}
+
+
+@router.get("/inference/{request_id}/trace")
+def read_inspection_trace(request_id: UUID, response: Response, user: tuple[int, str] = Depends(get_current_user)):
+    """생산라인 모니터링: 같은 검사 ID 의 저장된 단계 기록 (조회 전용)."""
+    with db.connect_db() as conn:
+        trace = line_access.inspection_trace(conn, request_id, user[0], user[1], line_access.allowed_lines(conn, *user))
+    if trace is None:
+        raise HTTPException(404, "검사 기록을 찾을 수 없습니다.")
+    response.headers["Cache-Control"] = "no-store"
+    return trace
 
 
 @router.get("/inference/{request_id}/image")

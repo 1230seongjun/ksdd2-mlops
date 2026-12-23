@@ -16,7 +16,7 @@ window.ZeroDefectMonitorPanels = (() => {
   const fmtAgo = sec => sec == null ? '—' : sec < 90 ? `${Math.round(sec)}초` : sec < 5400 ? `${Math.round(sec / 60)}분` : sec < 172800 ? `${Math.round(sec / 3600)}시간` : `${Math.round(sec / 86400)}일`;
   const pct = (n, d, digits = 1) => d ? `${(100 * n / d).toFixed(digits)}%` : '—';
   const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (v == null) continue; if (k in e && !k.startsWith('data') && k !== 'role') e[k] = v; else e.setAttribute(k, v); } e.append(...kids.flat().filter(x => x != null && x !== '')); return e; };
-  const svgEl = (tag, attrs = {}) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const svgEl = (tag, attrs = {}, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); e.append(...kids); return e; };
 
   // 데이터 약속(docs/monitoring-panel-contract.md 2.2) 항목: 값이 없으면(null) 0 으로 채우지 않고 missing 으로 둔다
   // source: collected(실측) · missing(미수집 · 호출 없음) · stale(오래된 값) · error(조회 실패, 마지막 값 유지) · example(예시)
@@ -36,6 +36,14 @@ window.ZeroDefectMonitorPanels = (() => {
     k8s: {url: () => '/api/monitoring/kubernetes', interval: 15000},
     models: {url: () => '/api/models', interval: 30000},
     alertRules: {url: () => '/api/monitoring/alert-rules', interval: 30000},
+    resilience: {url: () => '/api/monitoring/resilience', interval: 15000},
+    // OPS 통합 관제 (재학습 · 승격 · 자동화). worker04 는 Kubernetes 환경에서만 있는 API 라 아닌 곳에서는 부르지 않는다
+    retrain: {url: () => '/api/retrain/overview', interval: 30000},
+    training: {url: () => '/api/training/overview', interval: 60000},
+    trainingJobs: {url: () => '/api/training/jobs', interval: 30000},
+    ops: {url: () => '/api/monitoring/ops', interval: 5000},
+    trend: {url: () => '/api/monitoring/trend', interval: 30000},
+    automation: {url: o => o.k8s ? '/api/automation/worker04' : null, interval: 30000},
   };
   const feeds = new Map();
   function feed(kind, opts) { return feedUrl(SOURCES[kind].url(opts), SOURCES[kind].interval); }
@@ -90,15 +98,16 @@ window.ZeroDefectMonitorPanels = (() => {
       const oldest = pend.map(p => p.oldest_at).filter(Boolean).sort()[0];
       const running = ls.filter(l => l.state === 'running').length, beat = ls.filter(l => l.heartbeat_fresh).length;
       const beatKnown = ls.some(l => 'heartbeat_at' in l);
-      const cell = (anchor, label, value, sub, tone = '') => h('div', {className: 'mp-kpi', 'data-anchor': anchor, 'data-tone': tone},
-        h('span', {className: 'mp-kpi-label', textContent: label}), h('strong', {textContent: value}), h('small', {textContent: sub}));
+      // compact: 생산라인 화면 제목 줄용 짧은 보조 문구 (전체 설명은 title). 다른 화면은 기존 문구 그대로
+      const cell = (anchor, label, value, sub, tone = '', short = sub) => h('div', {className: 'mp-kpi', 'data-anchor': anchor, 'data-tone': tone, title: `${label} · ${sub}`},
+        h('span', {className: 'mp-kpi-label', textContent: label}), h('strong', {textContent: value}), h('small', {textContent: o.compact ? short : sub}));
       return h('div', {className: 'mp-kpis'},
-        cell('kpi.processed', `검사 · ${w}분`, lines ? `${processed}건` : '—', lines ? `불량 ${defects}건 · 정상·판정 대기 포함` : STATE_TEXT[o._state]),
-        cell('kpi.defect-rate', `불량률 · ${w}분`, lines ? (processed ? pct(defects, processed) : '처리 없음') : '—', '확정 불량 ÷ 수신 전체 (판정 대기 포함)', defects ? 'fault' : ''),
-        cell('kpi.pending', '판정 대기 · 24시간', lines ? `${reviews}건` : '—', oldest ? `최장 대기 ${fmtAgo((Date.now() - Date.parse(oldest)) / 1000)} (전체 대기 기준)` : '미분류 + 재검토', reviews ? 'warn' : ''),
-        cell('kpi.intake', '수신 · 상태 보고', lines ? `${running} / ${ls.length}` : '—', beatKnown ? `상태 보고 ${beat}/${ls.length} · 90초 이내` : '상태 보고 미수집', running ? 'ok' : ''));
+        cell('kpi.processed', `검사 · ${w}분`, lines ? `${processed}건` : '—', lines ? `불량 ${defects}건 · 정상·판정 대기 포함` : STATE_TEXT[o._state], '', lines ? `불량 ${defects}건` : STATE_TEXT[o._state]),
+        cell('kpi.defect-rate', `불량률 · ${w}분`, lines ? (processed ? pct(defects, processed) : '처리 없음') : '—', '확정 불량 ÷ 수신 전체 (판정 대기 포함)', defects ? 'fault' : '', '불량 ÷ 수신 전체'),
+        cell('kpi.pending', '판정 대기 · 24시간', lines ? `${reviews}건` : '—', oldest ? `최장 대기 ${fmtAgo((Date.now() - Date.parse(oldest)) / 1000)} (전체 대기 기준)` : '미분류 + 재검토', reviews ? 'warn' : '', oldest ? `최장 ${fmtAgo((Date.now() - Date.parse(oldest)) / 1000)}` : '미분류 + 재검토'),
+        cell('kpi.intake', o.compact ? `최근 수신 라인 · ${w}분` : '수신 · 상태 보고', lines ? `${running} / ${ls.length}` : '—', beatKnown ? `상태 보고 ${beat}/${ls.length} · 90초 이내` : '상태 보고 미수집', running ? 'ok' : '', beatKnown ? `상태 보고 ${beat}/${ls.length} · 90초` : '상태 보고 미수집'));
     },
-    items({lines, metrics}, o, src) {
+    items({lines}, o, src) {
       const ls = scopeLines(lines, o.line), w = lines?.window_minutes ?? 10, sum = k => ls.reduce((n, l) => n + (l[k] || 0), 0);
       const at = src.at('lines'), s = src('lines');
       return {
@@ -204,7 +213,7 @@ window.ZeroDefectMonitorPanels = (() => {
         row('pending.untyped', '미분류', `${u}건`, '이상 후보인데 2차 분류 결과 없음 (분류 실패 · 모델 없음)'),
         row('pending.review', '재검토', `${r}건`, '분류는 됐으나 결함 위치 없음 · 유형 미확정'),
         row('pending.oldest', '최장 대기', oldest ? fmtAgo((Date.now() - Date.parse(oldest)) / 1000) : '없음', oldest ? `${new Date(oldest).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false})}부터` : ''),
-        h('p', {className: 'mp-note', textContent: '작업자 최종 판정 전 상태 · 정상/불량 결과와 합산하지 않음 · 판정은 이미지 검사 화면에서'}),
+        h('p', {className: 'mp-note', textContent: '정상/불량 결과와 합산하지 않음 · 판정은 이미지 검사 화면에서'}),
         histLink(o, `판정 대기 목록 (검사 이력 · 미분류 · 재검토)`, {line: o.line, state: 'pending'}));
     },
     items({metrics}, o, src) {
@@ -258,8 +267,9 @@ window.ZeroDefectMonitorPanels = (() => {
       st: t.health === 'up' ? 'ok' : t.health === 'down' ? 'fault' : 'neutral',
       lines: [`${t.job} · ${t.instance}`, t.health === 'up' ? `수집 정상 · ${t.last_scrape ? fmtTime(t.last_scrape) : ''}` : `수집 실패${t.last_error ? ` · ${t.last_error.slice(0, 90)}` : ''}`]}));
   }
-  function areaModel(d) {
-    const ov = d.overview, kp = ov?.pipeline?.kpis, stages = ov?.pipeline?.status === 'ok' ? ov.pipeline.stages : [];
+  // 여러 영역이 함께 쓰는 값. 조회가 비었으면 null 로 두고 0 으로 바꾸지 않는다
+  function areaContext(d) {
+    const ov = d.overview, stages = ov?.pipeline?.status === 'ok' ? ov.pipeline.stages : [];
     const stSt = id => STAGE_ST[stages.find(x => x.id === id)?.status] || 'neutral';
     const ls = d.lines?.lines || [], open = d.incidents?.incidents || [], k8s = d.k8s, res = d.resources;
     const targets = ov?.prometheus?.targets || [], up = targets.filter(t => t.health === 'up').length;
@@ -284,144 +294,178 @@ window.ZeroDefectMonitorPanels = (() => {
     const pv = ov?.prometheus?.values || {};
     const ms = x => x == null ? null : x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} 초`;
     const idle = rate => rate === 0 ? '요청 없음' : null;
-    const reqFact = (label, rate, val, fmt, note) => fact(label, rate == null ? null : val != null ? fmt(val) : idle(rate), 'collected', note);
-    const M = {
-      svc: {st: fresh(worst([tgt(/defectcatch-api|^api/) || 'neutral', stSt('intake') === 'fault' ? 'fault' : 'ok'])),
-        facts: [fact('API 응답 (수집 대상)', tgtText(/defectcatch-api|^api/), 'collected', 'Prometheus up'),
-          fact('검사 접수 (건/분)', intake.intake_per_min != null ? n0(intake.intake_per_min) : null, 'collected', '최근 5분'),
-          fact('접수 거부 (건/분)', intake.rejected_per_min != null ? n0(intake.rejected_per_min) : null, 'collected', '검증 실패 · 과부하 거절'),
-          reqFact('API 요청 (건/분)', pv.api_per_min, pv.api_per_min, n0, 'HTTP 요청 · /metrics · /health · /ready 제외 · 최근 5분'),
-          reqFact('API 5xx 비율', pv.api_per_min, pv.api_5xx_ratio, x => pct(x, 1, 2), `서버 오류 응답 비율${pv.api_4xx_ratio != null ? ` · 4xx(입력 · 인증 오류) ${pct(pv.api_4xx_ratio, 1)}` : ''} · 검사 판정(정상/불량)과 무관`),
-          reqFact('API 응답 지연 p95', pv.api_per_min, pv.api_p95_seconds, ms, '응답 헤더까지 (스트리밍 본문 전송 제외) · 검사 E2E 시간과 다름')]},
-      line: {st: !d.lines ? 'neutral' : ls.some(l => l.state === 'running') ? (ls.some(l => 'heartbeat_at' in l && l.state === 'running' && !l.heartbeat_fresh) ? 'warn' : 'ok') : 'neutral',
-        facts: [fact('최근 수신 라인', d.lines ? `${ls.filter(l => l.state === 'running').length} / ${ls.length}` : null, 'collected', `최근 ${d.lines?.window_minutes ?? 10}분 기록 기준`),
-          fact('상태 보고 (90초)', ls.some(l => 'heartbeat_at' in l) ? `${ls.filter(l => l.heartbeat_fresh).length} / ${ls.length}` : null, 'collected', '시뮬레이터 heartbeat'),
-          fact('최근 처리', d.lines ? `${ls.reduce((n, l) => n + (l.processed || 0), 0)}건` : null, 'collected', '판정 대기 포함'),
-          fact('라인 ↔ Pod 배치', null, 'missing', '라인은 공용 검사 서비스로 보낸다 (라인별 전용 Pod 근거 없음)')]},
-      pipe: {st: worst(['intake', 'outbox', 'publisher', 'queue', 'consumer', 'result'].map(stSt)),
-        // V5.1: Queue · 처리량 · 실패율은 위 KPI · 아래 파이프라인 토폴로지가 보여 준다 → 여기서는 단계 건강 요약과 KPI 에 없는 값만 (중복 제거)
-        facts: [fact('단계 상태', stages.length ? `${stages.filter(x => STAGE_ST[x.status] === 'ok').length} / ${stages.length} 정상${stages.filter(x => STAGE_ST[x.status] !== 'ok').length ? ' · ' + stages.filter(x => STAGE_ST[x.status] !== 'ok').map(x => x.label || x.id).join(', ') : ''}` : null, 'collected', '단계별 처리량 · 지연은 아래 파이프라인 토폴로지'),
-          fact('Consumer 상태', stages.find(x => x.id === 'consumer')?.metrics?.consumer_states ? Object.entries(stages.find(x => x.id === 'consumer').metrics.consumer_states).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ') || '없음' : null, 'collected', 'zerodefect_consumer_state'),
-          fact('Outbox 미전송', ov?.prometheus?.values?.outbox_unpublished != null ? `${n0(ov.prometheus.values.outbox_unpublished)}건` : null, 'collected'),
-          fact('API · Consumer Replica', rep('api') || rep('consumer') ? `API ${rep('api') || '미수집'} · Consumer ${rep('consumer') || '미수집'}` : null, 'collected', k8sOn(k8s) ? '' : 'K8s 미연결')]},
-      // 건강(응답) = 모델 서버 수집 대상 up. 성능 = 저장된 추론 기록(latency_ms) p95. 비동기 검사는 /infer 를 쓰는데 Prometheus 는 /predict 만 계측해서
-      // 예전에는 '지표 없음 → 미수집'으로 보였다 (성능 값이 있는데 상태가 미수집이던 원인)
-      model: {st: fresh(stSt('model') === 'fault' ? 'fault' : tgt(/model/) || 'neutral'),
-        facts: [fact('Model Server 응답 (수집 대상)', tgtText(/model/), 'collected', 'Prometheus up'),
-          fact('1차 이상 탐지 p95', met.detector?.p95_ms != null ? `${Math.round(met.detector.p95_ms)} ms · ${met.detector.count}건` : null, 'collected', '저장된 추론 기록 · 최근 10분'),
-          fact('2차 결함 분류 p95', met.classifier?.p95_ms != null ? `${Math.round(met.classifier.p95_ms)} ms · ${met.classifier.count}건` : null, 'collected', '이상 후보만 실행'),
-          fact('운영 모델 적재', pv.model_ready == null ? null : pv.model_ready ? '적재됨' : '미적재', 'collected', 'defectcatch_model_ready · 서버 응답(up)과 별개'),
-          reqFact('라인 추론 요청 /infer (건/분)', pv.infer_per_min, pv.infer_per_min, n0, 'Consumer → 모델 서버 · /predict(화면 검사)와 별도 집계'),
-          reqFact('/infer 5xx 비율', pv.infer_per_min, pv.infer_5xx_ratio, x => pct(x, 1, 2), '모델 서버 처리 실패 · AI 불량 판정과 무관'),
-          reqFact('/infer 응답 p95 · 순수 추론 p95', pv.infer_per_min, pv.infer_p95_seconds, x => `${ms(x)} · ${ms(pv.inference_p95_seconds) ?? '—'}`, 'Prometheus · 최근 5분 (위 p95 는 DB 기록 · 최근 10분)'),
-          fact('Consumer 모델 호출 실패 (건/분)', pv.infer_call_fail_per_min == null ? null : pv.infer_call_fail_per_min === 0 ? '없음' : `${n0(pv.infer_call_fail_per_min)}${pv.infer_call_timeout_per_min ? ` · 타임아웃 ${n0(pv.infer_call_timeout_per_min)}` : ''}`, 'collected', '호출 시도 기준 (작업 최종 실패와 별개) · 타임아웃 20초'),
-          fact('Replica · HPA', podman ? '해당 없음' : rep('model'), 'collected', podman ? 'DEV Podman (Kubernetes 아님)' : k8sOn(k8s) ? '' : 'K8s 미연결'),
-          fact('GPU 메모리 · 사용률', null, 'missing', '수집 경로 없음')]},
-      node: {st: nodes ? worst(nodes.map(n => !n.ready ? 'fault' : n.pressure?.length ? 'warn' : 'ok')) : podman ? fresh(targets.length ? (targets.some(t => t.health === 'down') ? 'fault' : 'ok') : 'neutral') : 'neutral',
-        facts: nodes ? [fact('Ready 노드', `${nodes.filter(n => n.ready).length} / ${nodes.length}`, 'collected'),
-          fact('압박 상태', nodes.filter(n => n.pressure?.length).map(n => `${n.name}: ${n.pressure.join(',')}`).join(' · ') || '없음', 'collected'),
-          ...[['CPU 사용량', 'cpu_cores', 'allocatable_cpu_cores'], ['메모리 사용량', 'memory_bytes', 'allocatable_memory_bytes']].map(([label, used, total]) => {
-            const each = nodes.map(n => [n.name.split('.')[0], res?.usage?.nodes?.[n.name]?.[used] / n[total]]).filter(([, r]) => Number.isFinite(r)).sort((a, b) => b[1] - a[1]);
-            return fact(label, each.length ? `최고 ${pct(each[0][1], 1, 0)}` : null, 'collected', each.length ? each.map(([name, r]) => `${name} ${pct(r, 1, 0)}`).join(' · ') : res?.usage?.reason || '');
-          }),
-          fact('역할', [...new Set(nodes.flatMap(n => n.roles))].join(', '), 'collected')]
-          : podman ? [fact('컨테이너 응답 (수집 대상)', targets.length ? `${up} / ${targets.length}` : null, 'collected', 'Podman 컨테이너 · Prometheus up'),
-            fact('Node Ready · Pod · Replica · HPA', '해당 없음', 'collected', 'DEV Podman (Kubernetes 객체 없음)'),
-            fact('재시작 · OOM · CrashLoop', null, 'missing', 'Podman 컨테이너 상태 수집 경로 없음'),
-            fact('CPU · 메모리', res?.usage?.status === 'ok' ? '자원 화면 참조' : null, 'collected', res?.usage?.reason || '')]
-          : [fact('노드', null, 'missing', k8s?.reason || 'K8s API 미연결'), fact('CPU · 메모리', null, 'missing', res?.usage?.reason || '')]},
-      store: {st: worst([maxFs ? (maxFs.used_ratio >= .9 ? 'fault' : maxFs.used_ratio >= .8 ? 'warn' : 'ok') : 'neutral', stSt('outbox') === 'neutral' ? 'neutral' : stSt('outbox')]),
-        facts: [fact('파일시스템 사용률', maxFs ? `${pct(maxFs.used_ratio, 1)} · ${bytes(maxFs.used_bytes)} / ${bytes(maxFs.total_bytes)}` : null, 'collected', maxFs ? maxFs.mounts.join(', ') : ''),
-          fact('PVC 사용량', res?.storage?.pvc?.status === 'ok' ? `${res.storage.pvc.pvcs.length}개` : null, 'collected', res?.storage?.pvc?.reason || 'kubelet_volume_stats'),
-          fact('DB 조회', ov?.prometheus?.values?.db_snapshot_up != null ? (ov.prometheus.values.db_snapshot_up ? '정상' : '실패') : null, 'collected'),
-          fact('Primary · Replica', rep('pg|postgres|cnpg'), 'collected', k8sOn(k8s) ? '' : 'K8s 미연결')]},
-      net: {st: ifs.length ? 'ok' : 'neutral',
-        facts: [fact('Pod 네트워크 수신 · 송신', ifs.length ? `${bps(ifs.reduce((n, i) => n + (i.rx_bps || 0), 0))} · ${bps(ifs.reduce((n, i) => n + (i.tx_bps || 0), 0))}` : null, 'collected', res?.pod_network?.source || ''),
-          fact('Hubble Flow · Drop', res?.hubble?.status === 'ok' ? '자원 화면 참조' : null, 'collected', res?.hubble?.reason || ''),
-          fact('노드 트래픽', res?.traffic?.status === 'ok' ? '자원 화면 참조' : null, 'collected', res?.traffic?.reason || ''),
-          fact('이미지 전송 속도', null, 'missing', '별도 측정 없음 (네트워크 합계와 다름)')]},
-      incident: {st: !d.incidents ? 'neutral' : open.some(i => i.severity === 'critical') ? 'fault' : open.length ? 'warn' : 'ok',
-        facts: [fact('열린 장애', d.incidents ? `${open.length}건` : null, 'collected', open.length ? open.map(i => i.title).slice(0, 2).join(' · ') : '장애 기록 기준'),
-          fact('심각 · 경고', d.incidents ? `${open.filter(i => i.severity === 'critical').length} · ${open.filter(i => i.severity !== 'critical').length}` : null, 'collected')]},
-      obs: {st: fresh(!ov?.prometheus ? 'neutral' : ov.prometheus.source?.status !== 'ok' ? 'fault' : up < targets.length ? 'warn' : 'ok'),
-        facts: [fact('수집 대상 정상', targets.length ? `${up} / ${targets.length}` : null, 'collected', 'Prometheus targets'),
-          fact('경보 규칙 · 발생', ov?.prometheus?.alert_rules != null ? `${ov.prometheus.alert_rules}개 · ${firing.length}건` : null, 'collected'),
-          fact('요약 최신성', age != null ? `${Math.round(age)}초 전` : null, 'collected', '90초 넘으면 데이터 지연'),
-          fact('Alertmanager', '미연동', 'missing', '구성 없음 (경보는 Prometheus · 앱 알림에서 계산)')]},
-      deploy: {st: champ ? 'ok' : d.models ? 'neutral' : 'neutral',
-        facts: [fact('운영 검사 모델', champ ? `${champ.model_name.replace('models:/', '')} · ${champ.classifier_name.replace('models:/', '')}` : null, 'collected', 'MLflow Registry 별칭 기준'),
-          fact('API 수동 검사 모델 적재', champ ? ({ready: '준비됨', loading: '적재 전 · 적재 중', failed: '실패'}[champ.status] || champ.status) : null, 'collected', '수동 검사용 · 비동기 모델 서버와 별개'),
-          fact('Argo CD Sync · Health', '미연동', 'missing', podman ? 'DEV Podman 은 Argo CD 배포 대상 아님' : '조회 경로 없음'),
-          fact('실행 이미지 버전', null, 'missing', '이미지 태그 수집 경로 없음')]},
+    const latency = ov?.prometheus?.latency;
+    const reqFact = (label, rate, val, fmt, note) => {
+      const key = label.includes('/infer') ? 'infer' : 'api';
+      const status = latency?.windows?.[key]?.['5']?.status;
+      const unavailable = ov?.prometheus?.source?.status !== 'ok' ? 'Prometheus 수집 실패'
+        : age != null && age > 90 ? '데이터 지연'
+        : ({scrape_failed: 'Prometheus 수집 실패', stale: '데이터 지연', query_failed: '조회 실패',
+          series_absent: '시계열 부재', insufficient_history: '표본 수집 중'})[status];
+      return fact(label, unavailable || (rate == null ? null : val != null ? `${fmt(val)}${rate === 0 ? ' · 요청 없음' : ''}` : idle(rate)), 'collected', note);
     };
-    return M;
+    const sampleText = key => ['5', '15'].map(w => {
+      const v = latency?.windows?.[key]?.[w];
+      if (!v) return `${w}분 미수집`;
+      const state = ({no_requests: '요청 없음', series_absent: '시계열 부재', scrape_failed: '수집 실패', stale: '데이터 지연', query_failed: '조회 실패', insufficient_history: '표본 수집 중'})[v.status];
+      return `${w}분 ${state || ms(v.p95_seconds) || '—'} · ${v.observed_count == null ? '표본 미확인' : `${v.observed_count}건`}${v.insufficient_samples ? ' · 표본 부족(<20)' : ''}`;
+    }).join(' / ');
+    return {d, ov, stSt, ls, targets, maxFs, ifs, nodes, rep, firing, tgt, tgtText, age, fresh, podman, met, champ, pv, ms, latency, reqFact, sampleText, stages, open, k8s, res, up, intake};
   }
+  // 영역별 상태(st)와 근거 값(facts). key 는 선택 · LLM 앵커와 함께 쓰는 식별자라 바꾸지 않는다
+  const AREA_MODEL = {
+    svc: ({stSt, tgt, tgtText, fresh, pv, ms, reqFact, intake}) => ({st: fresh(worst([tgt(/defectcatch-api|^api/) || 'neutral', stSt('intake') === 'fault' ? 'fault' : 'ok'])),
+      facts: [fact('API 응답 (수집 대상)', tgtText(/defectcatch-api|^api/), 'collected', 'Prometheus up'),
+        fact('검사 접수 (건/분)', intake.intake_per_min != null ? n0(intake.intake_per_min) : null, 'collected', '최근 5분'),
+        fact('접수 거부 (건/분)', intake.rejected_per_min != null ? n0(intake.rejected_per_min) : null, 'collected', '검증 실패 · 과부하 거절'),
+        reqFact('API 요청 (건/분)', pv.api_per_min, pv.api_per_min, n0, 'HTTP 요청 · /metrics · /health · /ready 제외 · 최근 5분'),
+        reqFact('API 5xx 비율', pv.api_per_min, pv.api_5xx_ratio, x => pct(x, 1, 2), `서버 오류 응답 비율${pv.api_4xx_ratio != null ? ` · 4xx(입력 · 인증 오류) ${pct(pv.api_4xx_ratio, 1)}` : ''} · 검사 판정(정상/불량)과 무관`),
+        reqFact('API 응답 지연 p95', pv.api_per_min, pv.api_p95_seconds, ms, '응답 헤더까지 (스트리밍 본문 전송 제외) · 검사 E2E 시간과 다름')]}),
+    line: ({d, ls}) => ({st: !d.lines ? 'neutral' : ls.some(l => l.state === 'running') ? (ls.some(l => 'heartbeat_at' in l && l.state === 'running' && !l.heartbeat_fresh) ? 'warn' : 'ok') : 'neutral',
+      facts: [fact('최근 수신 라인', d.lines ? `${ls.filter(l => l.state === 'running').length} / ${ls.length}` : null, 'collected', `최근 ${d.lines?.window_minutes ?? 10}분 기록 기준`),
+        fact('상태 보고 (90초)', ls.some(l => 'heartbeat_at' in l) ? `${ls.filter(l => l.heartbeat_fresh).length} / ${ls.length}` : null, 'collected', '시뮬레이터 heartbeat'),
+        fact('최근 처리', d.lines ? `${ls.reduce((n, l) => n + (l.processed || 0), 0)}건` : null, 'collected', '판정 대기 포함'),
+        fact('라인 ↔ Pod 배치', null, 'missing', '라인은 공용 검사 서비스로 보낸다 (라인별 전용 Pod 근거 없음)')]}),
+    pipe: ({ov, stSt, rep, stages, k8s}) => ({st: worst(['intake', 'outbox', 'publisher', 'queue', 'consumer', 'result'].map(stSt)),
+      // V5.1: Queue · 처리량 · 실패율은 위 KPI · 아래 파이프라인 토폴로지가 보여 준다 → 여기서는 단계 건강 요약과 KPI 에 없는 값만 (중복 제거)
+      facts: [fact('단계 상태', stages.length ? `${stages.filter(x => STAGE_ST[x.status] === 'ok').length} / ${stages.length} 정상${stages.filter(x => STAGE_ST[x.status] !== 'ok').length ? ' · ' + stages.filter(x => STAGE_ST[x.status] !== 'ok').map(x => x.label || x.id).join(', ') : ''}` : null, 'collected', '단계별 처리량 · 지연은 아래 파이프라인 토폴로지'),
+        fact('Consumer 상태', stages.find(x => x.id === 'consumer')?.metrics?.consumer_states ? Object.entries(stages.find(x => x.id === 'consumer').metrics.consumer_states).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ') || '없음' : null, 'collected', 'zerodefect_consumer_state'),
+        fact('Outbox 미전송', ov?.prometheus?.values?.outbox_unpublished != null ? `${n0(ov.prometheus.values.outbox_unpublished)}건` : null, 'collected'),
+        fact('API · Consumer Replica', rep('api') || rep('consumer') ? `API ${rep('api') || '미수집'} · Consumer ${rep('consumer') || '미수집'}` : null, 'collected', k8sOn(k8s) ? '' : 'K8s 미연결')]}),
+    // 응답(수집 대상 up)과 성능(저장된 추론 기록 p95)은 다른 관측값이다. 하나가 없다고 다른 하나를 미수집으로 보이지 않는다
+    model: ({stSt, rep, tgt, tgtText, fresh, podman, met, pv, ms, latency, reqFact, sampleText, k8s}) => ({st: fresh(stSt('model') === 'fault' ? 'fault' : tgt(/model/) || 'neutral'),
+      facts: [fact('Model Server 응답 (수집 대상)', tgtText(/model/), 'collected', 'Prometheus up'),
+        fact('1차 이상 탐지 p95', met.detector?.p95_ms != null ? `${Math.round(met.detector.p95_ms)} ms · ${met.detector.count}건` : null, 'collected', '저장된 추론 기록 · 최근 10분'),
+        fact('2차 결함 분류 p95', met.classifier?.p95_ms != null ? `${Math.round(met.classifier.p95_ms)} ms · ${met.classifier.count}건` : null, 'collected', '이상 후보만 실행'),
+        fact('운영 모델 적재', pv.model_ready == null ? null : pv.model_ready ? '적재됨' : '미적재', 'collected', 'defectcatch_model_ready · 서버 응답(up)과 별개'),
+        reqFact('라인 추론 요청 /infer (건/분)', pv.infer_per_min, pv.infer_per_min, n0, 'Consumer → 모델 서버 · /predict(화면 검사)와 별도 집계'),
+        reqFact('/infer 5xx 비율', pv.infer_per_min, pv.infer_5xx_ratio, x => pct(x, 1, 2), '모델 서버 처리 실패 · AI 불량 판정과 무관'),
+        reqFact('/infer 응답 p95 · 추론 처리 시간 p95', pv.infer_per_min, pv.infer_p95_seconds, x => `${ms(x)} · ${ms(pv.inference_p95_seconds) ?? '—'}`, 'Prometheus · 최근 5분 · 락/실행 대기·전후처리 포함 (위 p95 는 DB 모델별 기록 · 최근 10분)'),
+        // 표본 비교 행은 API 가 latency(TX15-b 계약)를 줄 때만 — 현재 DEV API 에는 없는 필드라 빈 '미수집' 행을 만들지 않는다
+        ...(latency ? [fact('/infer 응답 p95 · 표본 비교', sampleText('infer'), 'collected', '관측 Counter 증가분(첫 scrape 이전 제외) · 15분도 Histogram 보간 오차는 남음'),
+          fact('추론 처리 시간 p95 · 표본 비교', sampleText('inference'), 'collected', '기본 5분 유지 · 15분은 저표본 비교용'),
+          fact('API 응답 p95 · 표본 비교', sampleText('api'), 'collected', '응답 헤더까지 · 스트리밍 본문 제외')] : []),
+        fact('Consumer 모델 호출 실패 (건/분)', pv.infer_call_fail_per_min == null ? null : pv.infer_call_fail_per_min === 0 ? '없음' : `${n0(pv.infer_call_fail_per_min)}${pv.infer_call_timeout_per_min ? ` · 타임아웃 ${n0(pv.infer_call_timeout_per_min)}` : ''}`, 'collected', '호출 시도 기준 (작업 최종 실패와 별개) · 타임아웃 20초'),
+        fact('Replica · HPA', podman ? '해당 없음' : rep('model'), 'collected', podman ? 'DEV Podman (Kubernetes 아님)' : k8sOn(k8s) ? '' : 'K8s 미연결'),
+        fact('GPU 메모리 · 사용률', null, 'missing', '수집 경로 없음')]}),
+    node: ({targets, nodes, fresh, podman, k8s, res, up}) => ({st: nodes ? worst(nodes.map(n => !n.ready ? 'fault' : n.pressure?.length ? 'warn' : 'ok')) : podman ? fresh(targets.length ? (targets.some(t => t.health === 'down') ? 'fault' : 'ok') : 'neutral') : 'neutral',
+      facts: nodes ? [fact('Ready 노드', `${nodes.filter(n => n.ready).length} / ${nodes.length}`, 'collected'),
+        fact('압박 상태', nodes.filter(n => n.pressure?.length).map(n => `${n.name}: ${n.pressure.join(',')}`).join(' · ') || '없음', 'collected'),
+        ...[['CPU 사용량', 'cpu_cores', 'allocatable_cpu_cores'], ['메모리 사용량', 'memory_bytes', 'allocatable_memory_bytes']].map(([label, used, total]) => {
+          const each = nodes.map(n => [n.name.split('.')[0], res?.usage?.nodes?.[n.name]?.[used] / n[total]]).filter(([, r]) => Number.isFinite(r)).sort((a, b) => b[1] - a[1]);
+          return fact(label, each.length ? `최고 ${pct(each[0][1], 1, 0)}` : null, 'collected', each.length ? each.map(([name, r]) => `${name} ${pct(r, 1, 0)}`).join(' · ') : res?.usage?.reason || '');
+        }),
+        fact('역할', [...new Set(nodes.flatMap(n => n.roles))].join(', '), 'collected')]
+        : podman ? [fact('컨테이너 응답 (수집 대상)', targets.length ? `${up} / ${targets.length}` : null, 'collected', 'Podman 컨테이너 · Prometheus up'),
+          fact('Node Ready · Pod · Replica · HPA', '해당 없음', 'collected', 'DEV Podman (Kubernetes 객체 없음)'),
+          fact('재시작 · OOM · CrashLoop', null, 'missing', 'Podman 컨테이너 상태 수집 경로 없음'),
+          fact('CPU · 메모리', res?.usage?.status === 'ok' ? '자원 화면 참조' : null, 'collected', res?.usage?.reason || '')]
+        : [fact('노드', null, 'missing', k8s?.reason || 'K8s API 미연결'), fact('CPU · 메모리', null, 'missing', res?.usage?.reason || '')]}),
+    store: ({ov, stSt, maxFs, rep, k8s, res}) => ({st: worst([maxFs ? (maxFs.used_ratio >= .9 ? 'fault' : maxFs.used_ratio >= .8 ? 'warn' : 'ok') : 'neutral', stSt('outbox') === 'neutral' ? 'neutral' : stSt('outbox')]),
+      facts: [fact('파일시스템 사용률', maxFs ? `${pct(maxFs.used_ratio, 1)} · ${bytes(maxFs.used_bytes)} / ${bytes(maxFs.total_bytes)}` : null, 'collected', maxFs ? maxFs.mounts.join(', ') : ''),
+        fact('PVC 사용량', res?.storage?.pvc?.status === 'ok' ? `${res.storage.pvc.pvcs.length}개` : null, 'collected', res?.storage?.pvc?.reason || 'kubelet_volume_stats'),
+        fact('DB 조회', ov?.prometheus?.values?.db_snapshot_up != null ? (ov.prometheus.values.db_snapshot_up ? '정상' : '실패') : null, 'collected'),
+        fact('Primary · Replica', rep('pg|postgres|cnpg'), 'collected', k8sOn(k8s) ? '' : 'K8s 미연결')]}),
+    net: ({ifs, res}) => ({st: ifs.length ? 'ok' : 'neutral',
+      facts: [fact('Pod 네트워크 수신 · 송신', ifs.length ? `${bps(ifs.reduce((n, i) => n + (i.rx_bps || 0), 0))} · ${bps(ifs.reduce((n, i) => n + (i.tx_bps || 0), 0))}` : null, 'collected', res?.pod_network?.source || ''),
+        fact('Hubble Flow · Drop', res?.hubble?.status === 'ok' ? '자원 화면 참조' : null, 'collected', res?.hubble?.reason || ''),
+        fact('노드 트래픽', res?.traffic?.status === 'ok' ? '자원 화면 참조' : null, 'collected', res?.traffic?.reason || ''),
+        fact('이미지 전송 속도', null, 'missing', '별도 측정 없음 (네트워크 합계와 다름)')]}),
+    incident: ({d, open}) => ({st: !d.incidents ? 'neutral' : open.some(i => i.severity === 'critical') ? 'fault' : open.length ? 'warn' : 'ok',
+      facts: [fact('열린 장애', d.incidents ? `${open.length}건` : null, 'collected', open.length ? open.map(i => i.title).slice(0, 2).join(' · ') : '장애 기록 기준'),
+        fact('심각 · 경고', d.incidents ? `${open.filter(i => i.severity === 'critical').length} · ${open.filter(i => i.severity !== 'critical').length}` : null, 'collected')]}),
+    obs: ({d, ov, targets, firing, age, fresh, up}) => ({st: fresh(!ov?.prometheus ? 'neutral' : ov.prometheus.source?.status !== 'ok' ? 'fault' : up < targets.length ? 'warn' : 'ok'),
+      facts: [fact('수집 대상 정상', targets.length ? `${up} / ${targets.length}` : null, 'collected', 'Prometheus targets'),
+        fact('경보 규칙 · 발생', ov?.prometheus?.alert_rules != null ? `${ov.prometheus.alert_rules}개 · ${firing.length}건` : null, 'collected'),
+        fact('요약 최신성', age != null ? `${Math.round(age)}초 전` : null, 'collected', '90초 넘으면 데이터 지연'),
+        fact('Alertmanager', d.alertRules?.alertmanagers?.active ? `${d.alertRules.alertmanagers.active}대 연결` : d.alertRules?.alertmanagers ? '미연동' : null, d.alertRules?.alertmanagers?.active ? 'collected' : 'missing', d.alertRules?.alertmanagers && !d.alertRules.alertmanagers.active ? '경보는 Prometheus · 앱 알림에서 계산' : '')]}),
+    deploy: ({podman, champ}) => ({st: champ ? 'ok' : 'neutral',
+      facts: [fact('운영 검사 모델', champ ? `${champ.model_name.replace('models:/', '')} · ${champ.classifier_name.replace('models:/', '')}` : null, 'collected', 'MLflow Registry 별칭 기준'),
+        fact('API 수동 검사 모델 적재', champ ? ({ready: '준비됨', loading: '적재 전 · 적재 중', failed: '실패'}[champ.status] || champ.status) : null, 'collected', '수동 검사용 · 비동기 모델 서버와 별개'),
+        fact('Argo CD Sync · Health', '미연동', 'missing', podman ? 'DEV Podman 은 Argo CD 배포 대상 아님' : '조회 경로 없음'),
+        fact('실행 이미지 버전', null, 'missing', '이미지 태그 수집 경로 없음')]}),
+  };
+  const areaModel = d => { const c = areaContext(d); return Object.fromEntries(Object.entries(AREA_MODEL).map(([key, build]) => [key, build(c)])); };
 
   // NOC-only presentation panels: existing panel item/snapshot/anchor contracts below are unchanged.
   PANELS['infra.alert-health'] = {
-    title: '활성 경보 · Prometheus', needs: ['overview', 'alertRules'], admin: true,
+    title: '활성 경보', needs: ['overview', 'alertRules'], admin: true,
     draw(root, d, o) {
       const prom = d.overview?.prometheus, active = prom?.alerts;
       const firing = (active || []).filter(a => a.state === 'firing');
       const priority = {critical: 0, warning: 1, info: 2};
       firing.sort((a,b) => (priority[a.severity || a.labels?.severity] ?? 3) - (priority[b.severity || b.labels?.severity] ?? 3));
       const am = d.alertRules?.alertmanagers;
+      const LEVEL = {critical: '심각', warning: '경고', info: '정보'};
       const severity = a => a.severity || a.labels?.severity || 'unknown';
       const tone = s => s === 'critical' ? 'fault' : s === 'warning' ? 'warn' : 'neutral';
       const rows = firing.map(a => {
         const start = Date.parse(a.active_at), known = Number.isFinite(start);
         return h('li', {className: 'noc-alert-row', 'data-state': tone(severity(a))},
-          h('span', {className: 'noc-alert-level', textContent: severity(a) === 'unknown' ? '등급 미확인' : severity(a).toUpperCase()}),
+          h('span', {className: 'noc-alert-level', textContent: LEVEL[severity(a)] || '등급 미확인'}),
           h('div', {className: 'noc-alert-description'}, h('b', {textContent: a.name || a.labels?.alertname || '경보 이름 미확인'}),
             h('small', {textContent: a.summary || a.description || 'Prometheus 조건 평가'})),
           h('span', {textContent: a.labels?.component || a.labels?.service || a.labels?.job || '영향 구성 요소 미확인'}),
           h('span', {}, h('time', {dateTime: known ? new Date(start).toISOString() : '', textContent: known ? `${new Date(start).toLocaleDateString('ko-KR')} ${fmtTime(a.active_at)}` : '발생 시각 미확인'}),
             h('small', {textContent: known ? `${fmtAgo(Math.max(0,(Date.now()-start)/1000))} 경과 · 조건 활성 시작` : '지속 시간 미확인'})),
-          h('span', {className: 'noc-alert-level', textContent: 'Firing'}));
+          h('span', {className: 'noc-alert-level', textContent: '발생 중'}));
       });
       const unavailable = !prom || prom.source?.status !== 'ok' || active == null;
       const serverAge = d.overview?.generated_at ? (Date.now()-Date.parse(d.overview.generated_at))/1000 : null;
       const stale = o._state === 'stale' || (serverAge != null && serverAge > 90);
       const pending = (active || []).filter(a => a.state === 'pending').length;
       const openAlerts = () => document.querySelector('[data-tab="alerts"]:not([hidden])')?.click();
-      return h('div', {className: 'noc-alert-health'},
-        h('div', {className: 'noc-panel-head'}, h('small', {className:'noc-note',textContent:'조건 평가와 전달 상태를 구분합니다'}),
-          document.querySelector('[data-tab="alerts"]:not([hidden])') ? h('button', {type:'button',className:'noc-link',textContent:'알림 관리 →',onclick:openAlerts}) : ''),
-        h('div', {className: 'noc-alert-summary'}, ...['critical','warning','info'].map(s => h('span', {'data-state': tone(s)}, h('b', {textContent: unavailable ? '—' : String(firing.filter(a => severity(a) === s).length)}), ` ${s.toUpperCase()}`)),
-          h('small', {textContent: unavailable ? `경보 상태 미확인 · ${STATE_TEXT[o._state]}` : `Pending ${pending} · Incident 기록과 별도`})),
-        rows.length ? h('ul', {className: 'noc-alert-list'}, ...rows) : h('p', {className: 'noc-note',textContent:unavailable ? '경보 조회 실패 또는 미수집 — 활성 0건으로 판단하지 않습니다.' : '현재 Firing 경보 없음 · 처리 중인 Incident 기록은 별도로 확인하세요.'}),
-        o._state === 'failed' || stale ? h('p', {className:'noc-note', 'data-state':'warn',textContent:o._state === 'failed' ? '조회 실패 · 마지막 성공 값을 표시합니다. 현재 상태로 확정하지 않습니다.' : '데이터 지연 · 마지막 보고 값이며 현재 상태로 확정하지 않습니다.'}) : '',
-        h('p', {className:'noc-delivery-note'}, h('b', {textContent: am == null ? 'Alertmanager 연결 미확인' : am.active ? `Alertmanager ${am.active}대 등록` : 'Alertmanager 미연동'}),
-          ' · Firing ≠ 전달 성공 · Webhook/운영자 수신 이력은 현재 API에서 제공하지 않음'),
-        h('small', {className:'noc-note',textContent:'TX15-d는 격리 검증 결과입니다. 후보 Alertmanager·Exporter 값을 이 환경의 운영 지표로 연결하지 않습니다.'}));
+      const doubt = o._state === 'failed' ? (prom ? '조회 실패 · 마지막 성공 값' : '조회 실패') : unavailable ? (o._state === 'loading' ? '불러오는 중' : '경보 미수집') : stale ? '데이터 지연 · 마지막 보고 값' : '';
+      const top = firing[0], open = !!root.dataset.open;
+      const title = a => a.name || a.labels?.alertname || '경보 이름 미확인';
+      const target = a => a.labels?.component || a.labels?.service || a.labels?.job || '영향 구성 요소 미확인';
+      // 요약 한 줄: 확인할 수 없으면 '0건'이 아니라 '확인 불가'. 목록 · 전달 상태는 펼쳤을 때만
+      return h('div', {className: 'noc-alert-health', 'data-state': unavailable || doubt ? 'warn' : top ? tone(severity(top)) : 'ok'},
+        h('div', {className: 'noc-alert-summary'},
+          h('b', {className: 'noc-alert-total', textContent: unavailable ? (o._state === 'loading' ? '확인 중' : '확인 불가') : firing.length ? `발생 중 ${firing.length}건` : '발생 중인 경보 없음'}),
+          ...(unavailable || !firing.length ? [] : ['critical', 'warning', 'info', 'unknown'].map(s => [s, firing.filter(a => (LEVEL[severity(a)] ? severity(a) : 'unknown') === s).length]).filter(([, n]) => n)
+            .map(([s, n]) => h('span', {'data-state': tone(s), textContent: `${LEVEL[s] || '등급 미확인'} ${n}`}))),
+          top ? h('span', {className: 'noc-alert-top', textContent: `${title(top)} · ${target(top)}${firing.length > 1 ? ` 외 ${firing.length - 1}건` : ''}`}) : '',
+          pending ? h('small', {textContent: `조건 충족 대기 ${pending}`, title: '규칙 조건은 맞지만 지속 시간(for)을 아직 채우지 못한 경보'}) : '',
+          doubt ? h('small', {className: 'noc-alert-doubt', textContent: doubt}) : '',
+          h('span', {className: 'noc-alert-actions'},
+            h('button', {type: 'button', className: 'noc-link', 'aria-expanded': String(open), textContent: open ? '상세 접기' : '상세 보기', onclick: () => { if (open) delete root.dataset.open; else root.dataset.open = '1'; o._set({}); }}),
+            document.querySelector('[data-tab="alerts"]:not([hidden])') ? h('button', {type: 'button', className: 'noc-link', textContent: '알림 관리 →', onclick: openAlerts}) : '')),
+        open ? h('div', {className: 'noc-alert-detail'},
+          rows.length ? h('ul', {className: 'noc-alert-list'}, ...rows) : h('p', {className: 'noc-note', textContent: unavailable ? '경보 상태를 읽지 못했습니다. 경보가 없다는 뜻이 아닙니다.' : '발생 중인 경보 없음'}),
+          // 5분 구간 값으로 판단하는 규칙은 정상으로 돌아온 뒤에도 그 구간이 지나야 풀린다 (alert-rules.yml · pipeline_metrics.py)
+          firing.some(a => /^(PipelineLatencyHigh|PipelineFailureRateHigh|PredictErrorRateHigh|PredictLatencyHigh)$/.test(title(a))) ? h('p', {className: 'noc-note', textContent: '지연 · 실패율 경보는 최근 5분 값으로 판단합니다. 정상으로 돌아온 뒤에도 최대 약 6분 남을 수 있습니다.'}) : '',
+          // 규칙이 발생해도 운영자에게 전달됐다는 뜻은 아니다: 전달 이력 API 가 없어 연결 여부만 보인다. 여기 목록은 규칙 평가 결과라 무음 · 확인 처리와 무관하게 남는다
+          h('p', {className: 'noc-delivery-note'}, h('b', {textContent: am == null ? 'Alertmanager 연결 미확인' : am.active ? `Alertmanager ${am.active}대 연결` : 'Alertmanager 미연동'}), ' · 전달 이력 미수집 · 무음 · 확인 처리는 알림 관리에서 봅니다')) : '');
     },
   };
   PANELS['infra.system-resources'] = {
-    title: '시스템 리소스 · 수집 범위', needs: ['resources', 'overview'], admin: true,
+    title: '시스템 리소스', needs: ['resources', 'overview'], admin: true,
     draw(root, d, o) {
       const r = d.resources, fs = r?.storage?.filesystem;
       const files = fs?.status === 'ok' ? fs.filesystems || [] : [];
       const net = r?.pod_network, interfaces = net?.status === 'ok' ? (net.interfaces || []).filter(i => i.scope === 'external') : [];
       const knownNet = interfaces.length && interfaces.every(i => i.rx_bps != null && i.tx_bps != null);
       const row = (name,value,note) => h('div',{},h('dt',{textContent:name}),h('dd',{textContent:value ?? '미수집'}),note ? h('small',{textContent:note}) : '');
-      const block = (title, key, ...rows) => h('section',{className:'noc-resource-block'}, h('div',{className:'noc-panel-head'},h('h5',{textContent:title}),
+      const block = (title, key, ...rows) => h('section',{className:'noc-resource-block'}, h('div',{className:'noc-panel-head'},h('h5', {'aria-level': '3', textContent:title}),
         h('button',{type:'button',className:'noc-link',textContent:'상세 ↗',onclick:()=>o.onDetail?.(key)})),h('dl',{},...rows));
       return h('div',{className:'noc-system-resources'},
-        h('p',{className:'noc-note',textContent:'호스트 지표 미연동 · WSL2 Linux와 Windows 전체 자원은 다릅니다. 아래 파일시스템·네트워크는 API 컨테이너/Pod 범위입니다.'}),
+        h('p',{className:'noc-note',textContent:'호스트 지표 미연동 · 저장소와 네트워크는 API 컨테이너 기준'}),
         h('div',{className:'noc-resource-grid'},
-          block('CPU','nodes',row('호스트 사용률',null,'Node Exporter → DEV API 미연동'),row('Load Average',null,'CPU 사용률과 다른 실행/대기 부하')),
-          block('Memory','nodes',row('사용률 · Available',null,'호스트 total/available 분모 미제공'),row('Swap · Memory PSI',null,'현재 API 미제공')),
-          block('Storage','storage',...(files.length ? files.map(f=>row(f.mounts?.join(', ') || '파일시스템',f.used_ratio == null ? null : pct(f.used_ratio,1),`${bytes(f.used_bytes)} / ${bytes(f.total_bytes)} · API 마운트`)) : [row('파일시스템',null,fs?.reason)]),row('Disk I/O · I/O PSI',null,'후보 수집과 DEV API 연동은 별도')),
-          block('Network','network',row('수신 / 송신',knownNet ? `${bps(interfaces.reduce((s,i)=>s+i.rx_bps,0))} / ${bps(interfaces.reduce((s,i)=>s+i.tx_bps,0))}` : null,'Pod 외부 interface 합계 · 공유 network namespace'),row('오류 · Drop',null,'현재 API 미제공'))),
-        h('p',{className:'noc-note',textContent:d.overview?.environment === 'dev-podman' ? 'Kubernetes: DEV에서는 해당 없음 · Node / Pod / HPA / PVC 값을 만들지 않습니다.' : 'Kubernetes 객체 상태는 실제 연결된 API 수집 범위에서만 상세 확인합니다.'}),
-        h('details',{className:'noc-collection-gap'},h('summary',{textContent:'세부 수집 범위 · 후속 연동 항목'}),
-          h('dl',{},row('컨테이너',null,'cgroup CPU/Memory·제한·Restart·마지막 OOM·실행 상태: 후보 수집 검증과 DEV API 연동은 별도. 프로세스 RSS를 컨테이너 Memory로 표시하지 않음.'),
-            row('PostgreSQL 엔진',null,'연결 수/포화도·Lock·Transaction·DB 크기: 격리 Exporter만 검증됨. 기존 Publisher DB snapshot 성공과 다른 지표.'),
-            row('배포 이미지 ID · Digest',null,'현재 DEV API에 실행 이미지 metadata가 없음. 소스 HEAD나 후보 태그를 실행 버전으로 표시하지 않음.'))));
+          block('CPU','nodes',row('호스트 사용률',null),row('평균 부하',null)),
+          block('메모리','nodes',row('호스트 사용률',null),row('Swap · 압박 지표',null)),
+          block('저장소','storage',...(files.length ? files.map(f=>row(f.mounts?.join(', ') || '파일시스템',f.used_ratio == null ? null : pct(f.used_ratio,1),`${bytes(f.used_bytes)} / ${bytes(f.total_bytes)} 사용`)) : [row('파일시스템',null,fs?.reason)]),row('디스크 입출력',null)),
+          block('네트워크','network',row('수신 / 송신',knownNet ? `${bps(interfaces.reduce((s,i)=>s+i.rx_bps,0))} / ${bps(interfaces.reduce((s,i)=>s+i.tx_bps,0))}` : null,'외부 인터페이스 합계'),row('오류 · 유실',null))),
+        h('details',{className:'noc-collection-gap'},h('summary',{textContent:'미수집 사유 · 수집 범위'}),
+          h('dl',{},row('CPU · 메모리 · 디스크 입출력',null,'호스트 지표(Node Exporter)가 이 API에 연결되지 않음. WSL2 Linux와 Windows 전체 자원은 서로 다른 값.'),
+            row('Kubernetes',d.overview?.environment === 'dev-podman' ? '해당 없음' : '상세에서 확인',d.overview?.environment === 'dev-podman' ? 'DEV는 Podman이라 Node · Pod · HPA · PVC 객체가 없음.' : '연결된 API 수집 범위에서만 표시.'),
+            row('컨테이너',null,'컨테이너별 CPU · 메모리 · 재시작 · OOM. 프로세스 메모리(RSS)로 대신 표시하지 않음.'),
+            row('PostgreSQL 엔진',null,'연결 수 · Lock · 트랜잭션 · DB 크기. 파이프라인의 DB 조회 성공과 다른 지표.'),
+            row('배포 이미지 ID · Digest',null,'실행 중인 이미지 정보를 API가 제공하지 않음. 소스 버전으로 대신 표시하지 않음.'))));
     },
   };
   PANELS['infra.overview'] = {
-    title: '클러스터 · 실행 환경 상태', needs: ['overview', 'k8s', 'resources', 'incidents', 'lines', 'metrics', 'models'], admin: true,
+    title: '클러스터 · 실행 환경 상태', needs: ['overview', 'k8s', 'resources', 'incidents', 'lines', 'metrics', 'models', 'alertRules'], admin: true,
     draw(root, d, o) {
       if (!d.overview && o._state !== 'failed') return h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state]});
       const M = areaModel(d), area = o.area || 'all', env = d.overview?.environment;
@@ -461,14 +505,14 @@ window.ZeroDefectMonitorPanels = (() => {
       oct.addEventListener('click', e => { const k = e.target.closest?.('[data-area]')?.dataset.area; if (k === 'all') o._set({area: 'all'}); else if (k) pickArea(k); });
       const legend = h('p', {className: 'mp-legend', 'aria-hidden': 'true'}, ...['ok', 'warn', 'fault', 'neutral', 'off', 'na', 'stale'].map(k => h('span', {className: `st-${k}`}, h('b', {textContent: SYM[k]}), ST_TEXT[k])));
       const left = h('div', {className: 'mp-oct-col'}, oct, legend,
-        h('p', {className: 'mp-note', textContent: `${envText}. STAGE · PROD: 저장소 Argo CD 설정 기준 같은 클러스터(kubernetes.default.svc)의 stage · prod namespace — 실제 최신 상태는 이 화면(DEV)에서 확인하지 않음. DEV Podman 값과 Kubernetes 객체 값을 섞지 않는다.`}));
+        h('p', {className: 'mp-note', textContent: `${envText} · 이 환경만 표시`, title: 'STAGE · PROD 상태는 각 환경의 화면에서 확인합니다 (Argo CD 기준 같은 클러스터의 stage · prod namespace)'}));
       // 오른쪽: 선택 영역의 판단 근거(값 · 출처 · 미수집). 전체일 때는 정상이 아닌 영역만 (팔각형과 같은 내용을 반복하지 않음)
       const name = area === 'all' ? '전체 실행 환경' : areaName(area);
       const notOk = AREAS.filter(([k]) => M[k].st !== 'ok' && M[k].st !== 'na' && (CORE.has(k) || M[k].st !== 'neutral'));
       const minorMissing = AREAS.filter(([k]) => !CORE.has(k) && M[k].st === 'neutral');
       const facts = area === 'all' ? (notOk.length ? notOk.map(([k, n]) => ({label: n, value: `${SYM[M[k].st]} ${ST_TEXT[M[k].st]}`, src: M[k].st === 'neutral' ? 'missing' : 'collected',
           note: (M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]) ? `${(M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).label}: ${(M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).note || (M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).value}` : ''}))
-        : [{label: '핵심 영역', value: '모두 정상', src: 'collected', note: '서비스 · 파이프라인 · 모델 · 저장 (수집 대상 응답 · 단계 상태 · 저장 공간)'}])
+        : [{label: '핵심 영역', value: '모두 정상', src: 'collected', note: '서비스 · 파이프라인 · 모델 · 저장'}])
         : M[area].facts;
       const part = o.parts || null;   // 필요한 조각만: values(판단 근거) · pods(실행 인스턴스). 없으면 전부
       const insts = ['incident', 'net', 'deploy'].includes(area) || part && !part.includes('pods') ? [] : instances(d, area).filter(x => !part || !o.workload || x.group === o.workload);
@@ -482,12 +526,12 @@ window.ZeroDefectMonitorPanels = (() => {
           const t = svgEl('text', {x: 18, y: 24, 'text-anchor': 'middle'}); t.textContent = x.st === 'ok' ? i + 1 : SYM[x.st]; sv2.append(t); b.append(sv2); return b; })),
         h('small', {className: `st-${worst(xs.map(x => x.st))}`, textContent: `${xs.filter(x => x.st === 'ok').length}/${xs.length}`})));
       const right = h('div', {className: 'mp-area-col'},
-        h('div', {className: 'mp-area-head', 'data-anchor': part ? `area.${area}` : null}, h('h5', {textContent: name}), h('span', {className: `mp-badge st-${area === 'all' ? all : M[area].st}`, textContent: area === 'all' ? `${SYM[all]} ${all === 'neutral' ? '확인 필요' : ST_TEXT[all]}` : `${SYM[M[area].st]} ${ST_TEXT[M[area].st]}`}),
+        h('div', {className: 'mp-area-head', 'data-anchor': part ? `area.${area}` : null}, h('h5', {'aria-level': '3', textContent: name}), h('span', {className: `mp-badge st-${area === 'all' ? all : M[area].st}`, textContent: area === 'all' ? `${SYM[all]} ${all === 'neutral' ? '확인 필요' : ST_TEXT[all]}` : `${SYM[M[area].st]} ${ST_TEXT[M[area].st]}`}),
           o.onDetail && area !== 'all' ? h('button', {type: 'button', className: 'mp-link', textContent: '상세 열기 →', onclick: () => o.onDetail(area)}) : ''),
-        area === 'all' && minorMissing.length ? h('p', {className: 'mp-note mp-minor', 'data-anchor': 'area.minor-missing'}, `비핵심 미수집: ${minorMissing.map(([, n]) => n).join(' · ')} — 전체 판단에 넣지 않음 (영역을 눌러 사유 확인)`) : '',
+        area === 'all' && minorMissing.length ? h('p', {className: 'mp-note mp-minor', 'data-anchor': 'area.minor-missing'}, `미수집: ${minorMissing.map(([, n]) => n).join(' · ')} · 전체 판단에서 제외`) : '',
         h('dl', {className: 'mp-facts'}, ...facts.map(f => h('div', {'data-src': f.src, 'data-anchor': `fact.${area}.${f.label}`},
           h('dt', {textContent: f.label}), h('dd', {textContent: f.value}), h('small', {textContent: [f.src === 'missing' ? '미수집' : '', f.note].filter(Boolean).join(' · ')})))),
-        insts.length ? h('div', {className: 'mp-insts'}, h('p', {className: 'mp-sub', textContent: `실행 인스턴스 · ${insts[0].kind === 'Pod' ? 'Kubernetes Pod' : 'Prometheus 수집 대상 기준 (K8s 미연결: Pod · 노드 배치 미수집)'}`}), ...hexRows,
+        insts.length ? h('div', {className: 'mp-insts'}, h('p', {className: 'mp-sub', textContent: `실행 인스턴스 · ${insts[0].kind === 'Pod' ? 'Kubernetes Pod' : 'Prometheus 수집 대상 (Pod 배치 미수집)'}`}), ...hexRows,
           pick ? h('div', {className: 'mp-inst-detail', role: 'status'}, h('b', {textContent: pick.id}), ...pick.lines.map(t => h('span', {textContent: t}))) : '')
           : part || ['incident', 'net', 'deploy'].includes(area) ? '' : h('p', {className: 'mp-note', textContent: '이 영역의 실행 인스턴스 수집 근거 없음'}));
       return part ? right : h('div', {className: 'mp-infra'}, left, right);
@@ -514,21 +558,22 @@ window.ZeroDefectMonitorPanels = (() => {
       const active = list.find(x => x.status !== 'resolved');
       const links = h('p', {className: 'mp-inc-links'},
         h('a', {className: 'mp-link', href: '/grafana/d/pipeline-dashboard', target: '_blank', rel: 'noopener', textContent: 'Grafana 파이프라인 ↗'}),
-        h('a', {className: 'mp-link', href: '/grafana/d/service-logs', target: '_blank', rel: 'noopener', textContent: '서비스 로그 ↗'}),
+        // 로그 데이터 소스(Loki)는 Podman 환경의 Grafana 에만 등록되어 있다 (noc.js toolsFor 와 같은 조건)
+        d.overview?.environment && d.overview.environment !== 'kubernetes' ? h('a', {className: 'mp-link', href: '/grafana/d/service-logs', target: '_blank', rel: 'noopener', textContent: '서비스 로그 ↗'}) : '',
         o.links !== false && document.querySelector('[data-tab="alerts"]:not([hidden])') ? h('button', {type: 'button', className: 'mp-link', textContent: '알림 관리 →', onclick: () => document.querySelector('[data-tab="alerts"]:not([hidden])')?.click()}) : '');
       if (!o.incident && active) { queueMicrotask(() => o._set({incident: String(active.id)})); return h('p', {className: 'mp-empty', textContent: '불러오는 중'}); }
       if (!o.incident) {
         const det = h('details', {className: 'mp-inc-past'}, h('summary', {textContent: `지난 장애 기록 ${list.length}건 (모두 조건 해소) — 펼쳐서 원인 · 타임라인 보기`}));
         det.addEventListener('toggle', () => { if (det.open) o._set({incident: String(list[0].id)}); });
         return h('div', {className: 'mp-inc'}, h('p', {className: 'mp-inc-none', 'data-anchor': 'incident.active'}, h('span', {className: 'mp-badge st-ok', textContent: `${SYM.ok} 활성 장애 없음`}),
-          h('small', {textContent: `장애 기록(incidents) 기준 · ${fmtTime(d.recent.generated_at || new Date().toISOString())}`})), ...(o.parts ? [] : [det, links]));
+          h('small', {textContent: `장애 기록 기준 · ${fmtTime(d.recent.generated_at || new Date().toISOString())}`})), ...(o.parts ? [] : [det, links]));
       }
       const i = d.incident, kp = d.overview?.pipeline?.kpis;
       const pickBar = h('div', {className: 'mp-inc-pick', role: 'group', 'aria-label': '최근 장애'}, ...list.map(x => h('button', {type: 'button', className: `mp-seg st-${x.status === 'resolved' ? 'ok' : x.severity === 'critical' ? 'fault' : 'warn'}`,
         'aria-pressed': String(String(x.id) === String(o.incident)), textContent: `#${x.id} ${x.title}`, onclick: () => o._set({incident: String(x.id)})})));
       if (!i) return h('div', {}, pickBar, h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state]}));
       const t = v => v ? new Date(v).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '—';
-      const listOf = (anchor, title, xs, cls) => h('div', {className: `mp-ev ${cls}`, 'data-anchor': anchor}, h('h6', {textContent: `${title} ${xs?.length || 0}`}),
+      const listOf = (anchor, title, xs, cls) => h('div', {className: `mp-ev ${cls}`, 'data-anchor': anchor}, h('h6', {'aria-level': '4', textContent: `${title} ${xs?.length || 0}`}),
         xs?.length ? h('ul', {}, ...xs.map(x => h('li', {textContent: x}))) : h('p', {className: 'mp-note', textContent: '없음'}));
       const st = i.status === 'resolved' ? 'ok' : i.severity === 'critical' ? 'fault' : 'warn';
       const evs = (i.events || []).slice().sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -548,7 +593,7 @@ window.ZeroDefectMonitorPanels = (() => {
             ...[['시작', i.started_at, 'fault'], ['감지', i.detected_at, 'warn'], ['확인', i.acknowledged_at, 'neutral'], ['조건 해소', i.resolved_at, 'ok']].filter(x => x[1]).map(([k, at, s2]) => ({at, node: h('li', {className: `st-${s2}`}, h('time', {textContent: t(at)}), h('b', {textContent: k}))}))
               .concat(evs.map(e => ({at: e.at, node: h('li', {className: 'st-neutral'}, h('time', {textContent: t(e.at)}), h('b', {textContent: EVENT_KO[e.kind] || e.kind}), h('small', {textContent: evText(e), title: JSON.stringify(e.detail || {})}))})))
               .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map(x => x.node)),
-          h('div', {className: 'mp-recover', 'data-anchor': 'incident.recovery'}, h('h6', {textContent: '정상화 확인 (지금 값)'}),
+          h('div', {className: 'mp-recover', 'data-anchor': 'incident.recovery'}, h('h6', {'aria-level': '4', textContent: '정상화 확인 (지금 값)'}),
             h('p', {className: 'mp-note', textContent: '조건 해소 · Pod 재생성만으로 정상화로 보지 않는다. 처리량 · Queue · 실패율이 돌아왔는지 같이 본다.'}),
             h('dl', {className: 'mp-facts'}, ...[['접수 · 완료 (건/분)', kp ? `${n0(kp.intake_per_min)} · ${n0(kp.throughput_per_min)}` : null], ['Queue Ready', kp ? `${n0(kp.queue_ready)}건` : null],
               ['처리 실패율', kp?.failure_rate != null ? pct(kp.failure_rate, 1) : null], ['E2E p95', kp?.e2e_p95_seconds != null ? `${kp.e2e_p95_seconds.toFixed(1)}초` : null], ['요청 ID 대조', null]]
@@ -573,7 +618,7 @@ window.ZeroDefectMonitorPanels = (() => {
     let drawn = null, opts = {line: 'all', trendMinutes: 60, ...options}, subs = [], visible = false, alive = true, lastSig = '', drawnW = 0;
     const root = h('section', {className: 'mp-panel', 'data-panel': key, 'aria-labelledby': `${id}-t`});
     const status = h('small', {className: 'mp-status', role: 'status'});
-    const head = h('div', {className: 'mp-head'}, h('h4', {id: `${id}-t`, textContent: options.title || def.title}), status);
+    const head = h('div', {className: 'mp-head'}, h('h4', {'aria-level': '2', id: `${id}-t`, textContent: options.title || def.title}), status);
     const tools = h('div', {className: 'mp-tools'});
     const body = h('div', {className: 'mp-body'});
     if (key === 'production.quality-trend') {
@@ -586,15 +631,16 @@ window.ZeroDefectMonitorPanels = (() => {
       if (!alive) return;
       const d = data(), st = state();
       const at = Math.max(0, ...subs.map(s => s.sub.f.at || 0));
-      status.textContent = `${STATE_TEXT[st]}${at ? ` · ${fmtTime(at)} 기준` : ''}`; status.dataset.state = st;
+      status.textContent = `${st === 'failed' && !at ? '조회 실패' : STATE_TEXT[st]}${at ? ` · ${fmtTime(at)} 기준` : ''}`; status.dataset.state = st;
       root.dataset.state = st;
       for (const b of tools.querySelectorAll('[data-minutes]')) b.setAttribute('aria-pressed', String(Number(b.dataset.minutes) === opts.trendMinutes));
       // 같은 데이터 · 옵션이면 다시 만들지 않는다
-      const sig = JSON.stringify([opts, st, subs.map(s => s.sub.f.at)]);   // 함수 옵션(onDetail)은 JSON 에서 빠진다
+      const sig = JSON.stringify([opts, st, subs.map(s => [s.sub.f.at, stateOf(s.sub.f), s.sub.f.error])]);   // 조회마다 따로: 하나가 이미 실패한 뒤 다른 조회가 실패해도 다시 그린다.
+      //   // 함수 옵션(onDetail)은 JSON 에서 빠진다
       if (sig === lastSig) return; lastSig = sig;
       // 다시 그려도 키보드 위치를 잃지 않게: 같은 영역 · 위치 표시 · 글자의 버튼으로 초점을 돌려준다
       const a = document.activeElement, had = a && body.contains(a) ? (a.dataset.area ? `[data-area="${CSS.escape(a.dataset.area)}"]` : a.dataset.anchor ? `[data-anchor="${CSS.escape(a.dataset.anchor)}"]` : null) : null, hadText = a && body.contains(a) ? a.textContent : null;
-      body.replaceChildren(def.draw(body, d, {...opts, _state: st, _set: update})); drawnW = body.clientWidth;
+      body.replaceChildren(def.draw(body, d, {...opts, _state: st, _set: update, _states: Object.fromEntries(subs.map(s => [s.kind, stateOf(s.sub.f)])), _at: Object.fromEntries(subs.map(s => [s.kind, s.sub.f.at])), _errors: Object.fromEntries(subs.map(s => [s.kind, s.sub.f.state === 'failed' ? s.sub.f.error : null]))})); drawnW = body.clientWidth;
       drawn = {d, subs: subs.map(s => ({kind: s.kind, f: s.sub.f, st: stateOf(s.sub.f)}))};   // 스냅샷 = 화면에 그린 값 (화면 밖으로 나가 구독을 끊어도 유지)
       if (had || hadText) (had && body.querySelector(`:is(button, [role="button"])${had}`) || [...body.querySelectorAll('button')].find(b => b.textContent === hadText))?.focus({preventScroll: true});
       if (opts.highlight) anchor(opts.highlight)?.setAttribute('data-highlight', 'true');
@@ -603,7 +649,8 @@ window.ZeroDefectMonitorPanels = (() => {
     function disconnect() { for (const s of subs) s.sub.off(); subs = []; }
     // 보일 때만 구독 (숨김 탭 · 접힌 영역 · 화면 밖이면 조회를 멈춘다)
     const setVisible = v => { if (!alive || v === visible) return; visible = v; v ? connect() : disconnect(); };
-    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), {rootMargin: '200px 0px'});
+    const io = new IntersectionObserver(es => setVisible(es.at(-1).isIntersecting),   // 한 번에 여러 기록이 오면 마지막이 지금 상태다 (첫 기록을 쓰면 숨김으로 굳어 로딩에서 멈춘다)
+       {rootMargin: '200px 0px'});
     io.observe(root);   // rootMargin: 바로 아래 패널은 스크롤 전에 미리 읽는다
     // 숨김 → 표시 보강: 분리된 채 만든 뒤 숨김 부모에 붙고 나중에 보이는 경우(noc.js 보기 전환) IO 가 새 항목을 주지 않는 일이 있어
     // 크기가 0 ↔ 양수로 바뀔 때 직접 다시 판단한다 (스크롤은 IO, 표시 · 숨김은 RO)
@@ -704,5 +751,8 @@ window.ZeroDefectMonitorPanels = (() => {
   }
   // 패널 밖 화면(공정도 단계 지표 등)이 같은 스냅샷을 쓰도록 조회만 구독한다: {off(), data(), state()}
   function watch(kind, opts, fn) { const s = subscribe(kind, opts, () => fn(s.f.data, stateOf(s.f))); return {off: s.off, data: () => s.f.data, state: () => stateOf(s.f)}; }
-  return {render, watch, poll, openHistory, keys: () => Object.keys(PANELS), _feeds: () => [...feeds.values()].map(f => ({url: f.url, subscribers: f.subs.size}))};
+  // 관제 화면 전용 패널 추가 (infra-view.js · ops-console.js). keys() · 패널 등록부(LLM 계약)에는 넣지 않는다
+  const own = new Set();
+  const register = (key, def) => { if (PANELS[key]) throw new Error(`이미 있는 패널: ${key}`); PANELS[key] = {admin: true, items: () => ({}), snapshot: () => ({}), ...def}; own.add(key); };
+  return {render, watch, poll, openHistory, register, kit: {h, svgEl, k8sOn, bytes, bps, fmtAgo, fmtTime, STAGE_ST, STATE_TEXT}, keys: () => Object.keys(PANELS).filter(k => !own.has(k)), _feeds: () => [...feeds.values()].map(f => ({url: f.url, subscribers: f.subs.size}))};
 })();

@@ -271,7 +271,7 @@ def diff_targets(prev, cur):
     before = {(t["job"], t["instance"]): t["health"] for t in prev or []}
     out = []
     for t in cur or []:
-        key, was = (t["job"], t["instance"]), before.get((t["job"], t["instance"]))
+        was = before.get((t["job"], t["instance"]))
         if was is not None and was != t["health"]:
             out.append({"kind": "target", "object": f"{t['job']}/{t['instance']}", "from": was, "to": t["health"],
                         "failure": t["health"] != "up", "stage": STAGE_OF_JOB.get(t["job"]), "detail": t.get("last_error")})

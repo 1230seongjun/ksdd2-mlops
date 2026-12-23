@@ -37,11 +37,13 @@ FastAPI가 로그인·모델 선택·이미지 추론·검사 이력·재검토�
 | `GET /api/auth/me`, `POST /api/auth/logout` | 현재 계정 조회·세션 종료 |
 | `POST /api/auth/invitations` | 관리자만 초대 발급 |
 | `POST /api/auth/register` | 초대로 작업자 가입 |
+| `POST /api/auth/users` | 관리자만 작업자 직접 발급(이메일·라인). 임시 비밀번호는 이 응답에 한 번만 나오고 이력·로그에 남기지 않음. 첫 로그인에서 변경 전까지 다른 API는 403 |
 | `GET /api/models/versions`, `GET /api/models` | 모델 버전·선택지·준비 상태 |
 | `POST /api/models/{model_choice}/prepare` | 로그인 후 Registry 조합 사전 로드 |
 | `POST /api/predict` | 로그인 후 이미지 검사 |
 | `GET /api/inference/history` | 작업자 본인·관리자 전체 이력, 50건 단위 |
 | `GET /api/inference/history/workers` | 관리자용 이력 조회 계정 목록 |
+| `GET /api/inference/{request_id}/trace` | 검사 한 건의 저장된 단계 기록(접수·큐·처리·탐지·분류·판정). 본인·관리자만. 작업 기록이 정리된 검사는 `job: null` |
 | `PUT /api/inference/{request_id}/review` | 본인 재검토 건 최종 확정·취소 |
 | `GET /api/health`, `GET /api/ready` | 프로세스·기본 탐지 모델 상태 |
 | `GET /api/metrics` | 요청 상태·지연·저장 결과 지표 |
@@ -99,3 +101,10 @@ API의 재검토 조건은 **불량이며 박스가 없거나 유형이 brown·b
 Nginx 내부 인증 요청은 `/auth/grafana-proxy`에서 서비스 세션을 검사합니다. 관리자·작업자이면 204와 `X-DefectCatch-User: defectcatch-{user_id}`를 반환합니다. Nginx가 `X-WEBAUTH-USER`로 전달하며 외부 `/api/auth/grafana-proxy` 직접 호출은 Nginx에서 차단합니다. 서비스 역할 자체는 전달하지 않습니다. Grafana 권한·주소·검증 결과는 [서비스 문서](../../infra/service/README.md)를 참고합니다.
 
 관리자만 `/api/training/jobs`의 목록·시작, `/api/training/jobs/{job_id}/log`, `/api/training/jobs/{job_id}/stop`을 사용할 수 있습니다. 서버의 `GPU_TRAINING_URL`, `GPU_TRAINING_TOKEN`으로 GPU API에 중계하며 토큰은 브라우저에 전달하지 않습니다. 학습·등록·모델 승격·배포는 이 중계 기능의 완료와 구분합니다.
+
+## 라인 가동 계획 (`LINE_PLAN`)
+
+`GET /api/lines`의 `plan`과 `supply_state`는 OPS 통합 관제가 수신 끊김을 판정하는 근거다. 계획은 관리자 라인 정지, `LINE_PLAN` 환경변수, 공급 프로그램의 상태 보고 순으로 정한다. 셋 다 없으면 `plan`은 `null`이고 화면은 '계획 미확인'으로 표시한다.
+
+- 형식: `LINE_PLAN=line-0:run,line-2:stop` (`run` 가동 예정, `stop` 계획 정지)
+- 수신 끊김: 가동 예정인데 `LINE_SILENT_SECONDS` 동안 접수가 없을 때. 이미지 공급 간격의 2배보다 길게 둔다.

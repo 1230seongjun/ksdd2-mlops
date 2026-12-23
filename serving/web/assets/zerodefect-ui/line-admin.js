@@ -121,7 +121,7 @@
         el('ul', {}, ...[
           `직접 투입: 시뮬레이터의 LINE_INPUT_DIR/incoming/${l.code}/ 에 이미지 파일을 복사 (DEV: .local-dev/tx03/line-input/incoming/${l.code}/)`,
           'png · jpg · jpeg, 5 MiB 이하. 복사가 끝나고 2초 뒤 가져가며, 처리 후 submitted/ 또는 failed/ 로 옮겨짐 (원본 삭제 없음)',
-          '자동 공급: 데이터셋(/opt/ksdd2/dataset)에서 설정 주기마다 한 장. 입력 방식은 시뮬레이터 설정(lines.json mode)에서 바꾼다',
+          `자동 공급: 시뮬레이터 설정의 데이터셋 폴더에서 설정 주기마다 한 장 (DEV: /opt/ksdd2/line-datasets/${l.code}/). 입력 방식은 시뮬레이터 설정(lines.json mode)에서 바꾼다`,
         ].map(t => el('li', {textContent: t})))),
       el('small', {className: 'hint', textContent: '이름 변경은 위 입력란에 같은 라인 코드로 저장합니다.'}));
     host.replaceChildren(summary, el('div', {className: 'lm-layout'}, table, detail));

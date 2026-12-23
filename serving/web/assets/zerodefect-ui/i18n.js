@@ -41,7 +41,7 @@
     "검사 이미지": "Inspection images", "검사 진행 따라가기": "Follow progress",
     "이상치 탐지 모델": "Anomaly detection model", "결함 분류 모델": "Defect classification model",
     "이상치 탐지 모델 버전": "Anomaly detection model version", "결함 분류 모델 버전": "Defect classification model version",
-    "버전 선택": "Select version", "모델 버전 선택": "Select model version", "등록된 버전이 없습니다.": "No registered versions.",
+    "버전 선택": "Select version", "등록된 버전이 없습니다.": "No registered versions.",
     "모델 버전 목록 조회 실패": "Failed to load model versions", "목록 다시 열기": "reopen the list",
     "PNG 또는 JPEG · 가로 184px × 세로 597px · 장당 5MB 이하": "PNG or JPEG · 184 px wide × 597 px tall · up to 5 MB each",
     "이미지 추가": "Add images",
@@ -93,7 +93,7 @@
     "선택 모델을 불러오는 중…": "Loading selected model…", "모델 준비 시간 초과": "Model preparation timed out",
     "검사 진행 중": "Inspecting", "검사 처리 완료": "Inspection complete", "검사 일시 중단": "Inspection paused",
     // 대화 상자
-    "삭제할 이미지 선택": "Select images to delete", "분류": "Classification", "취소": "Cancel",
+    "삭제할 이미지 선택": "Select images to delete", "분류": "Classification",
     "재검사할 이미지 선택": "Select images to re-inspect", "선택 이미지 재검사": "Re-inspect selected",
     "JSON으로 저장할 검사 이미지 선택": "Select images to save as JSON", "선택 저장": "Save selected", "닫기": "Close",
     // 검사 이력
@@ -180,11 +180,19 @@
     "계정 관리": "Account management",
     "작업자 목록": "Worker accounts",
     "새로고침": "Refresh",
-    "가입 일시": "Registered at",
+   
     "계정 상태": "Account status",
     "관리": "Actions",
     "활성화": "Active",
     "비활성화": "Inactive",
+    "임시 비밀번호": "Temporary password",
+    "발급된 임시 비밀번호": "Issued temporary password",
+   
+    "복사했습니다.": "Copied.",
+    "본인이 정한 비밀번호": "Set by the user",
+    "자동화 서비스 계정 (배포 설정에서 관리)": "Automation account (managed by deployment settings)",
+    "임시 비밀번호 만료 (재발급 필요)": "Temporary password expired (reissue required)",
+    "관리자가 발급한 임시 비밀번호로 로그인했습니다. 새 비밀번호로 바꿔야 다른 화면을 쓸 수 있습니다.": "You signed in with a temporary password. Set a new password to use the rest of the console.",
     "초대 내역": "Invitation history",
     "초대한 관리자": "Invited by",
     "만료 일시": "Expires at",
@@ -206,7 +214,19 @@
     "CSV 내보내기": "Export CSV",
     // 초대
     "초대할 작업자 이메일": "Worker email to invite", "초대 링크 발급": "Create invitation link",
-    "발급된 초대 링크": "Invitation link", "초대 링크가 발급됐습니다.": "Invitation link created.",
+    "초대 링크를 만들었습니다": "Invitation link created", "초대 링크": "Invitation link", "유효 기간": "Valid for", "24시간 · 한 번만 사용": "24 hours · single use",
+    "24시간 동안 한 번만 쓸 수 있는 가입 링크를 만듭니다. 작업자가 비밀번호를 직접 정하고, 생산라인은 가입 후 계정 목록에서 배정합니다.": "Creates a sign-up link that works once within 24 hours. The worker sets their own password; assign lines from the account list after they join.",
+    "지금만 볼 수 있습니다. 작업자에게 전달하고, 가입한 뒤 계정 목록에서 생산라인을 배정하세요.": "Shown only now. Send it to the worker, then assign lines from the account list after they join.",
+    // 직접 발급
+    "새 작업자 계정": "New worker account", "발급 방법": "Issue method", "직접 발급": "Create directly", "작업자 이메일": "Worker email", "배정할 생산라인": "Lines to assign",
+    "계정을 바로 만들고 임시 비밀번호를 발급합니다. 작업자는 첫 로그인 때 새 비밀번호로 바꿔야 합니다.": "Creates the account now with a temporary password. The worker must change it at first login.",
+    "계정 만들고 임시 비밀번호 발급": "Create account and temporary password", "계정을 만들었습니다": "Account created", "로그인 기한": "Log in by",
+    "선택하지 않으면 미배정 상태로 만들어지며, 나중에 계정 목록에서 배정할 수 있습니다.": "If none is selected, the account is created unassigned. You can assign lines later from the account list.",
+    "등록된 활성 라인이 없습니다. 라인 설정에서 먼저 등록하세요.": "No active lines. Register one in Line settings first.",
+    "지금만 볼 수 있습니다. 닫으면 다시 볼 수 없으며, 잃어버리면 계정 목록에서 새로 발급하세요.": "Shown only now. It cannot be viewed again after closing; if lost, issue a new one from the account list.",
+    "자동 복사를 할 수 없습니다. 선택된 글자를 직접 복사하세요.": "Could not copy automatically. Copy the selected text yourself.",
+    "다른 계정 발급": "Issue another", "발급 내역": "Issue history", "방법": "Method", "발급 내역이 없습니다.": "Nothing issued yet.",
+    "비밀번호 변경 대기": "Awaiting password change", "임시 비밀번호 만료": "Temporary password expired",
     // 계정 관리 대화상자
     "계정 목록": "Accounts", "계정 발급": "Issue account", "라인 설정": "Line settings", "라인 배정": "Assign lines",
     "생산라인 배정": "Line assignment", "허용 라인": "Allowed lines", "배정 저장": "Save assignment", "취소": "Cancel",
@@ -254,7 +274,6 @@
 
     // 알림 관리 (alert-admin.js)
     "알림 관리": "Alert management", "공장 관리자": "Factory manager", "인프라 관리자": "Infrastructure manager", "지금": "Now", "경보 기준": "Alert rules", "기록": "History", "인수인계": "Handover",
-    "지금 울리는 경보를 확인하고, 잠시 끄거나 기준을 바꿉니다. 개인 알림 확인은 오른쪽 위 종에서 합니다.": "Check active alerts, mute them for a while, or change their limits. Personal notifications are under the bell at the top right.",
     "지금 확인할 경보가 없습니다": "No alerts need attention", "검사 시스템 정상": "Inspection system is normal", "검사 시스템 상태를 확인할 수 없습니다.": "Cannot check the inspection system.",
     "공장 업무 경보 없음": "No factory alerts", "경보 경로 정상 (Prometheus → Alertmanager → 화면)": "Alert path is working (Prometheus → Alertmanager → screen)",
     "심각": "Critical", "경고": "Warning", "할 일": "What to do", "무음": "Mute", "무음 시작": "Start mute", "1시간 연장": "Extend 1 hour", "지금 해제": "Unmute now", "단계 상세": "Stage details",

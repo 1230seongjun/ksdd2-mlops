@@ -18,7 +18,7 @@
 :root[data-theme=night] :is(.lv-mark b,.lv-num){color:#0b1220}
 .lv-mark span{position:absolute;left:-11px;top:-11px;display:flex;gap:2px}
 .lv-mark b{width:22px;height:22px;font-size:12px}
-.lv-chat .lv-num,.lv-detail .lv-num{width:19px;height:19px;min-height:0;margin:0 3px 0 1px;padding:0;border:0;font-size:11px;vertical-align:1px}
+.lv-chat .lv-num,.lv-detail .lv-num{width:19px;height:19px;min-height:0;margin:0 3px 0 1px;padding:0;border:0;font-size:var(--fs-caption);vertical-align:1px}
 /* 한눈에 보기: 화면 위에 따로 떠 있는 창. 옮기기(제목 줄) · 크기 조절(오른쪽 아래 모서리) */
 .lv{position:relative}
 .lv-detail{position:absolute;transition:none!important;z-index:var(--z-popover);display:none;grid-template-rows:auto minmax(0,1fr);width:440px;min-width:280px;min-height:110px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow:hidden;resize:both;border:1px solid var(--blue-border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-overlay)}
