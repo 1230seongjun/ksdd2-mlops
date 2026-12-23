@@ -11,7 +11,16 @@ import time
 import ansible_runner
 
 ROOT = Path.home() / "ansible-test-wsy/ha/incoming"
-NODE = "zd-worker-04.novalocal"
+WORKERS = {"zd-worker-0%d.novalocal" % i: ip for i, ip in enumerate(
+    ("192.168.0.75", "192.168.0.32", "192.168.0.37", "192.168.0.101"), 1)}
+TARGETS = {**WORKERS, "zd-control.novalocal": "192.168.0.85",
+           "zd-control-02.novalocal": "192.168.0.7", "zd-control-03.novalocal": "192.168.0.20",
+           "zd-gpu-01": "192.168.0.5"}
+
+
+def allowed(target, action):
+    return (action == "inspect" and target in TARGETS) or (action == "recover" and target in WORKERS)
+
 NAME = "zd-worker04-session"
 
 
@@ -31,10 +40,16 @@ def save(cm, **fields):
 
 
 def check_node(d):
-    n = kube("get", "node", NODE)
+    target = d["target"]
+    if d.get("protocol") != "nodes-v1" or not allowed(target, d["action"]):
+        raise ValueError("unsupported request")
+    n = kube("get", "node", target)
+    if n["metadata"]["name"] != target or (target in WORKERS and any(
+            "node-role.kubernetes.io/" + role in n["metadata"]["labels"] for role in ("control-plane", "master"))):
+        raise ValueError("unexpected node role")
     ready = next(c for c in n["status"]["conditions"] if c["type"] == "Ready")
     if (n["metadata"]["uid"] != d["uid"] or n["metadata"].get("deletionTimestamp")
-            or not any(a["type"] == "InternalIP" and a["address"] == "192.168.0.101" for a in n["status"]["addresses"])):
+            or not any(a["type"] == "InternalIP" and a["address"] == TARGETS[target] for a in n["status"]["addresses"])):
         raise ValueError("node identity changed")
     if d["action"] == "recover" and (ready["status"] not in ("False", "Unknown")
                                      or ready["lastTransitionTime"] != d["transition"]):
@@ -42,21 +57,38 @@ def check_node(d):
 
 
 def run(d):
+    target = d["target"]
+    if not allowed(target, d["action"]):
+        raise ValueError("invalid target")
+    host = target.split(".")[0]
     recover = d["action"] == "recover"
     with tempfile.TemporaryDirectory() as tmp:
+        if target not in WORKERS:
+            # A fixed read-only command. No recovery playbook for control or GPU.
+            result = ansible_runner.run(private_data_dir=tmp, project_dir=str(ROOT),
+                                        inventory=str(ROOT / "inventory.ini"), host_pattern=host,
+                                        module="ansible.builtin.command",
+                                        module_args="systemctl show kubelet --property=ActiveState --value",
+                                        envvars={"ANSIBLE_HOST_KEY_CHECKING": "True"}, timeout=45)
+            states = [e["event_data"]["res"].get("stdout", "").strip() for e in result.events
+                      if e["event"] == "runner_on_ok" and e["event_data"]["host"] == host]
+            if (result.status == "successful" and result.rc == 0 and len(states) == 1
+                    and states[0] in ("active", "inactive", "failed", "activating", "deactivating")):
+                return "inspected", "변경 없음 · kubelet " + states[0]
+            return "failed", "kubelet 상태 조회 실패"
         r = ansible_runner.run(private_data_dir=tmp, project_dir=str(ROOT),
                                inventory=str(ROOT / "inventory.ini"), playbook="ha-service-recovery.yaml",
-                               limit="zd-worker-04", cmdline="" if recover else "--check",
-                               extravars={"ha_recover_target": "zd-worker-04" if recover else ""},
+                               limit=host, cmdline="" if recover else "--check",
+                               extravars={"ha_recover_target": host if recover else ""},
                                envvars={"ANSIBLE_HOST_KEY_CHECKING": "True"}, timeout=200)
         ok = [e["event_data"] for e in r.events if e["event"] == "runner_on_ok"]
         if r.status != "successful" or r.rc != 0:
             return "failed", "Playbook 실패 · zd-control 로그 확인"
         messages = [str(e.get("res", {}).get("msg", "")) for e in ok]
-        if recover and any(NODE + " recovered | kubelet active | heartbeat renewed | Ready" in m for m in messages):
+        if recover and any(target + " recovered | kubelet active | heartbeat renewed | Ready" in m for m in messages):
             return "done", "복구 성공 · kubelet active · Heartbeat 갱신 · Ready"
         for state in ("active", "inactive", "failed"):
-            if any(NODE + " kubelet=" + state + " action=" in m for m in messages):
+            if any(target + " kubelet=" + state + " action=" in m for m in messages):
                 return "inspected", "변경 없음 · kubelet " + state
         return "failed", "결과 확인 불가 · 노드 상태 확인 필요"
 
@@ -70,8 +102,9 @@ def history():
             for line in reversed(deque(stream, maxlen=20)):
                 try:
                     row = json.loads(line)
+                    row.setdefault("target", "zd-worker-04.novalocal")
                     rows.append({k: str(row.get(k, ""))[:160] for k in
-                                 ("at", "actor", "action", "state", "seconds", "message")})
+                                 ("target", "at", "actor", "action", "state", "seconds", "message")})
                 except (ValueError, AttributeError):
                     continue
     return json.dumps(rows, ensure_ascii=False)
@@ -91,10 +124,10 @@ def main():
         cm["metadata"]["resourceVersion"] = old["metadata"]["resourceVersion"]
     audit = Path.home() / ".zd-worker04-audit.json"
     continuous = os.getenv("ZD_CONTINUOUS") == "1"
-    save(cm, state="armed", session=session, until=str(end), message="한 번 실행 가능",
+    save(cm, protocol="nodes-v1", state="armed", session=session, until=str(end), message="한 번 실행 가능",
          history=history(), audit=audit.read_text() if audit.exists() else "{}",
          mode="service" if continuous else "manual")
-    print("Worker-04 | 상시 대기" if continuous else "Worker-04 | 10분간 1건 대기", flush=True)
+    print("Nodes | 상시 대기" if continuous else "Nodes | 10분간 1건 대기", flush=True)
     while continuous or time.time() < end:
         time.sleep(2)
         cm = read()
@@ -128,7 +161,7 @@ def main():
         seconds = str(int(time.time()) - start)
         cm["data"].update(state=state, message=message, seconds=seconds)
         with (Path.home() / "zd-worker04.jsonl").open("a") as log:
-            print(json.dumps({k: cm["data"].get(k) for k in ("at", "actor", "action", "state", "seconds", "message")}, ensure_ascii=False), file=log)
+            print(json.dumps({k: cm["data"].get(k) for k in ("target", "at", "actor", "action", "state", "seconds", "message")}, ensure_ascii=False), file=log)
         save(cm, history=history())
         print(message, seconds, "초")
         return
