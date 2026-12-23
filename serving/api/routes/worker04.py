@@ -46,7 +46,7 @@ def kube(path, patch=None):
 
 def public(cm):
     d = cm["data"]
-    result = {k: d.get(k, "") for k in ("before", "protocol", "target", "state", "message", "actor", "at", "seconds", "session", "mode", "action")}
+    result = {k: d.get(k, "") for k in ("audits", "before", "protocol", "target", "state", "message", "actor", "at", "seconds", "session", "mode", "action")}
     result.update(history=[], audit={})
     try:
         rows = json.loads(d.get("history", "[]"))
@@ -55,6 +55,9 @@ def public(cm):
         audit = json.loads(d.get("audit", "{}"))
         if isinstance(audit, dict) and isinstance(audit.get("checks"), list):
             result["audit"] = audit
+        ha = json.loads(d.get("ha", "{}"))
+        if isinstance(ha, dict) and isinstance(ha.get("checks"), list):
+            result["ha"] = ha
     except ValueError:
         pass
     if d["state"] in ("armed", "pending", "running") and int(d["until"]) <= time.time():
@@ -118,3 +121,22 @@ def history_page(before: int, request: Request, response: Response):
         kube(path, {"metadata": {"resourceVersion": cm["metadata"]["resourceVersion"]},
                     "data": {"cursor": str(before), "since": str(int(time.time())), "page": ""}})
     return {"waiting": True}
+
+
+@router.post("/checks/{scope}", status_code=202)
+def check_cluster(scope: str, request: Request, user=Depends(require_admin)):
+    targets = {"audit": "cluster", "ha": "ha"}
+    if (not in_stage() or scope not in targets
+            or request.headers.get("origin") != "https://stage.zerodefect.bond"):
+        raise HTTPException(403, "허용되지 않은 점검입니다.")
+    cm = kube(CM)
+    d = cm["data"]
+    if (d.get("audits") != "v4" or d.get("mode") != "service" or d.get("protocol") != "nodes-v1"
+            or public(cm)["state"] != "armed" or not d.get("session")
+            or request.headers.get("x-zd-session") != d["session"]):
+        raise HTTPException(409, "실행기가 대기 상태가 아닙니다. 새로고침하세요.")
+    now = int(time.time())
+    return public(kube(CM, {"metadata": {"resourceVersion": cm["metadata"]["resourceVersion"]},
+                            "data": {"target": targets[scope], "state": "pending", "message": "점검 접수",
+                                     "action": scope, "actor": str(user[0]), "at": str(now),
+                                     "until": str(now + 20)}}))
