@@ -499,10 +499,15 @@
         }
       }
 
-      // 역할에 맞는 패널을 모두 표시한다: 관리자 = 관제 패널 6개, 작업자 = 배정 라인 현황. 데이터 권한은 서버 인가가 그대로 가린다
+      // 관리자는 관제 첫 화면만, 작업자는 배정 라인 현황만 표시한다.
+      // 기존 관리자 상세는 noc.js 로딩 전에도 숨긴다. 보관함·대화상자로 옮긴 뒤에는 noc.js가 표시를 관리한다.
       function showMonitoring() {
         if (monitorPanel.hidden || !canOpenTab("monitor")) return;
-        for (const view of monitorViews) view.panel.hidden = view.admin !== (currentRole === "admin");
+        for (const view of monitorViews) {
+          if (view.name === "overview") view.panel.hidden = currentRole !== "admin";
+          else if (view.name === "worker") view.panel.hidden = currentRole !== "worker";
+          else if (view.panel.parentElement === monitorPanel) view.panel.hidden = true;
+        }
         syncMonitoringFrames();
       }
 

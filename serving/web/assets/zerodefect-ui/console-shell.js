@@ -176,8 +176,8 @@
   // --console-header-height 를 실제 머리글 높이로 맞춘다 (토큰 60px 은 기본값, 실제는 64px 이상이고 글자 확대 · 줄바꿈으로 달라짐).
   // 사이드바 · 이력 상세 · 표 머리글 고정 위치가 이 값을 쓴다
   const topBar = document.querySelector('.console-header');
-  // 대상 환경 표시: 조회 전용 STAGE 프록시(infra/local/stage-proxy.conf.template)만 /env.json 을 준다. DEV 는 404 → 표시 없음
-  fetch('/env.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).then(env => {
+  // 대상 환경 표시: 조회 전용 STAGE 프록시(infra/local/stage-proxy.conf.template, 127.0.0.1:8081)만 /env.json 을 준다. 다른 주소에서는 묻지 않는다 (404 콘솔 오류 방지)
+  if (location.port === '8081') fetch('/env.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).then(env => {
     if (!env?.target || !topBar) return;
     document.documentElement.dataset.env = env.target;
     const badge = document.createElement('span');
