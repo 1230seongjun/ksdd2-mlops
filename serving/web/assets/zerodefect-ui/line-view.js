@@ -1,4 +1,4 @@
-// 생산라인 모니터링 화면: 우선 확인 · 라인 비교 표 · 사람 판정 대기 · 불량 원인 분석 · 최근 1시간 추이 · 라인별 불량률.
+// 생산라인 모니터링 화면: 현재 이슈 · 라인 비교 표 · 사람 판정 대기 · 불량 원인 분석 · 최근 1시간 추이 · 라인별 불량률.
 // 조회는 noc.js(라인 현황)와 monitor-panels.js(지표)의 것을 나눠 쓰고, 불량 유형 · 위치만 검사 이력에서 읽는다. 쓰기 요청 없음. 판정 계산은 defect-analysis.js.
 // 값 규칙: 불량 = 저장된 최종 상태가 불량인 검사(AI 자동 판정 + 사람 확정). 판정 대기는 불량에 넣지 않고 분모(검사 완료)에는 넣는다.
 // 검사가 없던 구간은 0% 가 아니라 '검사 없음', 못 읽은 값은 '조회 실패'. 히트맵처럼 저장하지 않는 값은 그리지 않는다.
@@ -22,7 +22,7 @@
     const S = {line: 'all', lines: null, linesAt: null, linesFailed: false, alerts: [], sim: null, on: false};
     const card = (id, title, sub, ...body) => h('section', {className: 'plv-card', 'aria-labelledby': (ctx.id || '') + id}, h('div', {className: 'plv-head'}, h('h4', {id: (ctx.id || '') + id, 'aria-level': '2', textContent: title}), sub), ...body);
     const small = () => h('small', {className: 'plv-sub'});
-    const focus = h('div', {className: 'plv-focus', role: 'status', hidden: true});
+    const focus = h('section', {className: 'plv-focus', 'aria-label': '현재 이슈'});
     const tableSub = small(), table = h('div', {className: 'plv-scroll', tabIndex: 0, role: 'region', 'aria-label': '라인별 검사 현황 표'});
     const trendSub = small(), facts = h('dl', {className: 'plv-facts'}), plot = h('div', {className: 'plv-plot'}), trendNote = h('p', {className: 'plv-note'}), rateHost = h('div', {className: 'plv-rate'});
     const pendTitle = small(), pendList = h('div', {className: 'plv-pending'});
@@ -40,24 +40,41 @@
     const inScope = x => S.line === 'all' || x.line === S.line, scope = () => (S.lines?.lines || []).filter(inScope);
     const nameOf = code => S.lines?.lines.find(l => l.line === code)?.name || code || '라인 미확인', scopeName = () => S.line === 'all' ? S.lines?.role === 'worker' ? '배정 라인' : '전체 라인' : nameOf(S.line);
 
-    // ------------------------------------------------------------ 우선 확인할 문제: 없으면 줄 자체가 없다. 선택과 무관하게 모든 라인
-    function drawFocus() {
-      const xs = [], all = S.sim ? [] : S.lines?.lines || [];
-      if (!S.sim && S.linesFailed) xs.push(['warn', '생산라인 조회 실패', S.linesAt ? `표시한 값은 ${clock(S.linesAt)} 기준` : '아직 받은 값 없음']);
+    // ------------------------------------------------------------ 현재 이슈: 인프라 모니터링과 같은 모양 (평소 한 줄, 누르면 펼침). 선택과 무관하게 모든 라인
+    const SEV = {fault: '심각', warn: '경고'}, pill = (st, text) => h('span', {className: 'noc-pill', 'data-state': st}, h('i'), text);
+    const pickLine = code => ctx.tabs?.querySelector(`[data-line="${CSS.escape(code)}"]`);
+    function lineIssues() {
+      const xs = [], all = S.sim ? [] : S.lines?.lines || [], add = (sev, where, what, now, kind, go) => xs.push({sev, where, what, now, kind, ...go});
+      if (!S.sim && S.linesFailed) add('warn', '생산라인', '조회 실패', S.linesAt ? `표시한 값은 ${clock(S.linesAt)} 기준` : '아직 받은 값 없음', '조회');
       for (const l of all) {
         const proc = PROC[l.processing_state], at = l.last_received || l.last_seen;
-        if (l.supply_state === 'lost') xs.push(['warn', `${l.name} 수신 끊김`, at ? `마지막 수신 ${span(ageOf(at))} 전` : '수신 기록 없음']);
-        if (proc) xs.push([proc[0], `${l.name} ${proc[1]}`, `미완료 ${l.waiting}건 · 최장 ${span(l.oldest_wait_seconds || 0)}`]);
+        if (l.supply_state === 'lost') add('warn', l.name, '수신 끊김', at ? `마지막 수신 ${span(ageOf(at))} 전` : '수신 기록 없음', '수신', {line: l.line});
+        if (proc) add(proc[0], l.name, proc[1], `미완료 ${l.waiting}건 · 최장 ${span(l.oldest_wait_seconds || 0)}`, '처리', {line: l.line});
+        if (l.failed) add('warn', l.name, `검사 처리 실패 ${l.failed}건`, `최근 ${S.lines.failed_hours}시간`, '처리', {line: l.line});
       }
       const ps = S.sim ? [] : (M.hour?.pending || []).filter(p => p.oldest_at), old = [...ps].sort((a, b) => Date.parse(a.oldest_at) - Date.parse(b.oldest_at))[0];
-      if (old && ageOf(old.oldest_at) >= DAY) xs.push(['warn', `사람 판정 대기 ${ps.reduce((n, p) => n + pendingOf(p), 0)}건`, `최장 ${span(ageOf(old.oldest_at))} · ${nameOf(old.line)}`]);
-      for (const a of S.alerts) xs.push(['warn', `${a.data?.line ? `${nameOf(a.data.line)} ` : ''}불량률 경보`, a.data?.count != null ? `불량 ${a.data.count}건` : '']);
-      const failed = all.reduce((n, l) => n + (l.failed || 0), 0);
-      if (failed) xs.push(['warn', `검사 처리 실패 ${failed}건`, `최근 ${S.lines.failed_hours}시간`]);
-      xs.sort((a, b) => (b[0] === 'fault') - (a[0] === 'fault'));
-      if (same(focus, xs)) return;
-      focus.hidden = !xs.length;
-      focus.replaceChildren(h('b', {textContent: '우선 확인'}), h('ul', {}, xs.slice(0, 3).map(([st, what, sub]) => h('li', {'data-state': st}, h('strong', {textContent: what}), sub ? h('span', {textContent: sub}) : ''))), xs.length > 3 ? h('span', {className: 'plv-sub', textContent: `외 ${xs.length - 3}건`}) : '');
+      if (old && ageOf(old.oldest_at) >= DAY) add('warn', '사람 판정', `대기 ${ps.reduce((n, p) => n + pendingOf(p), 0)}건`, `최장 ${span(ageOf(old.oldest_at))} · ${nameOf(old.line)}`, '판정 대기', {pending: true});
+      for (const a of S.sim ? [] : S.alerts) add('warn', a.data?.line ? nameOf(a.data.line) : '생산라인', '불량률 경보', a.data?.count != null ? `불량 ${a.data.count}건` : '', '경보', a.data?.line ? {line: a.data.line} : {});
+      return xs.sort((a, b) => (b.sev === 'fault') - (a.sev === 'fault'));
+    }
+    const canGo = x => x.pending ? !!document.querySelector('[data-tab="history"]:not([hidden])') : !!(x.line && pickLine(x.line));
+    const go = x => x.pending ? P.openHistory({line: 'all', state: 'pending'}) : pickLine(x.line)?.click();
+    function drawFocus() {
+      const xs = lineIssues(), open = !!S.open && xs.length > 0, toggle = () => { S.open = !open; drawFocus(); };
+      // 필요한 조회를 아직 못 읽었으면 '이슈 없음'이라고 하지 않는다
+      const wait = S.sim ? '시연 중 · 실제 값 숨김' : xs.length ? '' : M.hourState === 'failed' ? '판정 대기 조회 실패' : !S.lines || !M.hour ? '확인 중' : '';
+      if (same(focus, xs, open, wait, xs.map(canGo))) return;
+      const had = focus.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+      const title = h('h4', {'aria-level': '2', textContent: '현재 이슈'}); if (xs.length) { title.dataset.fold = 'true'; title.onclick = toggle; }
+      focus.replaceChildren(title,
+        xs.length ? h('button', {type: 'button', className: 'iv-fold', 'data-key': 'toggle', 'aria-expanded': String(open), onclick: toggle},
+          h('span', {className: 'iv-fold-count'}, Object.keys(SEV).map(s => [s, xs.filter(x => x.sev === s).length]).filter(([, n]) => n).map(([s, n]) => pill(s, `${SEV[s]} ${n}건`))),
+          h('span', {className: 'iv-fold-top', textContent: open ? '' : `${xs[0].where} · ${xs[0].what}`}), h('span', {className: 'iv-fold-more', textContent: open ? '접기' : '펼치기'}))
+          : h('p', {className: 'iv-clear'}, wait ? h('small', {textContent: wait}) : [pill('ok', '이슈 없음'), h('small', {textContent: '수신 · 처리 · 판정 대기 · 불량률 경보 기준'})]),
+        open ? h('ul', {className: 'iv-issues'}, xs.map((x, i) => h('li', {'data-state': x.sev}, pill(x.sev, SEV[x.sev]),
+          h('div', {className: 'iv-issue-main'}, h('b', {textContent: `${x.where} · ${x.what}`}), x.now ? h('span', {textContent: x.now}) : ''), h('small', {className: 'iv-issue-meta', textContent: x.kind}),
+          canGo(x) ? h('button', {type: 'button', className: 'noc-link', 'data-key': `go${i}`, textContent: '상세', 'aria-label': `${x.where} ${x.what} 상세`, onclick: () => go(x)}) : ''))) : '');
+      if (had) focus.querySelector(`[data-key="${had}"]`)?.focus({preventScroll: true});
     }
 
     // ------------------------------------------------------------ 라인 비교 표 (순서 = 서버의 라인 순서, 값이 바뀌어도 행은 움직이지 않는다)
@@ -248,7 +265,7 @@
       const {total, day} = readPending(), rows = (Q.rows || []).slice(0, 5);
       const sub = S.sim ? '시연 중' : total == null ? M.hourState === 'failed' ? '조회 실패' : '확인 중' : `${scopeName()} 미해결 ${total}건 · 24시간 내 발생 ${day}건`;
       if (pendTitle.textContent !== sub) pendTitle.textContent = sub;
-      if (same(pendList, S.line, total, !!S.sim, Q.failed, !!Q.rows, rows.map(r => [r.id, span(ageOf(r.created_at))]))) return;
+      if (same(pendList, S.line, total, M.hourState, !!S.sim, Q.failed, !!Q.rows, rows.map(r => [r.id, span(ageOf(r.created_at))]))) return;
       const had = document.activeElement?.closest?.('.plv-pending')?.contains(document.activeElement) ? document.activeElement.dataset.id : null;
       if (S.sim || !total) { pendList.replaceChildren(h('p', {className: 'plv-empty', textContent: S.sim ? '시연 중 · 실제 값 숨김' : total === 0 ? '판정 대기 없음' : M.hourState === 'failed' ? '조회 실패' : '확인 중'})); return; }
       pendList.replaceChildren(!rows.length ? h('p', {className: 'plv-empty', textContent: Q.failed ? '대기 목록 조회 실패' : '대기 목록 확인 중'}) : h('ul', {}, rows.map(r => h('li', {}, h('button', {type: 'button', 'data-id': r.id, 'aria-label': `${nameOf(r.line)} ${WAIT[r.final_status] || ''} ${span(ageOf(r.created_at))} 대기, ${ctx.openPending ? '판정하기' : '검사 기록 보기'}`, onclick: () => (ctx.openPending || ctx.openTrace)(r.id, r.filename)},
@@ -265,7 +282,7 @@
         if (on) watches = [P.watch('metrics', {line: 'all', trendMinutes: 60}, (d, st) => { M.hour = d; M.hourState = st; draw(); }), P.watch('metricsDay', {}, (d, st) => { M.day = d; M.dayState = st; draw(); })];
         else { for (const w of watches) w.off(); watches = []; Q.poll?.stop(); Q.poll = null; Q.url = ''; }
       },
-      update(next) { const moved = next.line !== S.line; Object.assign(S, next); rateHost.hidden = !!S.sim; if (moved) ratePanel.update({line: S.sim ? 'all' : S.line}); if (moved) N.pick = null; draw(); },
+      update(next) { const moved = next.line !== S.line; Object.assign(S, next); rateHost.hidden = !!S.sim; const names = Object.fromEntries((S.lines?.lines || []).map(l => [l.line, l.name])); if (!same(rateHost, names)) ratePanel.update({names}); if (moved) ratePanel.update({line: S.sim ? 'all' : S.line}); if (moved) N.pick = null; draw(); },
       tick() { if (S.on) for (const [n, l] of ages) { const t = ageText(l); if (n.textContent !== t) n.textContent = t; } },
       reset() { Object.assign(M, {hour: null, day: null, hourState: 'loading', dayState: 'loading'}); Object.assign(N, {pick: null, key: '', now: null, base: null, failed: false, seq: N.seq + 1}); Object.assign(Q, {rows: null, key: ''}); S.lines = null; draw(); }};
   }
