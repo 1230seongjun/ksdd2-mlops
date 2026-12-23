@@ -98,18 +98,18 @@
   const endpoint = '/api/automation/worker04';
   let job, timer;
   const running = () => ['pending','running'].includes(job?.state);
-  async function session(action) {
+  async function session(action, target) {
     const id = generation;
     clearTimeout(timer);
     const version = ++session.version;
     let opts = {cache:'no-store'};
     if (action) {
-      opts = {...opts, method:'POST', headers:{'X-ZD-Session':job.session}};
-      job = {state:'pending', message:'요청 중'};
+      opts = {...opts, method:'POST', headers:{'X-ZD-Session':job.session,'X-ZD-Node':target}};
+      job = {target, state:'pending', message:'요청 중'};
       render();
     }
     try {
-      const res = await fetch(endpoint+(action ? '/'+action : ''), opts);
+      const res = await fetch(endpoint+(action ? '/nodes/'+action : ''), opts);
       const data = await res.json();
       if (id !== generation || version !== session.version) return;
       if (!res.ok) throw new Error(data.detail || '세션 미연결');
@@ -139,6 +139,7 @@
       card.append(h('p','',j.mode==='service'?'관리자 요청 대기 중 · 한 번에 한 건씩 실행합니다.':'이번 세션은 관리자 전체가 한 번만 사용할 수 있습니다.'));
       return card;
     }
+    if (j.target || j.at) card.append(row('대상 노드',j.target || 'zd-worker-04.novalocal'));
     if (healthy || j.state === 'done') {
       card.append(row('kubelet 상태','정상 작동 중'));
       if (healthy) card.append(row('서비스 변경','없음'));
@@ -162,16 +163,20 @@
     }
     table.append(body);
     const detail = box(title(pick.name), status(pick.ready), row('kubelet 버전', pick.kubelet || '미수집'));
-    if (stage && pick.name === 'zd-worker-04.novalocal' && worker(pick)) {
-      detail.append(jobInfo());
+    if (stage && (worker(pick) || ['zd-control.novalocal','zd-control-02.novalocal','zd-control-03.novalocal','zd-gpu-01'].includes(pick.name))) {
+      const recent = job?.history?.find(e=>(e.target || 'zd-worker-04.novalocal')===pick.name);
+      if (!worker(pick)) detail.append(note('점검 전용 · 이 노드는 웹 복구 대상에서 제외됩니다.'));
+      if (job?.target && job.target!==pick.name)
+        detail.append(note(job.target+' 작업 처리 후 다음 요청을 받습니다.'));
+      else detail.append(jobInfo());
       if (job?.state === 'armed') {
-        if (pick.ready) detail.append(button('kubelet 상태 점검',()=>session('inspect'),true));
-        if (!pick.ready) detail.append(button('kubelet 복구 실행',()=>{
-          if (window.confirm('Stage와 Prod가 공유하는 zd-worker-04에서 중지된 kubelet을 시작합니다. 실행할까요?')) session('recover');
+        if (job.protocol!=='nodes-v1') detail.append(note('실행기 연결 대기 · 조회 전용'));
+        else if (pick.ready || !worker(pick)) detail.append(button('kubelet 상태 점검',()=>session('inspect',pick.name),true));
+        else detail.append(button('kubelet 복구 실행',()=>{
+          if (window.confirm('Stage와 Prod 공유 클러스터의 '+pick.name+'에서 중지된 kubelet을 시작합니다. 실행할까요?')) session('recover',pick.name);
         },true));
+        if (recent) detail.append(title('최근 실행'),jobInfo(recent),button('전체 이력 보기',()=>{tab=3;render();}));
       }
-      if (job?.state==='armed' && job.history?.length)
-        detail.append(title('최근 실행'),jobInfo(job.history[0]),button('전체 이력 보기',()=>{tab=3;render();}));
     } else if (!local) detail.append(note('조회 전용 · 실제 서비스 점검 및 복구는 비활성화되어 있습니다.'));
     else if (!worker(pick)) detail.append(note('조회 전용 노드입니다.'));
     else if (!checked.has(pick.name)) detail.append(note('서비스 상태를 먼저 확인하세요.'), button('모의 사전 점검', () => {
@@ -227,7 +232,7 @@
     const view = box(title('실행 이력'),note(local ? '이번 화면의 모의 기록입니다. 화면을 떠나면 초기화됩니다.' : '실제 실행 이력 저장소는 아직 연결되지 않았습니다.'));
     if (stage) {
       const entries=job?.history || [];
-      const list=box(title('Worker-04 · 최근 실행 '+entries.length+'건'));
+      const list=box(title('전체 노드 · 최근 실행 '+entries.length+'건'));
       if (!entries.length || running()) list.append(jobInfo());
       if (!entries.length) list.append(note('아직 불러온 실행 기록이 없습니다.'));
       else list.append(h('div','op-history-grid',...entries.map(e=>jobInfo(e))));
@@ -239,7 +244,7 @@
   }
 
   function render() {
-    const head = h('div','op-row',h('b','',local ? 'DEV · 모의 데이터 전용' : stage ? 'STAGE · Worker-04 운영 관리' : 'Kubernetes · 조회 전용'),
+    const head = h('div','op-row',h('b','',local ? 'DEV · 모의 데이터 전용' : stage ? 'STAGE · 노드 운영 관리' : 'Kubernetes · 조회 전용'),
       button(local?'시나리오 초기화':'새로고침',()=>local ? resetDemo() : poll.refresh()));
     if (!nodes) return panel.replaceChildren(head, note(error || '노드 상태를 조회하고 있습니다.'));
     const bad = nodes.filter(n=>!n.ready).length;
