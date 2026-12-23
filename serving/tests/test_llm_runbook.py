@@ -1,12 +1,12 @@
-"""runbook 고치기 규칙 (serving/api/llm_runbook.py): 합치기, 저장 값 확인, 로그 문구로 고르기, 장애 주입마다 맞는 항목이 나오는지."""
+"""runbook 고치기 규칙 (serving/api/llm/runbook.py): 합치기, 저장 값 확인, 로그 문구로 고르기, 장애 주입마다 맞는 항목이 나오는지."""
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "serving/api"), str(ROOT / "serving/tests")]
 
-import llm_diagnose as d  # noqa: E402
-import llm_runbook as r  # noqa: E402
+from llm import diagnose as d  # noqa: E402
+from llm import runbook as r  # noqa: E402
 from chaos_engine import FAULTS  # noqa: E402
 from observability import build_pipeline  # noqa: E402
 from test_llm_diagnose import NOW, cluster, firing, load, pod  # noqa: E402

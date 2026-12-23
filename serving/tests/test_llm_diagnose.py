@@ -1,4 +1,4 @@
-"""에러 진단 규칙 (serving/api/llm_diagnose.py): 원인과 영향 묶기, runbook 고르기, 복사할 글의 가림."""
+"""에러 진단 규칙 (serving/api/llm/diagnose.py): 원인과 영향 묶기, runbook 고르기, 복사할 글의 가림."""
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -6,9 +6,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 
 import k8s_inventory  # noqa: E402
-import llm_diagnose as d  # noqa: E402
-import llm_focus  # noqa: E402
-import llm_runbook  # noqa: E402
+from llm import diagnose as d  # noqa: E402
+from llm import focus as llm_focus  # noqa: E402
+from llm import runbook as llm_runbook  # noqa: E402
 
 book = lambda signals: llm_runbook.pick(llm_runbook.DEFAULTS, signals)  # noqa: E731
 NOW = datetime(2026, 12, 22, 5, 0, tzinfo=timezone.utc)
@@ -169,3 +169,63 @@ def test_summary_counts_pods_like_the_diagnosis():
     assert not found and len(past) == 4 and starting == [fresh]   # 진단이 '문제 없음' 이면 요약도 문제로 세지 않는다
     found, past, _ = d.pod_state(cluster([OOM, *old], [load("inspection-consumer", 1), load("api", 0)]), NOW.timestamp())
     assert {f["name"]: f["pods"] for f in found} == {"inspection-consumer": [OOM["name"]], "api": []} and len(past) == 4   # 파드가 없는 것도 문제
+
+
+# ---------------------------------------------------------------- 한 장 그림 (GET /llm/map)
+def test_map_reads_the_shared_kubernetes_parsers():
+    """그림이 쓰는 값이 k8s_inventory 의 결과에 그대로 있는지 (쿠버네티스 응답 → 공통 함수 → 그림). 공통 함수의 이름이 바뀌면 여기서 걸린다."""
+    node = lambda name, ready="True", **labels: {"metadata": {"name": name, "labels": labels}, "status": {"allocatable": {"cpu": "4", "memory": "8Gi"},   # noqa: E731
+                                                 "conditions": [{"type": "Ready", "status": ready, "lastTransitionTime": at(6)}]}}
+    raw = {"metadata": {"name": "api-7d9f-aaaaa", "labels": {"app": "api"}, "ownerReferences": [{"kind": "ReplicaSet", "name": "api-7d9f"}]},
+           "spec": {"nodeName": "zd-worker-01", "volumes": [{"persistentVolumeClaim": {"claimName": "ksdd2-assets-shared"}}]},
+           "status": {"phase": "Running", "startTime": at(134), "containerStatuses": [{"name": "api", "ready": True, "restartCount": 0, "state": {"running": {}}}]}}
+    deploy = {"metadata": {"name": "api", "annotations": {k8s_inventory.NOTE_DESCRIPTION: "검사 요청을 받는다"}}, "status": {"readyReplicas": 1},
+              "spec": {"replicas": 1, "template": {"spec": {"containers": [{"resources": {"limits": {"cpu": "2", "memory": "1Gi"}}}]}}}}
+    pvc = lambda name, mode: {"metadata": {"name": name}, "spec": {"accessModes": [mode]}, "status": {"phase": "Bound", "capacity": {"storage": "5Gi"}}}   # noqa: E731
+    workloads, _ = k8s_inventory.parse_workloads({"items": [deploy]}, {"items": []}, {"items": []})
+    control = node("zd-control-01", **{"node-role.kubernetes.io/control-plane": ""})
+    inventory = {"status": "ok", "errors": {}, "workloads": workloads, "pods": [{**p, "health": k8s_inventory.pod_health(p)} for p in k8s_inventory.parse_pods({"items": [raw]})],
+                 "nodes": k8s_inventory.parse_nodes({"items": [control, node("zd-worker-02", "Unknown"), node("zd-worker-01"), node("zd-gpu-01")]}),
+                 "pvcs": k8s_inventory.parse_pvcs({"items": [pvc("ksdd2-assets-shared", "ReadWriteMany"), pvc("zd-pg-2", "ReadWriteOnce"), pvc("zd-pg-1", "ReadWriteOnce"), pvc("new-data", "ReadWriteOnce")]})}
+    usage = {"nodes": {"zd-worker-01": {"cpu_cores": 1, "memory_bytes": 6 * 2**30}}, "pods": {"api-7d9f-aaaaa": {"cpu_cores": .5, "memory_bytes": 2**29}}}
+    nodes = d.map_nodes(inventory, usage, NOW.timestamp())
+    assert [(n["label"], n["state"], n["cpu"], n["memory"]) for n in nodes] == [("worker-01", "up", 25, 75), ("worker-02", "down", None, None), ("gpu-01", "up", None, None), ("control-01", "up", None, None)]
+    assert nodes[1]["note"] == "연결 끊김 6분째"
+    assert [n["share"] and (n["share"]["cpu"], n["share"]["memory"]) for n in nodes[:3]] == [([12, 13], [6, 69]), None, None]
+    assert d.map_nodes(inventory, {**usage, "pods": {}}, NOW.timestamp())[0]["share"] is None   # 파드 값을 못 읽었는데 '그 밖'이라고 하지 않는다
+    seen = nodes[0]["pods"][0]
+    assert {k: seen[k] for k in ("app", "state", "cpu", "memory", "memory_text", "description", "pvcs")} == {
+        "app": "api", "state": "ok", "cpu": 25, "memory": 50, "memory_text": "512MiB / 1.0GiB", "description": "검사 요청을 받는다", "pvcs": ["ksdd2-assets-shared"]}
+    volumes = d.map_pvcs(inventory, {"status": "ok", "pvcs": [{"name": "zd-pg-1", "capacity_bytes": 10 * 2**30, "used_bytes": 4 * 2**30, "available_bytes": 6 * 2**30}]})
+    assert [(v["label"], v["ratio"], v["shared"]) for v in volumes] == [("이름 없음", None, False), ("DB 1", 40, False), ("DB 2", None, False), ("학습 자료", None, True)]
+    assert volumes[-1]["users"] == {"api": 1} and volumes[0]["name"] == "new-data"   # 누르면 보이는 실제 이름
+
+
+def test_map_marks_the_same_pods_as_the_diagnosis():
+    old = pod("api-7d9f-old00", "api", health="failed", reason="Error", age=90000)
+    inventory = cluster([OOM, old, pod("api-7d9f-aaaaa", "api")], [load("inspection-consumer", 1), load("api", 1, 1)])
+    pods = {p["name"]: p for n in d.map_nodes(inventory, {}, NOW.timestamp()) for p in n["pods"]}
+    assert old["name"] not in pods   # 지난 실패 기록은 지금 파드가 아니다
+    bad = pods[OOM["name"]]
+    assert (bad["state"], bad["note"], bad["last"], bad["memory"]) == ("bad", "메모리 부족으로 종료", "메모리 부족으로 종료 (OOMKilled) · 3분 전", None)
+    found = d.find(inventory, {"alerts": []}, {"stages": [stage("queue", app="rabbitmq", alerts=["QueueBacklog"])]}, .5, .8, NOW.timestamp())
+    assert [i["title"] for i in d.map_issues(found, inventory)] == ["inspection-consumer 메모리 부족으로 종료"]   # 대기열 밀림은 영향이라 세지 않는다
+    assert d.map_issues([], inventory) == []
+
+
+def test_map_keeps_unread_parts_empty():
+    broken = {"status": "disconnected", "reason": "K8s API 없음"}
+    assert d.map_nodes(broken, {}) is None and d.map_pvcs(broken, {}) is None and d.map_nodes({}, {}) is None
+    assert d.map_pipeline({"status": "unavailable", "stages": [], "kpis": None}, {}, 100) is None
+
+
+def test_map_pipeline_uses_the_real_stages():
+    from observability import QUERIES, build_pipeline
+    values = {**dict.fromkeys(QUERIES), "intake_per_min": 8.4, "throughput_per_min": 5.1, "rabbitmq_ready": 142.0, "outbox_unpublished": 0.0, "published_per_min": 8.4}
+    jobs = ("defectcatch-api", "inspection-publisher", "rabbitmq", "inspection-consumer", "model-server")
+    prom = {"source": {"status": "ok"}, "values": values, "vectors": {}, "alerts": [], "targets": [{"job": j, "health": "up", "instance": j, "last_error": None} for j in jobs]}
+    picture = d.map_pipeline(build_pipeline(prom), cluster(workloads=[load("inspection-consumer", 1), load("model-server", 2)]), 100)
+    assert [(s["id"], s["value"]) for s in picture["stages"]] == [("intake", "8.4건/분"), ("outbox", "미전송 0"), ("publisher", "8.4건/분"), ("queue", "대기 142건"),
+                                                                 ("consumer", "1 / 2 준비"), ("model", "2 / 2 준비"), ("result", "5.1건/분")]
+    assert {s["id"]: s["level"] for s in picture["stages"]}["queue"] == "warn"
+    assert (picture["queue"], picture["limit"], picture["intake"], picture["done"]) == (142, 100, 8.4, 5.1)
