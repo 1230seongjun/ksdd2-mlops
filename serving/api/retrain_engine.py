@@ -13,7 +13,7 @@
 백그라운드는 api 파드마다 돌지만 DB 잠금으로 한 번에 한 파드만 일한다. RETRAIN_SCHEDULER=on 일 때만 돈다 (retrain 피처).
 
 학습 종류 (KINDS)
-  일별: 다음 날 작업 준비. 이상 탐지만, 미세조정 없이 기억 창고(메모리 뱅크)만 새로 만든다. 등록하지 않는다
+  일별: 다음 날 작업 준비. 최근 24시간 검사만 더해 이상 탐지만, 미세조정 없이 기억 창고(메모리 뱅크)만 새로 만든다. 등록하지 않는다
   주별: 정식 후보. 두 모델 전체 학습, 품질 기준(model/model_gate.py)을 통과하면 @challenger 로 등록한다
 
 조절값 (환경변수)
@@ -34,10 +34,10 @@ from psycopg.rows import dict_row
 
 import db
 from retrain_common import log, ENABLED, now, locked, aliases
-from retrain_schedule import KINDS, next_due, plan_schedules, advance_runs, queue_manual_run, update_schedule
+from retrain_schedule import KINDS, next_due, plan_schedules, advance_runs, queue_manual_run, update_schedule, delete_run, usable_count
 from retrain_canary import CANARY_WARMUP_SECONDS, CANARY_MIN_SAMPLES, CANARY_MAX_DEFECT_RISE, CANARY_MAX_LATENCY_RATIO, CANARY_MAX_DEFECT_DROP, CANARY_MAX_REVIEW_RISE, CANARY_MIN_REVIEWED, compare, passed
 from retrain_rollout import CANARY_MINUTES, decide_rollout, start_rollout, settle_rollout, rollback
-# queue_manual_run · update_schedule · start_rollout · settle_rollout · rollback 은 routes/retrain.py 가 retrain_engine.이름 으로 부른다 (나누기 전과 같은 경로)
+# queue_manual_run · update_schedule · delete_run · usable_count · start_rollout · settle_rollout · rollback 은 routes/retrain.py 가 retrain_engine.이름 으로 부른다 (나누기 전과 같은 경로)
 
 TICK_SECONDS = int(os.getenv("RETRAIN_TICK_SECONDS", "30"))
 
