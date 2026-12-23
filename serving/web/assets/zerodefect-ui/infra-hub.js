@@ -4,7 +4,7 @@
 (() => {
   const P = window.ZeroDefectMonitorPanels, V = window.ZeroDefectInfraView;
   if (!P?.register || !V) return;
-  const {h, svgEl: svg, k8sOn, bytes, bps, fmtTime, STAGE_ST} = P.kit, {num, secs, pct, glyph, NA} = V;
+  const {h, k8sOn, bps, fmtTime, STAGE_ST} = P.kit, {num, secs, pct, glyph, NA} = V;
   const AREAS = [['node', '노드', ['k8s', 'overview']], ['svc', '서비스 · 파드', ['k8s', 'overview']],
     ['pipe', '검사 파이프라인', ['overview']], ['store', '저장소 · 네트워크', ['resources', 'k8s', 'overview']], ['incident', '장애 · 이벤트', ['incidents', 'recent', 'overview', 'k8s']]];
   // 서버 observability.py 의 WAIT_LIMIT (alert-rules.yml PipelineWaitTooLong) 와 같은 값. 바꿀 때 함께 바꾼다

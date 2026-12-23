@@ -5,7 +5,7 @@
   const DEFECTS = {brown: '갈적색', black: '흑색', blue: '청색', surface: '표면'};
   const ACTIONS = {finalize: '최초 확정', revise: '재수정', cancel: '검사 취소'};
   const W = 184, H = 597, SVG = 'http://www.w3.org/2000/svg';
-  const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+  const {el} = window.ZeroDefectDom;
   const tone = (status) => { const b = el('span', {className: 'badge', textContent: TYPES[status] || '—'}); b.dataset.tone = status || ''; return b; };
   const when = v => v ? new Date(v).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false, dateStyle: 'short', timeStyle: 'short'}) : '—';
 

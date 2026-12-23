@@ -44,7 +44,6 @@
   }
   const control = n => n.roles.some(r => ['control-plane','master'].includes(r));
   const worker = n => !control(n) && /^zd-worker-0[1-4]\.novalocal$/.test(n.name);
-  const count = list => list.filter(n => n.ready).length + ' / ' + list.length;
   function record(task, target, result, detail) {
     logs.unshift({time:clock(), task, target, result, detail});
     logs.length = Math.min(logs.length, 50);

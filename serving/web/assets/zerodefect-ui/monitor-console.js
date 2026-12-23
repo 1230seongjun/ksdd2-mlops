@@ -193,7 +193,7 @@
   const frame = $('monitor-dashboard');
   $('grafana-dashboard').addEventListener('change', e => { frame.dataset.src = e.target.value; frame.src = e.target.value; });
 
-  // ------------------------------------------------------------------ 장애·복구 (TX27 실제 기록 + LLM 분석 연동 예정)
+  // ------------------------------------------------------------------ 장애·복구 (실제 기록)
   const SEV = {critical: ['심각', 'defect'], warning: ['경고', 'untyped']};
   const IC_STATUS = {open: ['진행 중', 'defect'], acknowledged: ['확인함', 'untyped'], resolved: ['해결', 'normal']};
   const IC_EVENT = {opened: '발생 기록', repeated: '관련 경보 추가', escalated: '심각도 상승', acknowledged: '확인 처리', resolved: '해결', reopened: '재발 (다시 열림)', change: '변화'};
@@ -250,8 +250,6 @@
         kv('해결', when(d.resolved_at)), kv('지속', span(d.started_at, d.resolved_at)), kv('반복', `${d.occurrences}회`),
         kv('규칙', d.rules.join(', ')), kv('영향', impact)),
       el('div', {className: 'ic-cols'}, items('관측 사실', d.facts), items('추정 원인', d.suspected, '규칙 기반 추정입니다. 사실로 확인되지 않았습니다.'), items('미확인', d.unverified)),
-      el('section', {className: 'ic-llm'}, el('h5', {}, 'LLM 분석 ', badge('팀원 연동 예정', '')),
-        el('p', {className: 'hint', textContent: '분석 결과는 아직 표시하지 않습니다. 입력은 이 장애의 기록 · 타임라인 · 관련 로그(같은 상세 API)입니다.'})),
       el('h5', {textContent: '타임라인'}), table(['시각', '기록', '내용'], d.events.map(e => [when(e.at), IC_EVENT[e.kind] || e.kind, eventText(e)])),
       el('h5', {textContent: '장애 전후 지표 (Prometheus)'}),
       table(['시점', '처리 (건/분)', '큐', '최장 대기', '실패 (5분)', 'E2E p95'], [kpiRow('직전 (-60초)', imp.before),

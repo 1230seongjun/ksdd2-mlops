@@ -364,7 +364,7 @@
           <ul class="hint">
             <li>SPOF: 최소 복제본 1개, 또는 Ready Pod 가 한 노드에만 있음(실측). 경고: 노드 분산 없음 · PDB 없음 · requests 없음 · RWO 공유.</li>
             <li>근거 표시: 설정(매니페스트 · K8s spec) · 실측(현재 Pod 배치) · 추정(N-1 은 bin-packing · 다른 namespace 미반영).</li>
-            <li>복구 주체: K8s 자가 복구(ReplicaSet 교체 · kubelet 재시작), 앱 자체 복구(임대 만료 재예약 · 사라진 메시지 재발행 · 재시도). 정책 복구는 장애·복구 화면의 데모뿐입니다.</li>
+            <li>복구 주체: K8s 자가 복구(ReplicaSet 교체 · kubelet 재시작), 앱 자체 복구(임대 만료 재예약 · 사라진 메시지 재발행 · 재시도). 정책 기반 자동 복구는 없습니다.</li>
             <li>변화 추적은 서버를 재시작하면 비워집니다. 장애 전후 지표: 직전(-60초) · 장애 중 최댓값 · 회복 120초 뒤.</li>
           </ul></details>
       </div>
@@ -410,7 +410,7 @@
     <li>출처: Prometheus 발생 중 경보, K8s Node 상태 · Warning 이벤트(최근 10분), 저장 공간 사용률. 30초마다 서버가 동기화합니다.</li>
     <li>같은 원인은 한 건: 파이프라인 단계에 걸린 경보는 단계 단위로 묶고, 해결 후 10분 안에 다시 뜨면 같은 기록을 다시 엽니다.</li>
     <li>발생 = 경보가 처음 조건을 넘은 시각(Prometheus activeAt) · 탐지 = 이 시스템이 기록한 시각 · 해결 = 조건이 사라진 시각. 출처를 읽지 못하는 동안에는 해결로 바꾸지 않습니다.</li>
-    <li>관측 사실 · 추정 원인(규칙 기반) · 미확인을 나눠 둡니다. 정책 복구 흐름은 데모(실제 명령 실행 없음)입니다.</li>
+    <li>관측 사실 · 추정 원인(규칙 기반) · 미확인을 나눠 둡니다. 정책 기반 자동 복구는 없습니다.</li>
   </ul></details>
 </section>
 <section id="worker-monitor" class="sm" aria-labelledby="wm-title" hidden>
@@ -706,6 +706,7 @@
     <button class="secondary">닫기</button>
   </form>
 </dialog>
+<script src="./assets/zerodefect-ui/dom.js"></script>
 <script src="./assets/zerodefect-ui/web-query.js"></script>
 <script src="./assets/zerodefect-ui/motion.js"></script>
 <script src="./assets/zerodefect-ui/inspection.js"></script>

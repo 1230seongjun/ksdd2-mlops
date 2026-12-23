@@ -1,7 +1,7 @@
 // TX08 관리자 수동 이미지 검사: 폴더 · 카메라(파일 입력) · 웹캠 촬영을 기존 수동 검사 목록(inspection.js addFiles)에 넣는다.
 // 수동 검사는 관리자 전용(서버 /api/predict 도 관리자만), 결과 파일명에 라인 접두사가 붙지 않아 생산라인 통계와 분리된다.
 (() => {
-  const $ = id => document.getElementById(id);
+  const {$} = window.ZeroDefectDom;
   const manual = $('manual-inspection');
   const status = text => { $('mc-status').textContent = text; };
   let stream = null;

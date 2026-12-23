@@ -63,8 +63,7 @@
  <form method="dialog" class="row"><button value="confirm" class="danger">취소 확정</button><button value="back" class="secondary">돌아가기</button></form></dialog>`;
 
   const $ = id => document.getElementById('ii-' + id);
-  const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
-  const time = v => v ? new Date(v).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : '—';
+  const {el, time} = window.ZeroDefectDom;
   const HELP = {untyped: '미분류: 1차 이상 · 2차 분류 유형 없음 (분류 모델 오류 · 미적재 포함) → 작업자 최종 판정 필요',
     review: '재검토: 유형은 있으나 결함 위치(박스) 없음 또는 정의되지 않은 유형 → 작업자 최종 판정 필요',
     normal: '정상: 1차 탐지 정상(2차 분류 미실행) 또는 작업자 정상 확정', defect: '불량: AI가 유형 · 위치를 확정했거나 작업자 불량 확정',

@@ -1,8 +1,7 @@
 // TX04 관리자 화면: 계정 관리 > 라인 설정 대화상자(#panel-lines: 등록 · 이름 변경 · 정지 · 재개 · 활성)와
 // 계정 목록의 사용자별 라인 배정 대화상자(#assign-dialog). 대화상자 열기 · 닫기 · 포커스 복귀는 session.js 의 ZeroDefectAccounts 가 맡는다.
 (() => {
-  const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
-  const $ = id => document.getElementById(id);
+  const {$, el} = window.ZeroDefectDom;
   const tone = (text, value) => { const b = el('span', {className: 'badge', textContent: text}); b.dataset.tone = value; return b; };
   async function api(method, url, body) {
     const response = await fetch(url, {method, cache: 'no-store', headers: body ? {'Content-Type': 'application/json'} : {}, body: body && JSON.stringify(body)});

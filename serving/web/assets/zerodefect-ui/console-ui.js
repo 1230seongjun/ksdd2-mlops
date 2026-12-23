@@ -2,8 +2,7 @@
 // 값이 없으면 '수집 불가' 등 상태 문구로만 표시하고 0 이나 예시 값을 만들지 않는다.
 window.ZeroDefectUI = (() => {
   const NA = '수집 불가';
-  const $ = id => document.getElementById(id);
-  const el = (tag, props = {}, ...children) => { const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; };
+  const {$, el, time} = window.ZeroDefectDom;
   const badge = (text, tone = '') => { const b = el('span', {className: 'badge', textContent: text}); b.dataset.tone = tone; return b; };
   const kv = (k, v) => el('div', {}, el('small', {textContent: k}), el('b', {}, v ?? '—'));
   const num = (v, d = 1, na = NA) => v == null ? na : Number(v).toLocaleString('ko-KR', {maximumFractionDigits: d});
@@ -14,7 +13,6 @@ window.ZeroDefectUI = (() => {
   const secs = (v, na = NA) => v == null ? na : v < 1 ? `${Math.round(v * 1000)}ms` : v < 120 ? `${num(v)}초` : v < 7200 ? `${num(v / 60)}분` : `${num(v / 3600)}시간`;
   const pct = (v, d = 1, na = NA) => v == null ? na : `${num(v * 100, d)}%`;
   const age = s => s == null ? '—' : s < 3600 ? `${Math.floor(s / 60)}분` : s < 86400 ? `${Math.floor(s / 3600)}시간` : `${Math.floor(s / 86400)}일`;
-  const time = v => v ? new Date(v).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : '—';
   const when = v => v ? new Date(v).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'medium'}) : '—';
   const failed = e => `조회 실패 (${e.status === 403 ? '권한 없음' : e.status ? 'HTTP ' + e.status : '연결 오류'})`;
 

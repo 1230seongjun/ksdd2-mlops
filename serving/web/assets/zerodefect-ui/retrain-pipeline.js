@@ -83,7 +83,7 @@
     deploy: null,   // model-deploy.js 가 {root, render(data)} 를 넣는다
   };
   window.ZeroDefectRetrain = kit;
-  const {ver, word, into, pulses, box, under, lines, picture, send, ask} = kit;
+  const {ver, word, into, pulses, box, under, lines, picture, send} = kit;
   const watchers = new Set();   // 다른 화면에 띄운 패널 (값이 오면 다시 그린다)
   let failed = false;
   let data = null, picked = null, busy = false, directJob = null, seenSelected;

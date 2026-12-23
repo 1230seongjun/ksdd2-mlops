@@ -13,7 +13,6 @@
   wrap.insertBefore(host, layer);
   const IDLE_MS = 75000;      // 답 조각 사이 최대 대기 (서버의 50초 제한보다 길게 → 서버가 이유를 먼저 보낸다)
   const HOME = {marks: [], rows: []};   // 질문 전
-  const wait = ms => new Promise(done => setTimeout(done, ms));
   const clock = seconds => new Date(seconds * 1000).toLocaleTimeString('ko-KR', {hour12: false, hour: '2-digit', minute: '2-digit'});
 
   // cur = 지금 장면 {marks: [{n: [번호], anchors: [자리 후보]}], rows: 답변이 짚은 근거, visual, at}
