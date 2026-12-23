@@ -87,13 +87,13 @@
   // 맥락 링크 (V5.1): 라인 경보(판정 대기 · 불량률, /api/alerts) → 알림 관리, 열린 시스템 장애(/api/monitoring/incidents) → 인프라 모니터링.
   // 목적지가 없는 권한(알림 관리 메뉴 숨김)이면 링크를 만들지 않는다 (죽은 링크 없음)
   const ctxBar = el('div', {className: 'noc-ctx', role: 'status', 'aria-live': 'polite', hidden: true});
-  // 생산 KPI 4개(공통 패널 production.kpi)와 관리자 라인 설정은 제목 줄에 둔다. 다른 화면에 공정도를 빌려줄 때는 보이지 않는다 (CSS: #noc-view-line 안에서만)
-  const kpiHost = el('div', {className: 'noc-prod-kpi'});
-  const lineSettings = el('button', {type: 'button', className: 'secondary', id: 'open-line-settings', 'aria-haspopup': 'dialog', textContent: '라인 설정',
+  // 관리자 전용 라인 설정: 생산라인 화면의 제목 줄 도구
+  const lineSettings = el('button', {type: 'button', className: 'secondary', id: 'open-line-settings', 'aria-haspopup': 'dialog', textContent: '라인 설정', hidden: true,
     onclick: e => window.ZeroDefectAccounts?.open(document.getElementById('line-settings-dialog'), e.currentTarget)});
   const procPanel = el('section', {className: 'noc-panel noc-proc', 'aria-labelledby': 'noc-proc-t'},
-    el('div', {className: 'noc-panel-head'}, el('h4', {id: 'noc-proc-t', 'aria-level': '2'}, icon(ICON.intake), '생산라인 · 검사 흐름'), procMode, kpiHost, ctxBar, el('div', {className: 'noc-line-tools'}, lineTabs, lineSettings)),
-    lineCards, stage, el('div', {className: 'noc-proc-foot'}, stageStrip, procNote, demoAnchor), steps);
+    el('div', {className: 'noc-panel-head'}, el('h4', {id: 'noc-proc-t', 'aria-level': '2'}, icon(ICON.intake), '생산라인 · 검사 흐름'), procMode, ctxBar),
+    lineCards, stage, el('div', {className: 'noc-proc-foot'}, stageStrip, procNote), steps);
+  headTools.append(lineSettings);
 
   // 비동기 검사 파이프라인 (40%): 7개 노드 한 줄 + 선택 노드 상세 · 시계열
   const flow = el('ol', {className: 'noc-flow', 'aria-label': '비동기 검사 단계 (데이터 흐름 순서)'});
@@ -118,49 +118,63 @@
   const VIEWS = ['line', 'infra', 'ops'];
   const menuView = document.querySelector('[data-monitor-view][aria-pressed="true"]')?.dataset.monitorView;
   let view = VIEWS.includes(menuView) ? menuView : 'line';
-  const trendHost = el('div'), pendHost = el('div');
+  // 생산라인 보기 = line-view.js. 공용 검사 셀(procPanel)은 OPS 통합 관제에 있고, 분석 LLM 탭에 빌려줄 때만 옮겨 간다
+  const lineView = window.ZeroDefectLineView?.build({lane: code => laneTone(code), tabs: lineTabs, foot: demoAnchor, openTrace: id => openTrace([id])});
   const viewBox = {
-    line: el('div', {className: 'noc-view noc-view-line', id: 'noc-view-line'}, procPanel, el('div', {className: 'noc-prod-row'}, trendHost, pendHost)),
+    line: el('div', {className: 'noc-view noc-view-line', id: 'noc-view-line'}, lineView?.node || ''),
     infra: el('div', {className: 'noc-view', id: 'noc-view-infra'}),
     ops: el('div', {className: 'noc-view ops', id: 'noc-view-ops'}),
   };
-  // 인프라 보기 = 활성 경보 한 줄 + 관측 카드 6개 (infra-hub.js). 카드를 누르면 그 구역의 기존 상세 패널이 팝업으로 열린다
+  // 인프라 보기 = 우선 확인할 문제 · 실행 환경 + 관측 카드 5개 (infra-hub.js). 경보 상세는 장애 · 이벤트 팝업에 있다. 카드를 누르면 그 구역의 기존 상세 패널이 팝업으로 열린다
   const hosts = {}, slot = key => (hosts[key] ||= el('div'));
-  const hub = window.ZeroDefectInfraHub?.build({onShow: () => render(), areas: {
-    sum: [slot('infra.focus'), slot('infra.flow'), ovHost, slot('infra.coverage')], node: [slot('infra.nodes'), resourceHost], svc: [slot('infra.workloads'), slot('infra.components')],
-    pipe: [el('div', {className: 'noc-main noc-main-solo'}, topoPanel), el('div', {className: 'noc-row1 noc-row-charts'}, trendT, trendQ, trendE)], store: [slot('infra.storage'), slot('infra.network')], incident: [incHost, slot('infra.events')]}});
-  viewBox.infra.append(bar, healthHost, hub?.node || '');
+  const hub = window.ZeroDefectInfraHub?.build({onShow: () => render(), summary: [slot('infra.focus'), ovHost], coverage: slot('infra.coverage'), areas: {
+    node: [slot('infra.nodes'), resourceHost], svc: [slot('infra.workloads'), slot('infra.components')],
+    pipe: [el('div', {className: 'noc-main noc-main-solo'}, topoPanel), el('div', {className: 'noc-row1 noc-row-charts'}, trendT, trendQ, trendE)], store: [slot('infra.storage'), slot('infra.network')], incident: [healthHost, incHost, slot('infra.events')]}});
+  viewBox.infra.append(bar, hub?.node || '');
   // 문제 · 장애 → 해당 구역 팝업. OPS 화면에서 누르면 인프라 보기로 옮긴 뒤 연다
   function goIssue(x) {
     if (view !== 'infra') document.querySelector('[data-monitor-view="infra"]:not([hidden])')?.click();
     if (x.incident) infraPanels[1]?.update({incident: String(x.incident)});
-    hub?.show(x.incident ? 'incident' : x.tab || 'sum');
+    hub?.show(x.incident ? 'incident' : x.tab || 'incident');
   }
-  // 공통 패널: 라인 선택(selLine)을 외부 옵션으로 넘긴다. 같은 패널을 LLM 화면 등 다른 컨테이너에도 붙일 수 있다
   const P = window.ZeroDefectMonitorPanels;
-  const prodPanels = P ? [P.render('production.kpi', kpiHost, {compact: true}), P.render('production.quality-trend', trendHost), P.render('production.pending', pendHost)] : [];
+  let opsModel;   // OPS 판정(ops-state.js)이 정한 모델 단계 심각도. 셀의 두 장비가 종합 상태와 다른 말을 하지 않게 한다
   // 개요 영역 → 기존 상세(대화상자). 실행 인프라 행 목록은 개요 패널로 대신하고 상세 진입은 그대로 둔다
   const AREA_DETAIL = {line: 'lines', svc: 'web', pipe: 'consumer', model: 'model', node: 'nodes', store: 'storage', net: 'network', incident: 'incidents', obs: 'observe', deploy: 'registry'};
-  const infraPanels = P ? [P.render('infra.overview', ovHost, {onDetail: a => openDetail(AREA_DETAIL[a] || 'observe')}), P.render('infra.incidents', incHost)] : [];
+  const infraPanels = P ? [P.render('infra.overview', ovHost, {brief: true, onDetail: a => openDetail(AREA_DETAIL[a] || 'observe')}), P.render('infra.incidents', incHost)] : [];
   if (P) { P.render('infra.alert-health', healthHost).root.querySelector('.mp-head').prepend(icon(ICON.alert)); P.render('infra.system-resources', resourceHost, {onDetail: a => openDetail(a)}); }
   if (P?.register) {
-    for (const key of ['infra.focus', 'infra.flow', 'infra.nodes', 'infra.workloads', 'infra.components', 'infra.storage', 'infra.network', 'infra.events', 'infra.coverage']) P.render(key, hosts[key], {onGo: goIssue});
+    for (const key of ['infra.focus', 'infra.nodes', 'infra.workloads', 'infra.components', 'infra.storage', 'infra.network', 'infra.events', 'infra.coverage']) P.render(key, hosts[key], {onGo: goIssue});
     buildOps();
   }
   // OPS 통합 관제 (ops-console.js): 상태 판정은 ops-state.js. 전체 화면이면 메뉴 · 머리줄을 숨긴다. 로그인 · 권한은 다른 화면과 같다
   function buildOps() {
     const full = el('button', {type: 'button', className: 'secondary', id: 'ops-full', textContent: '전체 화면'}), fullBar = el('div', {className: 'ops-tools'});
-    const put = (key, cls, opts = {}, more) => { const box = el('div', {className: cls}), p = P.render(key, box, {onGo: goIssue, ...opts});
-      if (more) p.root.querySelector('.mp-head').append(el('button', {type: 'button', className: 'noc-link', textContent: more[0], onclick: () => goIssue({tab: more[1]})})); return box; };
-    const onLeave = () => leaveFull();
-    // 라인 타일 → 기존 생산라인 상세
-    const onLine = code => { leaveFull(); document.querySelector('[data-monitor-view="line"]:not([hidden])')?.click(); selectLine(code); };
-    viewBox.ops.append(fullBar, put('ops.status', 'ops-w3'), put('ops.focus', 'ops-w3', {onLine}), put('ops.lines', 'ops-w3', {onLine}),
-      el('div', {className: 'ops-grid'}, put('ops.map', 'ops-c8', {}, ['파이프라인 상세 ↗', 'pipe']), put('ops.defects', 'ops-c4', {onLeave}), put('ops.trend', 'ops-c7', {chart}), put('ops.events', 'ops-c5', {}, ['전체 보기 ↗', 'incident'])), put('ops.ml', 'ops-w3', {onLeave}));
+    const put = (key, cls, opts = {}) => { const box = el('div', {className: cls}); P.render(key, box, opts); return box; };
+    // 전체 화면 맞춤: 모니터 크기 · 배율 · 글자 크기와 관계없이 스크롤 없이 한 화면에 들어오는 가장 큰 배율을 찾고, 남는 높이는 검사 셀에 준다
+    const page = document.documentElement, box = viewBox.ops, FIT_W = 1360;
+    let fitTimer = 0;
+    function fit() {
+      box.style.zoom = box.style.minHeight = '';
+      if (!page.hasAttribute('data-ops-full') || innerWidth < 1000) return;   // 좁은 화면은 한 단으로 쌓고 스크롤한다
+      const ok = z => { box.style.zoom = z; return page.scrollHeight <= innerHeight && page.scrollWidth <= innerWidth; };
+      let lo = 40, hi = Math.max(41, Math.min(300, Math.floor(100 * box.clientWidth / FIT_W)));
+      if (ok(hi / 100)) lo = hi; else while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ok(mid / 100)) lo = mid; else hi = mid; }
+      const z = lo / 100; box.style.zoom = z;
+      const room = Math.floor((innerHeight - 2 * box.getBoundingClientRect().top) / z);
+      box.style.minHeight = `${room}px`; for (let i = 0; i < 20 && page.scrollHeight > innerHeight; i++) box.style.minHeight = `${room - 4 * (i + 1)}px`;
+    }
+    const fitSoon = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fit, 60); };
+    window.addEventListener('resize', fitSoon); new ResizeObserver(() => { if (page.scrollHeight > innerHeight && page.hasAttribute('data-ops-full')) fitSoon(); }).observe(box);
+    // 상시 표시 화면: 누를 것은 전체 화면 버튼 하나뿐이다. 라인 상태와 공용 검사 셀은 한 카드로 묶는다
+    const onCut = (cut, model, at) => { alarm('stage', at, at); if (stage.dataset.cut !== cut) stage.dataset.cut = cut; if (opsModel !== model) { opsModel = model; render(); } fitSoon(); };
+    viewBox.ops.append(fullBar, put('ops.status', 'ops-w3'),
+      el('div', {className: 'ops-grid'}, el('section', {className: 'ops-cell', 'aria-label': '생산라인과 공용 검사 셀'}, put('ops.lines', 'ops-w3', {lane: code => laneTone(code), onLost: codes => alarm('lines', codes.join(), null, codes)}), procPanel, put('ops.flow', 'ops-w3', {onCut})),
+        el('div', {className: 'ops-side'}, put('ops.focus', 'ops-w3'), put('ops.ml', 'ops-w3')), put('ops.trend', 'ops-c12', {chart}), put('ops.infra', 'ops-c7'), put('ops.events', 'ops-c5')));
     const leaveFull = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
-    const sync = () => { const on = !!document.fullscreenElement && view === 'ops' && !root.closest('[hidden]'); document.documentElement.toggleAttribute('data-ops-full', on); full.textContent = on ? '전체 화면 끝내기' : '전체 화면';
+    const sync = () => { const on = !!document.fullscreenElement && view === 'ops' && !root.closest('[hidden]'); page.toggleAttribute('data-ops-full', on); fitSoon(); full.textContent = on ? '전체 화면 끝내기' : '전체 화면';
       // 전체 화면에서는 제목 줄이 없으므로 버튼을 화면 안으로 옮긴다. 다른 보기에서는 감춘다
-      const home = on ? fullBar : headTools, had = document.activeElement === full; if (full.parentElement !== home) { home.append(full); if (had) full.focus(); } full.hidden = view !== 'ops'; };
+      const home = on ? fullBar : headTools, had = document.activeElement === full; if (full.parentElement !== home) { home.append(full); if (had) full.focus(); } full.hidden = view !== 'ops'; for (const n of [refreshBtn, incChip]) n.hidden = view === 'ops'; if (view === 'line') incChip.hidden = true; };
     full.addEventListener('click', () => { if (document.fullscreenElement) leaveFull(); else document.documentElement.requestFullscreen?.().catch(() => { window.ZeroDefectToast?.show({level: 'warning', title: '전체 화면을 열 수 없음', text: '브라우저가 전체 화면을 막았습니다.'}); }); });
     document.addEventListener('fullscreenchange', sync);
     document.addEventListener('zerodefect:monitor-menu', () => setTimeout(sync, 0));
@@ -170,17 +184,20 @@
   // 다른 화면(분석 LLM 탭)에 빌려준 그림: 보기 이름 → 돌려놓기. 빌려준 동안은 이 화면이 숨겨져 있어도 그 보기의 조회 · 그리기를 계속한다
   const lent = new Map();
   let lentLines = null;   // 빌려준 화면에서 보일 라인 카드 (null = 전부)
+  const cellOn = () => lent.has('line') || onScreen('ops');   // 공용 검사 셀이 보이는가
   const onScreen = v => (v ? lent.has(v) : lent.size > 0) || !root.hidden && !root.closest('[hidden]') && (!v || view === v);
   function setView(k) {
-    view = VIEWS.includes(k) ? k : 'line';
+    const was = view; view = VIEWS.includes(k) ? k : 'line';
+    // OPS 는 언제나 전체 라인. 생산라인에서 고른 라인은 돌아올 때 되돌린다
+    if (view === 'ops' && was !== 'ops') { lineBefore = selLine; selectLine('all'); } else if (was === 'ops' && view !== 'ops') { clearTokens(); selectLine(lineBefore); }
     if (view !== 'infra') hub?.hide(false);
     for (const v of VIEWS) viewBox[v].hidden = v !== view;
     syncViews?.(); render();
   }
   document.addEventListener('zerodefect:monitor-menu', e => setView(e.detail));
-  // 단계 지표: 생산라인 보기가 보일 때만 구독 (공통 패널과 같은 조회 · 같은 스냅샷)
+  // 단계 지표: 공용 검사 셀이 보일 때만 구독 (공통 패널과 같은 조회 · 같은 스냅샷)
   let stageWatch = null, stageData = null, stageState = 'loading';
-  const watchStage = () => P && onScreen('line')
+  const watchStage = () => P && cellOn()
     ? P.watch('metrics', {line: selLine.startsWith('sim-') ? 'all' : selLine, trendMinutes: 60}, (d, st) => { stageData = d; stageState = st; render(); }) : null;
   function renderStageStrip() {
     const m = stageData?.stages, sec = v => v == null ? '미수집' : `${v < 10 ? v.toFixed(1) : Math.round(v)}초`;
@@ -262,14 +279,16 @@
     const env = data.overview?.environment, inc = openIncidents();
     // 1초마다 불리므로 바뀐 경우에만 DOM 을 건드린다 (같은 값 재설정도 스타일 재계산을 부른다)
     if (!unchanged(envChip, env, k8s())) envChip.replaceChildren(logo(k8s() ? 'kubernetes' : 'podman') || '', k8s() ? 'Kubernetes' : env ? 'DEV · Podman' : '환경 확인 중');
-    const failing = [...fresh].filter(([, f]) => f.failed).map(([name]) => name);
-    const last = Math.max(0, ...[...fresh.values()].map(f => f.at || 0)), age = last ? Date.now() - last : null;
+    // 생산라인 보기는 이 화면이 쓰는 조회(라인 현황 · 검사 기록)만 보고, 둘 중 오래된 쪽을 마지막 성공 시각으로 적는다
+    const mine = view === 'line' && !sim, used = mine ? [['생산라인', fresh.get('생산라인')]].filter(([, f]) => f) : [...fresh];
+    const failing = used.filter(([, f]) => f.failed).map(([name]) => name);
+    const last = mine ? Math.min(...used.map(([, f]) => f.at || 0)) : Math.max(0, ...used.map(([, f]) => f.at || 0)), age = last ? Date.now() - last : null;
     const live = failing.length ? 'fail' : age > 30000 ? 'stale' : last ? 'live' : '';
     if (updated.dataset.live !== live) updated.dataset.live = live;
     const base = view === 'infra' && !sim ? data.overview?.generated_at : null;   // 인프라 보기: 기준 시각과 조회 시각을 나눠 적는다
     if (!unchanged(updated, last, base, failing, age > 30000 ? Math.floor(age / 1000) : 0)) updated.replaceChildren(
       ...(base ? [el('small', {textContent: '기준'}), el('b', {textContent: hms(base), title: `서버가 지표를 만든 시각 · ${stamp(new Date(base))}`})] : []),
-      el('small', {textContent: base ? '마지막 성공 조회' : '최근 업데이트'}), el('b', {textContent: !last ? '수집 전' : base ? hms(last) : stamp(new Date(last)), title: last ? stamp(new Date(last)) : ''}),
+      el('small', {textContent: base || mine ? '마지막 성공 조회' : '최근 업데이트'}), el('b', {textContent: !last ? '수집 전' : base ? hms(last) : stamp(new Date(last)), title: last ? stamp(new Date(last)) : ''}),
       failing.length ? el('small', {className: 'bad', textContent: `${failing.length}건 조회 실패`, title: `조회 실패: ${failing.join(' · ')}`}) : age > 30000 ? el('small', {className: 'warn', textContent: `지연 · ${ago(age)}`}) : '');
     const n = sim ? sim.active() : data.incidents ? inc.length : null;
     const failed = !sim && !!fresh.get('장애')?.failed;
@@ -303,10 +322,9 @@
     el('span', {className: 'noc-kpi-icon'}, icon(glyph)), el('span', {className: 'noc-kpi-text'}, el('small', {textContent: label}), el('b', {textContent: value}), sub ? el('small', {className: 'noc-kpi-sub', textContent: sub}) : ''));
   function renderBar() {
     renderHead();
-    const overall = overallState(stages(), openIncidents());
-    if (!unchanged(hub || bar, overall)) hub?.overall(overall);
     bar.hidden = !sim;
     if (!sim) return;
+    const overall = overallState(stages(), openIncidents());
     bar.dataset.state = overall.state;
     bar.replaceChildren(kpiCell(ICON.status, '전체 상태', overall.head, overall.why, {fault: 'fault', warn: 'warn'}[overall.state]),
       ...sim.kpis().map(([l, v, sub, tone], i) => kpiCell([ICON.intake, ICON.rate, ICON.review, ICON.queue, ICON.e2e, ICON.fail][i] || ICON.intake, l, v, `${sub} · 가상`, tone)));
@@ -315,7 +333,7 @@
   // ------------------------------------------------------------------ 생산라인 선택 · 카드
   // 'all' = 허용된 전체 라인 (피드를 라인 조건 없이 조회). 개별 라인은 그 라인의 기록만. 등록 · 활성 · 수신 · 설비 상태를 섞지 않는다:
   // 목록 = 서버의 활성 등록 라인(+ 등록 없이 기록만 있는 라인), 상태 = 최근 수신 기록 기준(설비 · PLC 미연동)
-  let selLine = 'all';
+  let selLine = 'all', lineBefore = 'all';
   // 라인 수신 상태 (/api/lines state): 최근 silent_after_seconds 안에 접수 또는 완료 기록이 있으면 running. 개별 검사가 '진행 중'이라는 뜻이 아니라서
   // V5 부터 '수신 중' 대신 '최근 수신'으로 부른다. 검사 작업 진행(대기 · 검사 중 · 실패)은 jobs 로 따로 보여 준다
   const lineState = l => l.state === 'stopped' ? ['warn', '정지'] : l.state === 'running' ? ['ok', '최근 수신'] : ['idle', '수신 없음'];
@@ -334,8 +352,8 @@
   const TABS = new Map(), CARDS = new Map();
   function selectLine(code) {
     if (code === selLine) return;
-    selLine = code; for (const p of prodPanels) p.update({line: code.startsWith('sim-') ? 'all' : code}); stageWatch?.off(); stageWatch = watchStage(); clearTokens(); feed.records = null; feed.line = null; feed.failed = false;
-    renderProcess(); placeTabSlider(true); feedPoll.refresh();
+    selLine = code; stageWatch?.off(); stageWatch = watchStage(); clearTokens(); feed.records = null; feed.line = null; feed.failed = false;
+    render(); placeTabSlider(true); feedPoll.refresh();
   }
   const lineList = () => sim ? (sim.lines?.() || []) : (data.lines?.lines || []);
   function renderLines() {
@@ -493,24 +511,24 @@
     sv('polygon', {points: '216,80 226,80 252,188 190,188', class: 'equip-beam', fill: 'url(#noc-beam)'}),
     sv('ellipse', {cx: 221, cy: 190, rx: 31, ry: 4, class: 'equip-scan'}));
   equip.lines = camera;
-  const cube = (y, cls) => sv('g', {class: `bin ${cls}`},
+  const bins = {}, cube = (y, cls) => bins[cls.slice(4)] = sv('g', {class: `bin ${cls}`},
     sv('polygon', {points: `930,${y - 18} 966,${y - 18} 978,${y - 28} 942,${y - 28}`, class: 'bin-top'}),
     sv('rect', {x: 930, y: y - 18, width: 36, height: 30, rx: 1.5, class: 'bin-front'}),
     sv('polygon', {points: `966,${y - 18} 978,${y - 28} 978,${y + 2} 966,${y + 12}`, class: 'bin-side'}));
   const [detBack, detFront] = housing('detector', 440, markFind), [clsBack, clsFront] = housing('classifier', 680, markBox);
-  const tokLayer = sv('g', {class: 'tokens'}), tagLayer = sv('g', {class: 'token-tags'});   // 이름표는 장비 앞 층
+  const tokLayer = sv('g', {class: 'tokens'}), tagLayer = sv('g', {class: 'token-tags'}), waveLayer = sv('g', {class: 'waves', 'aria-hidden': 'true'});   // 이름표는 장비 앞 층
   // 여러 생산라인 → 공용 검사 셀 (논리 흐름). 라인 이름표를 누르면 그 라인을 고른다 (키보드는 위 라인 탭)
   const lanes = sv('g', {class: 'lanes'});
   lanes.addEventListener('click', e => { const c = e.target.closest?.('[data-line]')?.dataset.line; if (c) selectLine(c === selLine ? 'all' : c); });
   const label = (x, y, text, cls = 'cell-label', anchor = 'start') => { const t = sv('text', {x, y, class: cls, 'text-anchor': anchor}); t.textContent = text; return t; };
   const branch = (x, cls) => sv('g', {class: `branch-node ${cls}`}, sv('circle', {cx: x, cy: 190, r: 6}), sv('circle', {cx: x, cy: 190, r: 2.2, class: 'branch-core'}));
   svg.append(defs, sv('ellipse', {cx: 520, cy: 252, rx: 470, ry: 40, class: 'floor'}),
-    label(8, 38, '라인 입력'), label(186, 38, '공용 검사 셀 · 개념도'), label(978, 38, '판정 결과', 'cell-label', 'end'),
+    label(8, 38, '라인 입력'), label(978, 38, '판정 결과', 'cell-label', 'end'),
     frame, lanes, sv('rect', {x: 236, y: 46, width: 7, height: 140, class: 'cam-post cam-post-back'}), detBack, clsBack,
     mainBelt, rollers, pipe('normal', PIPE.normal), pipe('review', PIPE.review), pipe('defect', PIPE.defect),
     tokLayer, camera, detFront, clsFront, branch(560, 'branch-normal'), branch(840, 'branch-result'),
     sv('rect', {x: 527, y: 218, width: 66, height: 17, rx: 8.5, class: 'branch-tag'}), label(560, 230, '정상 분기', 'branch-label', 'middle'),
-    cube(80, 'bin-normal'), cube(190, 'bin-defect'), cube(290, 'bin-review'), tagLayer);
+    cube(80, 'bin-normal'), cube(190, 'bin-defect'), cube(290, 'bin-review'), waveLayer, tagLayer);
   for (const [key, d] of Object.entries(ROUTE)) { routes[key] = sv('path', {d, class: 'route'}); svg.append(routes[key]); }
   // 결과 카드 (분기 종점 오른쪽) · STEP 카드 (각 장비 바로 아래 열): 그림과 같은 % 좌표. 좁은 패널은 셀 전체를 가로 스크롤 (정렬 유지)
   const results = el('div', {className: 'noc-results'});
@@ -541,7 +559,7 @@
     b.dataset.kind = kind; b.dataset.state = kind === 'normal' ? 'ok' : kind === 'defect' ? 'fault' : 'warn';
     b.replaceChildren(el('span', {className: 'noc-result-head'}, icon(kind === 'normal' ? ICON.check : kind === 'defect' ? '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/>' : ICON.refresh), el('b', {textContent: title}),
       last ? el('span', {className: 'noc-result-line', style: `--lane:${laneTone(last.line)}`, title: `가장 최근 ${title} 결과의 생산라인`, textContent: lineTag(last.line)}) : ''),
-      el('small', {textContent: sub}), value ? el('strong', {textContent: value}) : '');
+      el('small', {textContent: sub}), value ? M?.count ? M.count(el('strong', {}), `cell.${key}`, value) : el('strong', {textContent: value}) : '');
     b.setAttribute('aria-label', `${title} 경로 · ${sub}${value ? ' · ' + value : ''}${last ? ` · 최근 ${lineTag(last.line)}` : ''} — 상세 열기`);
     return b;
   };
@@ -580,8 +598,9 @@
     // 성능 p95(저장된 추론 기록)와 건강을 따로 본다. 수집 대상을 못 보는 권한(작업자)이면 최근 처리 기록이 있을 때만 '처리 기록 있음'
     const mst = stageOf('model'), mt = (data.overview?.prometheus?.targets || []).find(t => /model/.test(t.job || ''));
     const recentDet = stageData?.stages?.detector?.count;
-    const modelBase = mst?.status === 'failed' ? 'fault' : mt ? (mt.health === 'up' ? 'ok' : mt.health === 'down' ? 'fault' : 'neutral') : recentDet ? 'ok' : 'neutral';
-    const modelNote = mst?.status === 'failed' ? undefined : mt ? (mt.health === 'up' ? '응답 정상' : mt.health === 'down' ? '응답 없음' : '미수집') : recentDet ? '처리 기록 있음' : data.overview || sim ? '미수집' : wait('파이프라인');
+    const judged = !lent.has('line') && !sim, modelBase0 = mst?.status === 'failed' ? 'fault' : mt ? (mt.health === 'up' ? 'ok' : mt.health === 'down' ? 'fault' : 'neutral') : recentDet ? 'ok' : 'neutral';
+    const modelBase = !judged ? modelBase0 : opsModel || (modelBase0 === 'fault' ? 'warn' : modelBase0);
+    const modelNote = judged && ['warn', 'fault'].includes(modelBase) ? modelBase === 'fault' ? '멈춤' : '응답 확인 필요' : mst?.status === 'failed' ? undefined : mt ? (mt.health === 'up' ? '응답 정상' : mt.health === 'down' ? '응답 없음' : '미수집') : recentDet ? '처리 기록 있음' : data.overview || sim ? '미수집' : wait('파이프라인');
     const c = counts(), share = n => c.total ? `${Math.round(100 * n / c.total)}%` : '';
     const showCounts = !sim && feed.records && feed.line === selLine;
     const scope = selLine === 'all' ? '전체 허용 라인' : l?.name || selLine;
@@ -644,19 +663,19 @@
     return wrap;
   };
   let stepDialog = null;
-  function openStepImage(r, boxes) {
+  function openStepImage(r, boxes, mine = false) {
     stepDialog ||= Object.assign(el('dialog', {className: 'noc-step-dialog', 'aria-label': '검사 이미지 상세'}), {});
     if (!stepDialog.isConnected) document.body.append(stepDialog);
     const img = el('img', {alt: `${r.filename} 원본 이미지`, src: `/api/inference/${encodeURIComponent(r.id)}/image`});
     const holder = el('div', {className: 'noc-step-big'}, img);
-    if (boxes?.length) { const svg = sv('svg', {class: 'noc-step-boxes', 'aria-hidden': 'true', preserveAspectRatio: 'xMidYMid meet'});
+    if (boxes?.length) { const svg = sv('svg', {class: `noc-step-boxes${mine ? ' mine' : ''}`, 'aria-hidden': 'true', preserveAspectRatio: 'xMidYMid meet'});
       const draw = () => { svg.setAttribute('viewBox', `0 0 ${img.naturalWidth} ${img.naturalHeight}`); svg.replaceChildren(...boxes.map(({bbox: [x, y, w, h]}) => sv('rect', {x, y, width: w, height: h}))); };
       img.complete && img.naturalWidth ? draw() : img.addEventListener('load', draw, {once: true}); holder.append(svg); }
     const close = el('button', {type: 'button', className: 'noc-link', textContent: '닫기', onclick: () => stepDialog.close()});
     const hist = el('button', {type: 'button', className: 'noc-link', textContent: '검사 이력에서 보기 →', onclick: () => { stepDialog.close(); P?.openHistory?.({line: r.line, minutes: 60}); }});
     const flowBtn = el('button', {type: 'button', className: 'noc-link', textContent: '검사 흐름 보기 →', onclick: () => { stepDialog.close(); openTrace([r.id]); }});
     stepDialog.replaceChildren(el('div', {className: 'noc-panel-head'}, el('h4', {textContent: `${r.filename.split('/').pop()} · 검사 ID ${String(r.id).slice(0, 8)}`}), close), holder,
-      el('p', {className: 'noc-note', textContent: boxes?.length ? '빨간 상자 = 2차 분류 모델이 저장한 결함 위치(regions) · AI 원본 값' : '원본 이미지 · 이 검사는 결함 위치 결과가 없습니다'}), traceDialog.open ? '' : flowBtn, hist);
+      el('p', {className: 'noc-note', textContent: mine ? '파란 상자 = 사람이 확정한 결함 위치' : boxes?.length ? '빨간 상자 = 2차 분류 모델이 저장한 결함 위치(regions) · AI 원본 값' : '원본 이미지 · 이 검사는 결함 위치 결과가 없습니다'}), traceDialog.open ? '' : flowBtn, hist);
     stepDialog.showModal();
   }
   const LINE_ALERT = {review: '판정 대기', defect_rate: '불량률'};
@@ -737,6 +756,7 @@
   const gap = (a, b) => { const ms = Date.parse(b) - Date.parse(a); return Number.isFinite(ms) && ms >= 0 ? secs(ms / 1000) : null; };
   const msec = v => v == null ? '소요 시간 기록 없음' : `${Math.round(v)} ms`;
   // ids: 1건이면 그 검사, 여러 건(공정도에서 'N건' 으로 묶인 표시)이면 위에서 고를 수 있다
+  window.ZeroDefectTrace = id => openTrace([id]);   // 작업자 화면(line-view.js)도 같은 상세를 연다. 권한은 서버가 라인 배정으로 확인한다
   async function openTrace(ids, id = ids[0]) {
     const seq = ++traceSeq;
     if (!traceDialog.open) traceDialog.showModal();
@@ -789,6 +809,25 @@
     const g = belts[kind]; if (!g) return;
     g.classList.remove('hit'); void g.getBoundingClientRect(); g.classList.add('hit');
     clearTimeout(g._t); g._t = setTimeout(() => g.classList.remove('hit'), 1400);
+    M?.play?.(bins[kind], [{transform: 'scale(1)'}, {transform: 'scale(1.18)', offset: .3}, {transform: 'scale(1)'}], {duration: 460, easing: M.EASE.change, fill: 'none'});
+  }
+  // 장애가 새로 확인된 자리에서만 파동이 세 번 퍼지고 멈춘다. 계속 깜박이지 않으며, 상태는 테두리 · 글자로 남는다
+  const WAVE = {lines: [[221, 64, 30]], model: [[440, 140, 66], [680, 140, 66]], result: [[840, 190, 26]]}, alarmed = {};
+  function wave(x, y, r, tone) {
+    for (let i = 0; i < 3; i++) { const c = sv('circle', {cx: x, cy: y, r, class: 'wave', style: `--tone:var(${tone});animation-delay:${i * 420}ms`}); c.addEventListener('animationend', () => c.remove()); waveLayer.append(c); }
+  }
+  function alarm(kind, key, spot, codes) {
+    if (alarmed[kind] === (key || '')) return;
+    const before = new Set((alarmed[kind] || '').split(',')); alarmed[kind] = key || '';
+    if (!key || reduce.matches || document.hidden || !onScreen('ops')) return;
+    if (spot) { for (const [x, y, r] of WAVE[spot] || []) wave(x, y, r, '--defect-ink'); return; }
+    for (const code of codes) if (!before.has(code)) { const tag = [...lanes.children].find(g => g.dataset.line === code)?.querySelector('.lane-tag'); if (tag) wave(52, +tag.getAttribute('y') + tag.getAttribute('height') / 2, 26, '--untyped-ink'); }
+  }
+  // 제품이 지나가는 순간 그 장비가 반응한다
+  const PASS = [['lines', 221], ['detector', 440], ['classifier', 680]];
+  function passing(t, x, y) {
+    for (const [key, at] of PASS) if (t.x != null && t.x < at && x >= at && y > 150) { const g = equip[key]; g.classList.add('busy'); clearTimeout(g._b); g._b = setTimeout(() => g.classList.remove('busy'), 420); }
+    t.x = x;
   }
   const LANDED = {normal: 'res-normal', defect: 'res-defect', review: 'review'};
   // 늦게 받은 옛 기록이 더 새로운 결과를 덮지 않게 완료 시각을 견준다
@@ -814,32 +853,35 @@
   // 움직이는 표시를 누르면 그 검사의 흐름을 연다 (키보드 · 모션 감소는 결과 카드 → 최근 검사 목록에서 같은 창을 연다)
   const traceable = (g, ids) => { g.classList.add('tok-open'); g.append(sv('title', {})); g.lastChild.textContent = ids.length > 1 ? `검사 ${ids.length}건 흐름 보기` : '이 검사 흐름 보기'; g.addEventListener('click', e => { e.stopPropagation(); openTrace(ids); }); };
   function spawn(kind, simulated = false, line = null, ids = []) {
-    if (!visible()) return;
+    if (!cellOn() || document.hidden) return;
     if (reduce.matches) { flash(kind); return; }
     const route = routes[kind], len = route.getTotalLength(), lead = simulated ? null : lanePoints(line);
-    const g = sv('g', {class: `token${simulated ? ' sim' : ''}`}, sv('ellipse', {cx: 0, cy: 7, rx: 11, ry: 3, class: 'tok-shadow'}), sv('polygon', {points: '-11,-4 0,-9 11,-4 0,1', class: 'tok-top'}), sv('polygon', {points: '-11,-4 0,1 0,7 -11,2', class: 'tok-left'}), sv('polygon', {points: '11,-4 0,1 0,7 11,2', class: 'tok-right'}));
+    const g = sv('g', {class: `token${simulated ? ' sim' : ''}`, style: `--lane:${simulated ? 'var(--muted)' : laneTone(line)}`}, sv('ellipse', {cx: 0, cy: 7, rx: 11, ry: 3, class: 'tok-shadow'}), sv('polygon', {points: '-11,-4 0,-9 11,-4 0,1', class: 'tok-top'}), sv('polygon', {points: '-11,-4 0,1 0,7 -11,2', class: 'tok-left'}), sv('polygon', {points: '11,-4 0,1 0,7 11,2', class: 'tok-right'}));
     if (ids.length) { g.prepend(sv('rect', {x: -18, y: -16, width: 36, height: 30, class: 'tok-hit'})); traceable(g, ids); }
-    tokLayer.append(g);
+    // 뒤따르는 꼬리: 지나온 길을 라인 색으로 잠깐 보여 준다
+    const trail = [5.2, 4.3, 3.4, 2.5, 1.7].map((r, i) => sv('circle', {r, class: 'tok-trail', style: `--lane:${simulated ? 'var(--muted)' : laneTone(line)};opacity:${.5 - i * .085}`}));
+    tokLayer.append(...trail, g);
     const pre = lead?.len || 0;
-    tokens.push({g, tag: simulated ? null : tokenTag(line, ids.length || 1, false, ids), route, len, lead, pre, kind, line, simulated, t0: performance.now(), dur: (len + pre) * (night() ? 6.2 : 5.2)});
+    tokens.push({g, trail, tag: simulated ? null : tokenTag(line, ids.length || 1, false, ids), route, len, lead, pre, kind, line, simulated, t0: performance.now(), dur: (len + pre) * (night() ? 6.2 : 5.2)});
     if (!raf) raf = requestAnimationFrame(step);
   }
   function step(now) {
     raf = 0;
-    if (!visible()) { clearTokens(); return; }
+    if (!cellOn() || document.hidden) { clearTokens(); return; }
     for (let i = tokens.length - 1; i >= 0; i--) {
       const t = tokens[i], p = Math.max(0, (now - t.t0) / t.dur);   // 프레임 시각이 만든 시각보다 이를 수 있다
-      if (p >= 1) { t.g.remove(); t.tag?.remove(); tokens.splice(i, 1); flash(t.kind); continue; }
-      const d = p * (t.len + t.pre) - t.pre, at = d < 0 ? t.lead.at(d + t.pre) : t.route.getPointAtLength(d), move = `translate(${at.x.toFixed(1)} ${(at.y - 5).toFixed(1)})`;
-      t.g.setAttribute('transform', move);
+      if (p >= 1) { t.g.remove(); for (const c of t.trail) c.remove(); t.tag?.remove(); tokens.splice(i, 1); flash(t.kind); continue; }
+      const d = p * (t.len + t.pre) - t.pre, spot = q => q < 0 ? t.lead.at(q + t.pre) : t.route.getPointAtLength(q), at = spot(d), move = `translate(${at.x.toFixed(1)} ${(at.y - 5).toFixed(1)})`;
+      t.g.setAttribute('transform', move); passing(t, at.x, at.y);
+      t.trail.forEach((c, i) => { const b = spot(Math.max(-t.pre, d - 11 - 8 * i)); c.setAttribute('transform', `translate(${b.x.toFixed(1)} ${b.y.toFixed(1)})`); });
       // 정상 경로의 윗줄에서는 이름표가 그림 위로 잘리므로 올라가는 구간에서 제품 아래로 옮긴다
       t.tag?.setAttribute('transform', `translate(${at.x.toFixed(1)} ${(at.y - 5 + 37 * Math.min(1, Math.max(0, (96 - at.y) / 36))).toFixed(1)})`);
       const k = d > SPLIT[t.kind] ? t.kind : '';
-      if (t.g.dataset.kind !== k) t.g.dataset.kind = k;
+      if (t.g.dataset.kind !== k) for (const n of [t.g, ...t.trail]) n.dataset.kind = k;
     }
     if (tokens.length) raf = requestAnimationFrame(step);
   }
-  function clearTokens() { for (const t of tokens) { t.g.remove(); t.tag?.remove(); } tokens.length = 0; if (raf) cancelAnimationFrame(raf); raf = 0; clearTimeout(launchTimer); launchTimer = 0; waiting.length = 0; }
+  function clearTokens() { for (const t of tokens) { t.g.remove(); for (const c of t.trail) c.remove(); t.tag?.remove(); } waveLayer.replaceChildren(); tokens.length = 0; if (raf) cancelAnimationFrame(raf); raf = 0; clearTimeout(launchTimer); launchTimer = 0; waiting.length = 0; }
   // 새 완료 기록을 출발 대기열에 넣는다: 한 조회 안의 완료 시각 간격을 그대로 쓰되 다음 조회 전에 끝나도록 2초를 넘지 않게 줄인다
   function enqueue(records) {
     const now = performance.now(), first = Date.parse(records[0].created_at), span = Date.parse(records.at(-1).created_at) - first, scale = span > 1800 ? 1800 / span : 1;
@@ -876,7 +918,7 @@
     else if (!sim) {
       const fresh0 = recs.filter(r => !feed.seen.has(r.id)).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
       for (const r of fresh0) { feed.seen.add(r.id); settle(r); }
-      if (fresh0.length && visible()) enqueue(fresh0);
+      if (fresh0.length && cellOn() && !document.hidden) enqueue(fresh0);
     }
     feed.records = recs; feed.failed = false; feed.at = Date.now();
     if (feed.seen.size > 2000) feed.seen = new Set(recs.map(r => r.id));
@@ -1063,10 +1105,18 @@
   // ------------------------------------------------------------------ 렌더 · 조회
   function renderNow() {
     renderQueued = false;
-    if (view === 'line' || lent.has('line')) { renderProcess(); renderStageStrip(); }
+    if (view === 'ops' || lent.has('line')) { procPanel.inert = !lent.has('line'); renderProcess(); renderStageStrip(); }
+    if (view === 'line') renderLineView();
     if (view === 'infra' || lent.has('infra')) { renderBar(); resourceHost.hidden = data.resources?.usage?.status === 'ok'; if (hub?.area() === 'pipe' || lent.has('infra')) { renderTopo(); renderTrends(); } }
     placeTabSlider(false);
     if (dialog.open && current) fillSummary(current);
+  }
+  function renderLineView() {
+    renderLines(); renderHead();
+    lineSettings.hidden = data.lines?.role !== 'admin';
+    const f = fresh.get('생산라인');
+    lineView?.update({line: selLine, lines: data.lines, linesAt: f?.at, linesFailed: !!f?.failed,
+      alerts: (Array.isArray(data.alerts?.alerts) ? data.alerts.alerts : []).filter(a => a.kind === 'defect_rate'), sim: sim ? {lines: lineList()} : null});
   }
   // 화면 진입 때 여러 조회가 따로 도착해도 다음 프레임에 한 번만 그린다
   let renderQueued = false, syncViews = null;
@@ -1116,13 +1166,15 @@
     source('최근 장애', '/api/monitoring/incidents?limit=5', 30000, 'recent'),   // 차트 장애 표시선 (해소된 장애 포함)
     source('학습', '/api/training/overview', 60000, 'training'),
     source('학습 이력', '/api/training/jobs', 30000, 'jobs')]};
-  syncViews = () => { stageWatch?.off(); stageWatch = watchStage(); for (const [k, ps] of Object.entries(viewPolls)) for (const p of ps) onScreen(k) ? p.start() : p.stop();
+  syncViews = () => { stageWatch?.off(); stageWatch = watchStage(); for (const [k, ps] of Object.entries(viewPolls)) for (const p of ps) (k === 'line' ? cellOn() : onScreen(k)) ? p.start() : p.stop();
+    lineView?.show(onScreen('line') && view === 'line' && !root.hidden && !root.closest('[hidden]'));
+    lineSettings.hidden = view !== 'line' || data.lines?.role !== 'admin';
     if (lent.size) for (const p of commonPolls) p.start(); };   // whenVisible 은 이 화면이 보일 때만 켠다
   polls.push(...Object.values(viewPolls).flat());
   setView(view);
   refreshBtn.addEventListener('click', () => { for (const p of polls) p.refresh(); M?.bump?.(refreshBtn); });
   incChip.addEventListener('click', e => openDetail('incidents', e.currentTarget));
-  setInterval(() => { if (visible()) renderHead(); }, 1000);
+  setInterval(() => { if (!visible()) return; renderHead(); if (view === 'line') lineView?.tick(); }, 1000);
   // 머리 도구는 관제 화면이 보일 때만 (페이지 제목 줄은 모든 화면이 같이 쓴다)
   const syncHead = () => { headTools.hidden = root.hidden || !!root.closest('[hidden]'); };
   // 화면을 떠나면 이동 표시를 정리한다 (다시 오면 새 기록부터 다시 보여 준다)
@@ -1142,7 +1194,8 @@
     resolvedToast.clear();
     if (traceDialog.open) endTrace();
     clearTokens();
-    selLine = 'all';
+    selLine = lineBefore = 'all';
+    lineView?.reset();
     feed.line = null;
     feed.records = null;
     feed.seen.clear();

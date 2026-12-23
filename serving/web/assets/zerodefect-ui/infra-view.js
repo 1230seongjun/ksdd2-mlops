@@ -75,23 +75,6 @@
           : miss.length ? '' : h('p', {className: 'iv-clear'}, pill('ok', '확인할 문제 없음'), h('small', {textContent: ` 장애 기록 · 경보${k8sOn(d.k8s) ? ' · 노드 · 파드' : ''} 기준`})));
     }});
 
-  // ---------------------------------------------------------------- 검사 흐름 한 줄 (인프라 요약 · OPS 공용)
-  const FLOW = [['intake', '접수', m => m.intake_per_min == null ? NA : `${num(m.intake_per_min)}건/분`], ['outbox', 'DB · Outbox', m => m.outbox_unpublished == null ? NA : `미전송 ${num(m.outbox_unpublished, 0)}`],
-    ['publisher', 'Publisher', m => m.published_per_min == null ? NA : `${num(m.published_per_min)}건/분`], ['queue', 'RabbitMQ', m => m.rabbitmq_ready == null ? NA : `대기 ${num(m.rabbitmq_ready, 0)}`],
-    ['consumer', 'Consumer', m => m.process_p95_seconds == null ? '처리 없음' : `p95 ${secs(m.process_p95_seconds)}`], ['model', 'Model Server', m => m.infer_p95_seconds == null ? (m.infer_per_min === 0 ? '요청 없음' : NA) : `p95 ${secs(m.infer_p95_seconds)}`],
-    ['result', '결과 저장', m => m.window_completed == null ? NA : `완료 ${num(m.window_completed, 0)}`]];
-  P.register('infra.flow', {title: '검사 흐름', needs: ['overview'],
-    draw(root, d, o) {
-      const p = d.overview?.pipeline;
-      if (!d.overview) return waiting(o);
-      if (p?.status !== 'ok') return note(`파이프라인 지표 미수집${p?.reason ? ` · ${p.reason}` : ''}`, true);
-      const hot = p.stages.find(s => s.suspect);
-      return h('div', {}, h('ol', {className: 'iv-flow'}, FLOW.map(([id, name, text]) => { const s = p.stages.find(x => x.id === id), st = STAGE_ST[s?.status] || 'neutral';
-        return h('li', {'data-state': st}, h('b', {}, h('i'), name), h('span', {textContent: text(s?.metrics || {})}), s?.suspect ? h('small', {textContent: '병목 의심'}) : st === 'ok' ? '' : h('small', {textContent: STATE[st]})); })),
-        hot ? note(`병목 의심 (추정): ${hot.label}${hot.reasons?.length ? ` · ${hot.reasons.join(' · ')}` : ''}`, true) : '',
-        h('p', {className: 'noc-note', textContent: `최근 ${p.kpis?.window_minutes ?? 5}분 · Consumer · Model Server p95는 각 단계 시간이며 더해도 전체 시간(E2E)이 되지 않습니다.`}));
-    }});
-
   // ---------------------------------------------------------------- 노드
   P.register('infra.nodes', {title: '노드', needs: ['k8s', 'resources', 'overview', 'resilience'],
     draw(root, d, o) {

@@ -29,7 +29,7 @@
       // 예전 장애 기록의 '토폴로지' 보기는 인프라 패널이다 (DB 에 저장된 target 호환)
       const monitorViewOf = name => monitorViews.find(view => view.name === (name === "topology" ? "infra" : name));
       // 사용 시점에만 필요한 화면 코드 (관리자 운영 콘솔 · 재학습 상세)는 처음 열 때 불러온다
-      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "monitor-panels.js", "infra-view.js", "infra-hub.js", "ops-state.js", "ops-console.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"], alerts: ["alert-admin.js"] };
+      const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "monitor-panels.js", "infra-view.js", "infra-hub.js", "ops-state.js", "ops-console.js", "defect-analysis.js", "line-view.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"], alerts: ["alert-admin.js"] };
       LAZY.automation = ["automation.js"];
       LAZY.llm = ["llm/llm-visual.js", "llm/llm-tab.js"];   // 분석 LLM: 자기 그림만 쓴다 (다른 탭의 코드를 불러오지 않는다)
       const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
@@ -1598,7 +1598,7 @@
         workerListState = "idle";
         workerField.hidden = true;
         workerSelect.disabled = true;
-        workerSelect.replaceChildren(new Option("전체 작업자", ""));
+        workerSelect.replaceChildren(new Option("전체 계정", ""));
         historyFilters = new URLSearchParams();
         historyRows.replaceChildren();
         historyTable.hidden = true;
@@ -1630,7 +1630,7 @@
           for (const {worker_account} of workers) {
             names.set(worker_account, (names.get(worker_account) ?? 0) + 1);
           }
-          workerSelect.replaceChildren(new Option("전체 작업자", ""), ...workers.map(
+          workerSelect.replaceChildren(new Option("전체 계정", ""), ...workers.map(
             ({worker_id, worker_account}) => new Option(
               names.get(worker_account) > 1 ? `${worker_account} (#${worker_id})` : worker_account,
               String(worker_id)
@@ -1672,6 +1672,12 @@
           pill.dataset.tone = status === "normal" ? "normal" : status === "defect" ? "defect" : "untyped";
           pill.textContent = row.cells[index].textContent;
           row.cells[index].replaceChildren(pill);
+        }
+        // AI 판정과 최종 판정이 다르면 글자로도 알린다
+        const aiLabel = record.model_prediction ?? record.prediction;
+        if (["normal", "defect"].includes(finalStatus) && ["normal", "defect"].includes(aiLabel) && aiLabel !== finalStatus) {
+          const changed = document.createElement("small");
+          changed.className = "hr-changed"; changed.textContent = "변경됨"; row.cells[4].append(changed);
         }
         // 원본: 파일명 칸 안에 [선택 상자] [미리보기] [파일명] [상태] 한 줄로 둔다 (별도 원본 열 없음, CSV 열은 서버가 정하므로 무관).
         // 서버가 파일이 있다고 한 경우만 작은 미리보기(기존 원본 API, 브라우저 캐시만 · 별도 저장 없음, 화면에 보일 때만 요청).
@@ -1734,6 +1740,7 @@
         historySearch.reset();
         historySearch.elements.filename.value = filename || "";
         historySearch.elements.source.value = "";
+        historySearch.elements.state.value = "";   // 알림의 검사는 아직 판정 대기일 수 있다
         const loaded = new Promise(resolve => {
           window.addEventListener("history-loaded", resolve, { once: true });
           setTimeout(resolve, 10000);
@@ -1983,9 +1990,9 @@
           const value = formData.get(name)?.trim();
           if (value) filters.set(name, value);
         }
-        // 검사 상태(목업 V2): 정상 · 불량은 최종 판정, 미분류 · 재검토는 판정 대기
+        // 판정 상태: 판정 완료(기본) · 정상 · 불량은 최종 판정, 판정 대기는 미분류 · 재검토
         const state = formData.get("state");
-        if (state === "pending") filters.set("status", "pending");
+        if (state === "pending" || state === "done") filters.set("status", state);
         else if (state) filters.set("prediction", state);
 
         for (const kind of ["anomaly", "confidence"]) {

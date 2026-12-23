@@ -10,13 +10,19 @@
   const when = v => v ? new Date(v).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false, dateStyle: 'short', timeStyle: 'short'}) : '—';
 
   // ---------------------------------------------------------------- 요약 지표 (목업 V2: 조회 결과 · 정상 · 불량 · 검토 대기)
-  window.addEventListener('history-loaded', ({detail: {summary}}) => {
+  window.addEventListener('history-loaded', ({detail: {summary, filters}}) => {
     const box = document.getElementById('history-summary');
     if (!summary) { box.hidden = true; return; }
-    const metric = (label, value, note, t) => { const v = el('strong', {textContent: value.toLocaleString('ko-KR')}); if (t) v.dataset.tone = t;
-      return el('div', {className: 'hr-metric'}, el('small', {textContent: label}), v, el('small', {textContent: note})); };
-    box.replaceChildren(metric('조회 결과', summary.total, '현재 조건'), metric('정상', summary.normal, '최종 상태', 'normal'),
-      metric('불량', summary.defect, '최종 상태', 'defect'), metric('검토 대기', summary.pending, '미분류 · 재검토', 'untyped'));
+    const metric = (label, value, t) => { const v = el('strong', {textContent: typeof value === 'number' ? value.toLocaleString('ko-KR') : value}); if (t) v.dataset.tone = t;
+      return el('div', {className: 'hr-metric'}, el('small', {textContent: label}), v); };
+    const f = new URLSearchParams(filters), done = f.get('status') === 'done' || f.has('prediction'), judged = summary.normal + summary.defect;
+    // 완료만 조회하면 응답의 대기 건수는 언제나 0 이다. 대기가 없다고 읽히지 않게 대기는 조회 범위에 있을 때만 보인다
+    const one = f.get('prediction'), parts = [one ? metric(TYPES[one], summary.total, one) : metric(done ? '판정 완료' : f.get('status') === 'pending' ? '판정 대기' : '조회 결과', summary.total, f.get('status') === 'pending' ? 'untyped' : '')];
+    if (!one && f.get('status') !== 'pending') parts.push(metric('정상', summary.normal, 'normal'), metric('불량', summary.defect, 'defect'));
+    if (done && !one && judged) parts.push(metric('불량 비율', `${(100 * summary.defect / judged).toFixed(1)}%`));
+    if (!done && f.get('status') !== 'pending') parts.push(metric('판정 대기', summary.pending, 'untyped'));
+    if (f.get('status') === 'pending' && summary.pending) parts.push(el('button', {type: 'button', className: 'link', textContent: '이미지 검사에서 판정 →', onclick: () => document.querySelector('[data-tab="inspect"]').click()}));
+    box.replaceChildren(...parts);
     box.hidden = false;
   });
 
@@ -27,7 +33,7 @@
   function advancedFilters() {
     const active = [];
     if (field('reviewed').value) active.push(`최종 판정: ${field('reviewed').selectedOptions[0].textContent.trim()}`);
-    if (field('worker_id').value) active.push(`작업자: ${field('worker_id').selectedOptions[0].textContent.trim()}`);
+    if (field('worker_id').value) active.push(`접수 계정: ${field('worker_id').selectedOptions[0].textContent.trim()}`);
     for (const [kind, label] of [['anomaly', '이상 점수'], ['confidence', '분류 점수']]) {
       const lo = field(`${kind}_min`), hi = field(`${kind}_max`);
       if (!isDefault(lo) || !isDefault(hi)) active.push(`${label} ${Number(lo.value).toFixed(2)}~${Number(hi.value).toFixed(2)}`);
@@ -41,7 +47,9 @@
     document.getElementById('history-advanced-text').textContent = `고급 필터 ${active.length}개 적용: ${active.join(' · ')}`;
     document.getElementById('history-advanced-summary').hidden = !active.length;
   }
+  let resetting = false;   // 초기화는 여러 칸을 한꺼번에 바꾸고 끝에 한 번만 조회한다
   function resetFields(names) {
+    resetting = true;
     for (const name of names) {
       const input = field(name);
       if (input.type === 'range') input.value = name.endsWith('_min') ? input.min : input.max;
@@ -50,7 +58,7 @@
       input.dispatchEvent(new Event('input', {bubbles: true}));
       input.dispatchEvent(new Event('change', {bubbles: true}));
     }
-    renderAdvancedSummary();
+    resetting = false; renderAdvancedSummary();
     if (!document.getElementById('history-table').hidden || document.getElementById('history-summary').hidden === false) form.requestSubmit();
   }
   const ADVANCED = ['reviewed', 'worker_id', 'anomaly_min', 'anomaly_max', 'confidence_min', 'confidence_max'];
@@ -60,6 +68,28 @@
   document.getElementById('history-reset').onclick = () => resetFields(['date_from', 'hour_from', 'minute_from', 'date_to', 'hour_to', 'minute_to',
     'line', 'source', 'state', 'filename', ...ADVANCED]);
   renderAdvancedSummary();
+
+  // 기간 빠른 선택 (KST 날짜, 오늘 포함). 다른 화면에서 넘어온 기간은 '직접 설정' 단추에 그대로 보인다
+  const quick = [...document.querySelectorAll('#history-quick button')], periodLabel = document.getElementById('history-period-label');
+  const kstDay = back => new Date(Date.now() + 9 * 36e5 - back * 864e5).toISOString().slice(0, 10);
+  const PERIOD = ['date_from', 'hour_from', 'minute_from', 'date_to', 'hour_to', 'minute_to'];
+  function renderPeriod() {
+    const [df, hf, mf, dt, ht, mt] = PERIOD.map(name => field(name).value), plain = !hf && !mf && !dt && !ht && !mt;
+    const on = quick.find(b => plain && df === (b.dataset.days ? kstDay(b.dataset.days - 1) : ''));
+    for (const b of quick) b.setAttribute('aria-pressed', String(b === on));
+    const at = (d, h, m) => d ? `${d.slice(5).replace('-', '/')}${h ? ` ${h}:${m || '00'}` : ''}` : '';
+    periodLabel.textContent = on ? '직접 설정' : `${at(df, hf, mf) || '처음'} ~ ${at(dt, ht, mt) || '지금'}`;
+    periodLabel.parentElement.toggleAttribute('data-on', !on);
+  }
+  for (const b of quick) b.onclick = () => {
+    for (const name of PERIOD) field(name).value = '';
+    if (b.dataset.days) field('date_from').value = kstDay(b.dataset.days - 1);
+    renderPeriod(); form.requestSubmit();
+  };
+  form.addEventListener('change', renderPeriod);
+  form.addEventListener('submit', renderPeriod);
+  form.addEventListener('reset', () => queueMicrotask(renderPeriod));
+  for (const name of ['line', 'source', 'state']) field(name).addEventListener('change', () => { if (!resetting) form.requestSubmit(); });   // 고르면 바로 조회
 
   // ---------------------------------------------------------------- 상세
   let token = 0;
@@ -126,13 +156,13 @@
       kv('AI 판정', tone(record.model_prediction ?? record.prediction)), kv('최종 상태', tone(final)),
       kv('AI 결함 유형', DEFECTS[record.model_defect_type]), kv('최종 결함 유형', final === 'normal' ? '해당 없음' : DEFECTS[record.defect_type]),
       kv('판정자', record.reviewer_account ?? (pending ? '판정 대기' : '자동 판정')), kv('판정 시각', when(record.reviewed_at)),
-      kv('라인', record.line ?? '수동 검사'), kv('원본', retain));
+      kv('라인', record.line ?? '수동 검사'), kv('검사 시각', when(record.created_at)), kv('원본', retain));
 
     const editor = el('div', {className: 'hr-form'});
     const status = el('p', {className: 'hint', role: 'status'});
     function renderForm() {
       if (pending) {
-        const go = el('button', {type: 'button', className: 'primary', textContent: '실시간 검사에서 판정 수정'});
+        const go = el('button', {type: 'button', className: 'primary', textContent: '이미지 검사에서 판정'});
         go.onclick = () => window.ZeroDefectInspect?.open(record.id);
         editor.replaceChildren(go); return;
       }
@@ -189,20 +219,21 @@
     // 원본 · 판정을 먼저, 점수 · 모델 · 처리 정보(session.js 카드)와 변경 이력은 접어 둔다
     const more = el('details', {className: 'hr-more'}, el('summary', {textContent: '점수 · 모델 · 처리 정보'}));
     more.append(...[...host.children].filter(node => node !== section));
-    const changeBox = el('details', {className: 'hr-more'}, el('summary', {id: `hr-changes-${mine}`, textContent: '판정 변경 이력'}), changes);
+    const changeTitle = el('h4', {textContent: '판정 변경 이력'}), changeBox = el('section', {className: 'hr-history'}, changeTitle, changes);
     section.append(el('div', {className: 'hr-grid'}, viewer, el('div', {className: 'hr-side'}, facts, editor, status)), changeBox);
     host.append(more);
     renderForm();
     fetch(`/api/inference/${encodeURIComponent(record.id)}/changes`, {cache: 'no-store'}).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(({changes: list}) => {
       if (mine !== token) return;
       const verdict = (l, t) => l ? `${TYPES[l]}${l === 'defect' && t ? ` · ${DEFECTS[t] || t}` : ''}` : '—';
-      changeBox.querySelector('summary').textContent = `판정 변경 이력 (${list.length})`;
-      if (list.some(c => c.action === 'revise')) changeBox.open = true;
-      changes.replaceChildren(list.length ? el('ol', {}, ...list.map(c => el('li', {},
-        el('b', {textContent: `${ACTIONS[c.action] || c.action} · ${c.changed_by || '—'} · ${when(c.changed_at)}`}),
-        el('div', {textContent: c.action === 'cancel' ? '검사 대상 아님으로 취소' : `${verdict(c.before_label, c.before_defect_type)} → ${verdict(c.after_label, c.after_defect_type)}`}),
-        ...(c.reason ? [el('small', {textContent: `사유: ${c.reason}`})] : []))))
-        : el('small', {className: 'hint', textContent: '변경 기록이 없습니다 (자동 판정 그대로).'}));
+      changeTitle.textContent = `판정 변경 이력 ${list.length}건`;
+      // 첫 줄은 저장된 AI 원본. 그 뒤로 사람이 확정 · 수정한 기록을 시간 순으로 잇는다
+      const ai = record.model_prediction ?? record.prediction, step = (title, at, body, reason) => el('li', {}, el('div', {className: 'hr-step'}, el('b', {textContent: title}), el('time', {textContent: at})), el('div', {textContent: body}), ...(reason ? [el('small', {textContent: `사유: ${reason}`})] : []));
+      const ordered = [...list].sort((a, b) => Date.parse(a.changed_at) - Date.parse(b.changed_at));
+      changes.replaceChildren(el('ol', {}, step('AI 판정', when(record.created_at), verdict(ai, record.model_defect_type)),
+        ...ordered.map(c => step(`${ACTIONS[c.action] || c.action} · ${c.changed_by || '계정 미확인'}`, when(c.changed_at),
+          c.action === 'cancel' ? '검사 대상 아님으로 취소' : c.before_label ? `${verdict(c.before_label, c.before_defect_type)} → ${verdict(c.after_label, c.after_defect_type)}` : verdict(c.after_label, c.after_defect_type), c.reason))),
+        ...(list.length ? [] : [el('small', {className: 'hint', textContent: pending ? '아직 사람이 판정하지 않았습니다.' : record.review_status === 'finalized' ? '확정 기록은 있으나 변경 이력이 저장되지 않은 이전 검사입니다.' : '사람이 바꾼 기록이 없습니다.'})]));
     }).catch(code => { if (mine === token) changes.replaceChildren(el('small', {className: 'hint', textContent: `변경 이력을 불러오지 못했습니다 (${code}).`})); });
   });
   // ---------------------------------------------------------------- 첫 진입 자동 조회 · 파일명 지연 조회 · 상세 닫기
@@ -224,7 +255,12 @@
   const head = el('div', {className: 'ii-bar hr-detail-head'}); title.before(head);
   const closeButton = el('button', {type: 'button', id: 'history-detail-close', className: 'secondary', textContent: '닫기'});
   closeButton.setAttribute('aria-label', '검사 상세 닫기');
-  head.append(title, closeButton);
+  const move = (step, text, label) => { const b = el('button', {type: 'button', className: 'secondary', textContent: text}); b.setAttribute('aria-label', label);
+    b.onclick = () => { const next = neighbour(step); if (!next) return; next.click(); next.closest('tr').scrollIntoView({block: 'nearest'}); }; return b; };
+  const neighbour = step => { const all = [...document.querySelectorAll('#history-rows .history-view-button')], at = all.findIndex(b => b.getAttribute('aria-pressed') === 'true'); return at < 0 ? null : all[at + step]; };
+  const prev = move(-1, '이전', '이전 검사 기록'), next = move(1, '다음', '다음 검사 기록');
+  head.append(title, el('span', {className: 'row hr-nav'}, prev, next, closeButton));
+  window.addEventListener('history-detail', () => { prev.disabled = !neighbour(-1); next.disabled = !neighbour(1); });
   function closeDetail(focus) {
     const pressed = document.querySelector('#history-rows .history-view-button[aria-pressed="true"]');
     token++; detailData.replaceChildren(); detailData.hidden = true;

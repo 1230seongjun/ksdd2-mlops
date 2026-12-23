@@ -27,6 +27,7 @@ window.ZeroDefectMonitorPanels = (() => {
   const SOURCES = {
     lines: {url: () => '/api/lines', interval: 10000},
     metrics: {url: o => `/api/lines/metrics?${new URLSearchParams({...(o.line && o.line !== 'all' ? {line: o.line} : {}), trend_minutes: String(o.trendMinutes || 60)})}`, interval: 15000},
+    metricsDay: {url: () => '/api/lines/metrics?trend_minutes=1440', interval: 60000},   // 이전 24시간 평균 (생산라인 보기)
     // 인프라 (관리자 API). noc.js 의 같은 주소 조회와 하나를 나눠 쓴다 (poll() 참조)
     overview: {url: () => '/api/monitoring/overview', interval: 10000},
     incidents: {url: () => '/api/monitoring/incidents?status=open', interval: 15000},
@@ -140,8 +141,10 @@ window.ZeroDefectMonitorPanels = (() => {
     title: '라인별 불량률 추세', needs: ['metrics'], fluid: true,   // fluid: 컨테이너 폭이 바뀌면 같은 데이터로 다시 그린다 (글자 · 점 크기 고정)
     draw(root, {metrics}, o) {
       if (!metrics) return h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state]});
-      const {bucket, start, end} = trendDomain(metrics);
-      const all = metrics.trend?.points || [];
+      let {bucket, start, end} = trendDomain(metrics);
+      let all = metrics.trend?.points || [];
+      // whole: 시간이 다 차지 않은 처음 · 마지막 구간을 뺀다 (검사 1건으로 0% · 100% 가 되는 점)
+      if (o.whole) { all = all.filter(p => { const t = Date.parse(p.at); return t > start && t < end; }); start += bucket; end -= bucket; }
       // 조회 계약 밖 표본(시계 오차 등)은 그리지 않고 개수만 알린다 — 축 밖으로 밀어 넣거나 끝에 붙이지 않는다
       const pts = all.filter(p => { const t = Date.parse(p.at); return t >= start && t <= end; }), outside = all.length - pts.length;
       const byLine = new Map();
@@ -259,7 +262,7 @@ window.ZeroDefectMonitorPanels = (() => {
     if (k8sOn(d.k8s)) {
       return d.k8s.pods.filter(p => area === 'all' || area === 'node' || AREA_MATCH[area]?.test(p.app || p.name)).map(p => ({
         id: p.name, group: p.app || p.name.replace(/-[a-z0-9]+-[a-z0-9]+$/, ''), kind: 'Pod',
-        st: p.health === 'running' ? 'ok' : ['crashloop', 'failed'].includes(p.health) ? 'fault' : 'warn',
+        st: ['running', 'succeeded'].includes(p.health) ? 'ok' : ['crashloop', 'failed'].includes(p.health) ? 'fault' : 'warn',
         lines: [`${p.namespace || ''} · 노드 ${p.node || '미배치'}`, `${p.health} · 재시작 ${p.restarts ?? 0}회${p.last_terminated_reason ? ` · 직전 종료 ${p.last_terminated_reason}` : ''}`]}));
     }
     return (d.overview?.prometheus?.targets || []).filter(t => area === 'all' || AREA_MATCH[area]?.test(t.component || t.job || '')).map(t => ({
@@ -516,8 +519,8 @@ window.ZeroDefectMonitorPanels = (() => {
       const notOk = AREAS.filter(([k]) => M[k].st !== 'ok' && M[k].st !== 'na' && (CORE.has(k) || M[k].st !== 'neutral'));
       const minorMissing = AREAS.filter(([k]) => !CORE.has(k) && M[k].st === 'neutral');
       const facts = area === 'all' ? (notOk.length ? notOk.map(([k, n]) => ({label: n, value: `${SYM[M[k].st]} ${ST_TEXT[M[k].st]}`, src: M[k].st === 'neutral' ? 'missing' : 'collected',
-          note: (M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]) ? `${(M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).label}: ${(M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).note || (M[k].facts.find(f => f.src === 'missing') || M[k].facts[0]).value}` : ''}))
-        : [{label: '핵심 영역', value: '모두 정상', src: 'collected', note: '서비스 · 파이프라인 · 모델 · 저장'}])
+          note: (f => f ? `${f.label}: ${f.note || f.value}` : '')(M[k].facts.find(f => (f.src === 'missing') === (M[k].st === 'neutral')) || M[k].facts[0])}))
+        : o.brief ? [] : [{label: '핵심 영역', value: '모두 정상', src: 'collected', note: '서비스 · 파이프라인 · 모델 · 저장'}])
         : M[area].facts;
       const part = o.parts || null;   // 필요한 조각만: values(판단 근거) · pods(실행 인스턴스). 없으면 전부
       const insts = ['incident', 'net', 'deploy'].includes(area) || part && !part.includes('pods') ? [] : instances(d, area).filter(x => !part || !o.workload || x.group === o.workload);
@@ -534,7 +537,7 @@ window.ZeroDefectMonitorPanels = (() => {
         h('div', {className: 'mp-area-head', 'data-anchor': part ? `area.${area}` : null}, h('h5', {'aria-level': '3', textContent: name}), h('span', {className: `mp-badge st-${area === 'all' ? all : M[area].st}`, textContent: area === 'all' ? `${SYM[all]} ${all === 'neutral' ? '확인 필요' : ST_TEXT[all]}` : `${SYM[M[area].st]} ${ST_TEXT[M[area].st]}`}),
           o.onDetail && area !== 'all' ? h('button', {type: 'button', className: 'mp-link', textContent: '상세 열기 →', onclick: () => o.onDetail(area)}) : ''),
         area === 'all' && minorMissing.length ? h('p', {className: 'mp-note mp-minor', 'data-anchor': 'area.minor-missing'}, `미수집: ${minorMissing.map(([, n]) => n).join(' · ')} · 전체 판단에서 제외`) : '',
-        h('dl', {className: 'mp-facts'}, ...facts.map(f => h('div', {'data-src': f.src, 'data-anchor': `fact.${area}.${f.label}`},
+        !facts.length ? '' : h('dl', {className: 'mp-facts'}, ...facts.map(f => h('div', {'data-src': f.src, 'data-anchor': `fact.${area}.${f.label}`},
           h('dt', {textContent: f.label}), h('dd', {textContent: f.value}), h('small', {textContent: [f.src === 'missing' ? '미수집' : '', f.note].filter(Boolean).join(' · ')})))),
         insts.length ? h('div', {className: 'mp-insts'}, h('p', {className: 'mp-sub', textContent: `실행 인스턴스 · ${insts[0].kind === 'Pod' ? 'Kubernetes Pod' : 'Prometheus 수집 대상 (Pod 배치 미수집)'}`}), ...hexRows,
           pick ? h('div', {className: 'mp-inst-detail', role: 'status'}, h('b', {textContent: pick.id}), ...pick.lines.map(t => h('span', {textContent: t}))) : '')
@@ -705,7 +708,7 @@ window.ZeroDefectMonitorPanels = (() => {
   }
 
   // 검사 이력으로 이동 (조건 유지): 라인 · 상태(normal|defect|pending) · 최근 N분. 없는 라인 선택지는 고르지 않는다(전체 허용 라인 유지)
-  function openHistory({line, state, minutes} = {}) {
+  function openHistory({line, state, minutes, from, to} = {}) {
     const form = document.getElementById('history-search'), tab = document.querySelector('[data-tab="history"]');
     if (!form || !tab || tab.hidden) return false;
     const set = (name, v) => { const f = form.elements[name]; if (f && (v === '' || [...(f.options || [])].some(o => o.value === v) || f.type === 'date')) f.value = v; };
@@ -716,10 +719,11 @@ window.ZeroDefectMonitorPanels = (() => {
     if (lineSel && wantLine && ![...lineSel.options].some(o => o.value === wantLine)) lineSel.add(new Option(wantLine, wantLine));
     if (lineSel) lineSel.value = wantLine;
     for (const k of ['date_to', 'hour_to', 'minute_to']) set(k, '');
-    if (minutes) {
-      const kst = new Date(Date.now() - minutes * 60000 + 9 * 3600000);
-      set('date_from', kst.toISOString().slice(0, 10)); set('hour_from', String(kst.getUTCHours()).padStart(2, '0')); set('minute_from', String(kst.getUTCMinutes()).padStart(2, '0'));
-    } else for (const k of ['date_from', 'hour_from', 'minute_from']) set(k, '');
+    // from · to: 정해진 구간 (ms, 분 단위). minutes: 지금부터 거꾸로
+    const stamp = (side, t) => { const kst = new Date(t + 9 * 3600000); set(`date_${side}`, kst.toISOString().slice(0, 10)); set(`hour_${side}`, String(kst.getUTCHours()).padStart(2, '0')); set(`minute_${side}`, String(kst.getUTCMinutes()).padStart(2, '0')); };
+    if (from) { stamp('from', from); if (to) stamp('to', to); }
+    else if (minutes) stamp('from', Date.now() - minutes * 60000);
+    else for (const k of ['date_from', 'hour_from', 'minute_from']) set(k, '');
     const queried = document.getElementById('history-table')?.hidden === false;
     tab.click();
     if (queried) form.requestSubmit();   // 처음 여는 경우는 history-review.js 가 보이는 순간 한 번 조회한다

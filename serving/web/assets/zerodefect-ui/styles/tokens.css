@@ -25,7 +25,7 @@
   --z-popover: 30;
   --z-toast: 60;
   /* 표면: 화면 틀 · 카드 · 컨트롤은 일반 · 야간 모두 불투명. 유리(--glass-strong + blur)는 떠 있는 층(팝오버 · 프로필 · 알림 · 토스트)에만 쓴다 */
-  --glass-strong: rgb(255 255 255 / .94);
+  --glass-strong: rgb(236 235 232 / .97);
   --glass-border: var(--line);
   --glass-blur: 14px;
   --scrim: rgb(15 23 42 / .38);
@@ -41,7 +41,7 @@
   --primary-hover: #234fc0;
   --primary-press: #1d43a6;
   --primary-shadow: 0 1px 2px rgb(23 50 130 / .22), inset 0 1px 0 rgb(255 255 255 / .16);
-  --table-head: #f5f6f9;
+  --table-head: #deddda;
   --chip-surface: var(--surface-subtle);
   /* 글자 크기 단계 (글자 크기 조절 배율 적용) · 숫자는 고정폭 */
   --fs-display: calc(26px * var(--text-scale, 1));
@@ -67,6 +67,8 @@
   --radius-badge: 999px;
   --control-height: 36px;
   --font-ui: system-ui, -apple-system, "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --font-text: "Noto Sans KR", "Apple SD Gothic Neo", var(--font-ui);
+  --font-num: Bahnschrift, "DIN Alternate", var(--font-text);
   --primary: #2454c5;
   --on-primary: #ffffff;
   --focus: #2454c5;
@@ -75,30 +77,31 @@
   --shadow-panel: var(--shadow-card);
   --sidebar-expanded-width: 236px;
   --console-header-height: 60px;
-  --normal-ink: #146346;
-  --normal-bg: #eaf7ef;
-  --defect-ink: #a52c24;
-  --defect-bg: #ffeeeb;
-  --untyped-ink: #924700;
-  --untyped-bg: #fff1d9;
+  --normal-ink: #115a3f;
+  --normal-bg: #d5e5d9;
+  --defect-ink: #9b2720;
+  --defect-bg: #f0d8d2;
+  --untyped-ink: #7c3d00;
+  --untyped-bg: #efdebf;
   --error-ink: #643398;
-  --error-bg: #f3eaff;
+  --error-bg: #e1d6ec;
   --blue: #2454c5;
-  --blue-soft: #edf3ff;
-  --blue-border: #b9ccf6;
+  --blue-soft: #d6dff0;
+  --blue-border: #a3baea;
   --blue-ink: #18449d;
   --ink: #202b3c;
-  --muted: #536278;
-  --line: #dfe3e9;
-  --input-line: #8794a6;
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --surface-subtle: #f7f8fa;
-  --track: #e1e5eb;
+  --muted: #48525f;
+  --line: #c7c6c3;
+  --input-line: #74797f;
+  /* 일반 모드 바탕은 순백을 쓰지 않는다: 밝은 모니터에서 눈부심을 줄이려고 배경 · 카드 밝기를 낮추고 글자는 그만큼 진하게 했다 (본문 · 상태 글자 대비 4.5:1 이상) */
+  --bg: #d8d7d4;
+  --surface: #eae9e6;
+  --surface-subtle: #e2e1de;
+  --track: #cbcac7;
   --shadow-hub: 0 1px 2px rgb(16 24 40 / .04), 0 6px 22px rgb(37 47 64 / .06);
   --shadow-hub-hover: 0 1px 2px rgb(16 24 40 / .05), 0 10px 28px rgb(37 47 64 / .11);
-  --surface-hover: #f1f3f7;
-  --viewer-bg: #e9edf2;
+  --surface-hover: #dcdbd8;
+  --viewer-bg: #d2d1ce;
 }
 
 :root[data-theme="night"] {

@@ -108,6 +108,8 @@
     "재검사할 이미지 선택": "Select images to re-inspect", "선택 이미지 재검사": "Re-inspect selected",
     "JSON으로 저장할 검사 이미지 선택": "Select images to save as JSON", "선택 저장": "Save selected", "닫기": "Close",
     // 검사 이력
+    "수신 중": "Receiving", "수신 시작": "Starting", "검사 흐름": "Inspection flow", "이미지 수신": "Image intake", "방금 끝난 검사": "Just inspected",
+    "직접 설정": "Custom", "오늘": "Today", "7일": "7 days", "30일": "30 days", "판정 완료": "Judged", "전체 (대기 포함)": "All (incl. pending)", "전체 라인": "All lines", "배정 라인 전체": "All assigned lines", "접수 계정": "Submitted by", "불량 비율": "Defect share", "변경됨": "Changed", "이미지 검사에서 판정": "Judge in inspection",
     "기간 설정 (KST)": "Date range (KST)", "시작 일시 (KST)": "Start (KST)", "종료 일시 (KST)": "End (KST)",
     "시작일": "Start date", "종료일": "End date", "시": "Hour", "분": "Min",
     "시작 시 (24시간제)": "Start hour (24 h)", "시작 분": "Start minute", "종료 시 (24시간제)": "End hour (24 h)", "종료 분": "End minute",

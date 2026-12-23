@@ -187,31 +187,7 @@
   whenVisible($('log-monitor'), [lg]);
   applyLogSelection();   // 이 파일을 처음 불러온 계기가 '관련 로그' 이동이었으면 바로 적용
 
-  // ------------------------------------------------------------------ 작업자: 배정 라인 현황 (처리량 · 정상/불량률 · 검토 대기 · 처리 지연 · 라인 상태)
-  const LINE_STATE = {stopped: ['정지', ''], running: ['가동 중', 'normal'], silent: ['수신 없음', 'untyped']};
-  const waited = v => v == null ? '대기 없음' : secs(v);
-  let wmLoaded = false;
-  const wm = ZeroDefectQuery.poll({interval: () => 10000,
-    read: signal => Promise.all(['/api/lines', '/api/lines/reviews'].map(url => ZeroDefectQuery.json(url, {signal}))),
-    failure(e) { $('wm-updated').textContent = failed(e); if (!wmLoaded) $('wm-lines').replaceChildren(el('p', {className: 'hint', textContent: '배정 라인 현황을 불러오지 못했습니다. 자동으로 다시 조회합니다.'})); },
-    success([summary, {records}]) {
-      wmLoaded = true;
-      $('wm-updated').textContent = `최근 ${summary.window_minutes}분 기준 · ${time(Date.now())} 갱신 · 10초`;
-      $('wm-lines').replaceChildren(!summary.lines.length ? el('p', {className: 'hint', textContent: summary.allowed?.length === 0
-        ? '배정된 라인이 없습니다. 관리자에게 라인 배정을 요청하세요.' : '최근 하루 동안 신호를 보낸 라인이 없습니다.'})
-        : table(['라인', '상태', `처리 (${summary.window_minutes}분)`, '정상 · 불량', '불량률', '판정 대기 (24시간)', '검사 대기', '최장 대기', '실패 (24시간)', '마지막 수신'],
-          summary.lines.map(l => { const [label, tone] = LINE_STATE[l.state] || LINE_STATE.silent;
-            return {problem: l.state !== 'running' || l.failed > 0 || l.oldest_wait_seconds > 60, cells: [
-              l.name && l.name !== l.line ? `${l.line} · ${l.name}` : l.line, badge(label, tone), num(l.processed, 0), `${num(l.processed - l.defects, 0)} · ${num(l.defects, 0)}`,
-              l.processed ? pct(l.defects / l.processed) : '처리 없음', num(l.reviews, 0), num(l.waiting, 0), waited(l.oldest_wait_seconds), num(l.failed, 0), when(l.last_seen)]}; })));
-      // 검토 대기: 누르면 실시간 검사의 판정 화면으로 (알림과 같은 내비게이션)
-      $('wm-reviews').replaceChildren(...(records.length ? records.slice(0, 20).map(r => el('li', {}, el('button', {type: 'button', className: 'history-view-button',
-        textContent: `${time(r.created_at)} · ${r.line} · ${r.filename.split('/').pop()}`, onclick: () => nav({tab: 'inspect', type: 'inspection', id: r.id, filename: r.filename})})))
-        : [el('li', {className: 'hint', textContent: '검토 대기 검사가 없습니다.'})]));
-    }});
-  $('wm-refresh').addEventListener('click', () => wm.refresh());
-  $('wm-lines').replaceChildren(el('p', {className: 'hint', role: 'status', textContent: '배정 라인 현황을 불러오는 중입니다.'}));
-  whenVisible($('worker-monitor'), [wm]);
+  // 작업자의 배정 라인 현황(#worker-monitor)은 관리자와 같은 생산라인 화면을 쓴다 (line-view.js mountWorker)
 
   // ------------------------------------------------------------------ 시계열 분석: 단일 Grafana 대시보드 (session.js 가 보기를 열 때만 src 를 붙이고 떠나면 뗀다)
   const frame = $('monitor-dashboard');

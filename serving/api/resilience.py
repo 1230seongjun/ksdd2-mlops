@@ -288,7 +288,8 @@ def diff_inventory(prev, cur):
         if name in pn and pn[name]["ready"] != n["ready"]:
             out.append({"kind": "node", "object": name, "from": "Ready" if pn[name]["ready"] else "NotReady",
                         "to": "Ready" if n["ready"] else "NotReady", "failure": not n["ready"]})
-    pp, cp = {p["name"]: p for p in prev.get("pods") or []}, {p["name"]: p for p in cur.get("pods") or []}
+    watched = lambda inv: {p["name"]: p for p in inv.get("pods") or [] if (p.get("owner") or {}).get("kind") != "Job"}   # 일을 마치고 끝나는 Job 파드(사진 정리 등)는 장애가 아니다
+    pp, cp = watched(prev), watched(cur)
     owner = lambda p: (p.get("owner") or {}).get("name")
     for name, p in pp.items():
         if name not in cp:

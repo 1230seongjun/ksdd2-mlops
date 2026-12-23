@@ -1,3 +1,5 @@
+/* 스크롤 막대는 흰 기본 홈 대신 화면 색을 쓴다 (상속되어 대화상자 · 목록 전체에 적용) */
+html { scrollbar-color: var(--input-line) transparent; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
