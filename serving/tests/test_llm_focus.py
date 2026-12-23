@@ -256,7 +256,7 @@ def test_training_facts_after_a_weekly_run():
 def test_training_facts_during_a_trial():
     rollout = {"status": "canary", "detector_from": 7, "detector_to": 8, "classifier_from": 4, "classifier_to": 5,
                "started_at": NOW, "decide_at": NOW + timedelta(minutes=9), "finished_at": None, "result": {}, "reason": None}
-    rules = {"min_samples": 200, "max_defect_rise": .15, "max_defect_drop": .05, "max_latency_ratio": 1.5}
+    rules = {"min_samples": 200, "max_defect_rise": .15, "max_defect_drop": .05}   # 검사 시간은 판단 기준이 아니다
     side = lambda n, rate, ms: {"samples": n, "defect_rate": rate, "latency_ms": ms}   # noqa: E731
     live = ({"rules": rules, "compared_by": "detector", "models": {"detector": {"canary": side(142, .065, 156), "stable": side(400, .05, 148)}}}, ["검사 수 부족"])
     facts, notes, title = llm_focus.training_facts([], [rollout], live, [], NOW)
