@@ -167,7 +167,7 @@ window.ZeroDefectMonitorPanels = (() => {
       }
       svg.append(svgEl('line', {x1: L, x2: L, y1: T, y2: yBot, class: 'mp-axis'}));
       for (const [i, t] of [[0, start], [1, (start + end) / 2], [2, end]]) { const tx = svgEl('text', {x: x(t), y: H - 6, 'text-anchor': ['start', 'middle', 'end'][i]}); tx.textContent = fmtTime(t); svg.append(tx); }
-      const legend = h('div', {className: 'mp-legend'});
+      const legend = h('div', {className: 'mp-legend'}), nameOf = ln => o.names?.[ln] || ln;   // names: 화면에 보일 라인 이름 (없으면 코드)
       lines.forEach((ln, i) => {
         const c = LINE_COLORS[i % LINE_COLORS.length], series = byLine.get(ln).filter(p => p.total);
         const mark = o.line && o.line !== 'all' && o.line !== ln;
@@ -176,17 +176,17 @@ window.ZeroDefectMonitorPanels = (() => {
           g.append(svgEl('polyline', {points: seg.map(p => `${x(p.t).toFixed(1)},${y(p.defect / p.total).toFixed(1)}`).join(' '), fill: 'none', stroke: c, 'stroke-width': 2, 'stroke-linejoin': 'round', class: 'mp-series'}));
         series.forEach((p, j) => {
           const dot = svgEl('circle', {cx: x(p.t).toFixed(1), cy: y(p.defect / p.total).toFixed(1), r, fill: c, 'data-anchor': j === series.length - 1 ? `chart.quality.${ln}.last` : `chart.quality.${ln}.${p.at}`});
-          const tt = svgEl('title'); tt.textContent = `${ln} · ${fmtTime(p.at)} · 불량 ${p.defect}/${p.total}건 (${pct(p.defect, p.total)}) · 판정 대기 ${p.pending}건`; dot.append(tt); g.append(dot);
+          const tt = svgEl('title'); tt.textContent = `${nameOf(ln)} · ${fmtTime(p.at)} · 불량 ${p.defect}/${p.total}건 (${pct(p.defect, p.total)}) · 판정 대기 ${p.pending}건`; dot.append(tt); g.append(dot);
         });
         svg.append(g);
-        legend.append(h('span', {}, h('i', {style: `background:${c}`}), `${ln} ${series.length ? '' : '(기록 없음)'}`));
+        legend.append(h('span', {}, h('i', {style: `background:${c}`}), `${nameOf(ln)} ${series.length ? '' : '(기록 없음)'}`));
       });
       const lastAll = lines.flatMap(ln => byLine.get(ln).slice(-1)).sort((a, b) => b.t - a.t)[0];
       if (lastAll) svg.querySelector(`[data-anchor="chart.quality.${lastAll.line}.last"]`)?.setAttribute('data-anchor-alt', 'chart.quality.last');
-      if (!pts.length) { const tx = svgEl('text', {x: W / 2, y: H / 2, 'text-anchor': 'middle'}); tx.textContent = '이 기간에 검사 기록 없음'; svg.append(tx); }
+      if (!pts.length) { const tx = svgEl('text', {x: W / 2, y: yTop + (yBot - yTop) * .375 + 4, 'text-anchor': 'middle'}); tx.textContent = '이 기간에 검사 기록 없음'; svg.append(tx); }
       if (outside) legend.append(h('span', {className: 'mp-legend-note', textContent: `조회 기간 밖 구간 ${outside}개 제외`}));
       return h('div', {}, legend, svg, h('p', {className: 'mp-note', textContent: `불량 ÷ 구간 검사 전체 (판정 대기 포함) · ${metrics.trend.bucket_minutes}분 구간 · 검사 없는 구간은 점 · 선 없음 (0%와 구분) · 처음 · 마지막 구간은 일부 시간만 포함`}),
-        histLink(o, `이 기간 검사 이력 · ${o.line && o.line !== 'all' ? o.line : '전체 허용 라인'} · 최근 ${metrics.trend.minutes >= 60 ? metrics.trend.minutes / 60 + '시간' : metrics.trend.minutes + '분'}`, {line: o.line, minutes: metrics.trend.minutes}));
+        histLink(o, `이 기간 검사 이력 · ${o.line && o.line !== 'all' ? nameOf(o.line) : '전체 허용 라인'} · 최근 ${metrics.trend.minutes >= 60 ? metrics.trend.minutes / 60 + '시간' : metrics.trend.minutes + '분'}`, {line: o.line, minutes: metrics.trend.minutes}));
     },
     items({metrics}, o, src) {
       const out = {}, s = src('metrics'), last = new Map();
@@ -388,6 +388,44 @@ window.ZeroDefectMonitorPanels = (() => {
         fact('Argo CD Sync · Health', '미연동', 'missing', podman ? 'DEV Podman 은 Argo CD 배포 대상 아님' : '조회 경로 없음'),
         fact('실행 이미지 버전', null, 'missing', '이미지 태그 수집 경로 없음')]}),
   };
+  // 인프라 모니터링(brief)에서 영역마다 보일 박스: [원래 이름, 화면 이름, 짧은 설명, 긴 값 나누기]. 긴 설명은 마우스를 올리면 보인다.
+  // 전체 근거(AREA_MODEL)는 그대로 두므로 분석 LLM 의 근거 · 앵커는 바뀌지 않는다
+  const topNode = f => f.src === 'missing' ? '노드별 사용률' : `가장 높은 노드 ${f.note.split(' · ')[0].replace(/ \S+$/, '')}`;
+  // 값이 길게 이어지는 근거는 [큰 글씨 값, 아래 설명] 으로 나눈다 (undefined 면 원래 값 · 설명)
+  const cut = v => { const i = v.indexOf(' · '); return i < 0 ? [v] : [v.slice(0, i), v.slice(i + 3)]; };
+  const stageParts = v => { const [count, names] = cut(v); return [count, names && `정상 아님: ${names}`]; };
+  const pressureParts = v => { const xs = v.split(' · ').filter(x => x.includes(': ')); return xs.length ? [`${xs.length}대`, xs.map(x => x.replace(/^([^.:]+)[^:]*: /, '$1 ')).join(' · ')] : [v]; };
+  const BRIEF = {
+    svc: [['API 응답 (수집 대상)', 'API 응답', '응답 중인 서버'], ['API 5xx 비율', '5xx 비율', '최근 5분'], ['API 응답 지연 p95', '응답 지연 p95', '최근 5분']],
+    pipe: [['단계 상태', '단계 상태', '접수부터 저장까지', stageParts], ['Consumer 상태', 'Consumer 상태', '검사 작업 처리기'], ['Outbox 미전송', 'Outbox 미전송', '큐로 보내기 전']],
+    model: [['운영 모델 적재', '모델 적재', '모델 서버'], ['라인 추론 요청 /infer (건/분)', '분당 추론 요청', '최근 5분'],
+      ['/infer 5xx 비율', '5xx 비율', '최근 5분'], ['/infer 응답 p95 · 추론 처리 시간 p95', '응답 · 추론 p95', '최근 5분']],
+    node: [['Ready 노드', 'Ready 노드', '클러스터 노드'], ['압박 상태', '압박 상태', '메모리 · 디스크 · PID', pressureParts], ['CPU 사용량', 'CPU 사용률', topNode], ['메모리 사용량', '메모리 사용률', topNode]],
+    store: [['파일시스템 사용률', '디스크 사용률', '가장 많이 찬 디스크', cut], ['DB 조회', 'DB 조회', '상태 조회 결과'], ['Primary · Replica', 'Primary · Replica', '준비된 DB']],
+    net: [['Pod 네트워크 수신 · 송신', 'Pod 수신 · 송신', '전체 합계']],
+    obs: [['수집 대상 정상', '수집 대상', 'Prometheus'], ['경보 규칙 · 발생', '경보 규칙 · 발생', '지금 기준'], ['Alertmanager', 'Alertmanager', '경보 전달']],
+    deploy: [['운영 검사 모델', '운영 검사 모델', 'MLflow 기준'], ['API 수동 검사 모델 적재', '수동 검사 모델', 'API 서버']],
+  };
+  // 노드 조회 실패 · Podman 처럼 이름이 다른 근거만 있을 때는 그 근거를 앞에서 3개까지 그대로 보인다
+  function briefFacts(area, facts) {
+    const picked = (BRIEF[area] || []).flatMap(([label, title, hint, parts]) => {
+      const f = facts.find(x => x.label === label);
+      if (!f) return [];
+      const [value, detail] = parts && f.src !== 'missing' ? parts(f.value) : [f.value];
+      return [{...f, value, title, hint: detail || (typeof hint === 'function' ? hint(f) : hint)}];
+    });
+    return picked.length ? picked : facts.slice(0, 3).map(f => ({...f, title: f.label, hint: f.note}));
+  }
+  // 전체 화면(brief)의 문제 영역 박스 설명: 그 영역 상태를 정한 실제 값. 못 읽은 값은 '미수집'
+  function briefReason(M, area) {
+    const val = (label, k = area) => M[k].facts.find(f => f.label === label)?.value;
+    if (M[area].st === 'neutral') return '상태 값 미수집';
+    if (M[area].st === 'stale') return `${val('요약 최신성', 'obs')} 값`;
+    const pressure = val('압박 상태'), ready = val('Ready 노드');
+    return ({svc: () => val('API 응답 (수집 대상)'), pipe: () => val('단계 상태')?.replace(' · ', ' · 정상 아님: '), model: () => val('Model Server 응답 (수집 대상)'),
+      node: () => ready ? `Ready 노드 ${ready}${pressure && pressure !== '없음' ? ` · 압박 ${pressureParts(pressure)[0]}` : ''}` : val('컨테이너 응답 (수집 대상)') && `컨테이너 ${val('컨테이너 응답 (수집 대상)')}`,
+      store: () => `디스크 ${val('파일시스템 사용률')?.split(' · ')[0]} · Outbox ${val('Outbox 미전송', 'pipe')}`, obs: () => `수집 대상 ${val('수집 대상 정상')}`}[area]?.()) || '상태 값 미수집';
+  }
   const areaModel = d => { const c = areaContext(d); return Object.fromEntries(Object.entries(AREA_MODEL).map(([key, build]) => [key, build(c)])); };
 
   // 활성 경보 집계 (인프라 활성 경보 줄 · OPS 우선 확인이 함께 쓴다). 원천은 overview.prometheus.alerts 하나. 못 읽었으면 known = false 이며 0건이 아니다
@@ -519,9 +557,10 @@ window.ZeroDefectMonitorPanels = (() => {
       const notOk = AREAS.filter(([k]) => M[k].st !== 'ok' && M[k].st !== 'na' && (CORE.has(k) || M[k].st !== 'neutral'));
       const minorMissing = AREAS.filter(([k]) => !CORE.has(k) && M[k].st === 'neutral');
       const facts = area === 'all' ? (notOk.length ? notOk.map(([k, n]) => ({label: n, value: `${SYM[M[k].st]} ${ST_TEXT[M[k].st]}`, src: M[k].st === 'neutral' ? 'missing' : 'collected',
+          hint: o.brief ? briefReason(M, k) : '',
           note: (f => f ? `${f.label}: ${f.note || f.value}` : '')(M[k].facts.find(f => (f.src === 'missing') === (M[k].st === 'neutral')) || M[k].facts[0])}))
         : o.brief ? [] : [{label: '핵심 영역', value: '모두 정상', src: 'collected', note: '서비스 · 파이프라인 · 모델 · 저장'}])
-        : M[area].facts;
+        : o.brief ? briefFacts(area, M[area].facts) : M[area].facts;
       const part = o.parts || null;   // 필요한 조각만: values(판단 근거) · pods(실행 인스턴스). 없으면 전부
       const insts = ['incident', 'net', 'deploy'].includes(area) || part && !part.includes('pods') ? [] : instances(d, area).filter(x => !part || !o.workload || x.group === o.workload);
       const groups = new Map(); for (const x of insts) { if (!groups.has(x.group)) groups.set(x.group, []); groups.get(x.group).push(x); }
@@ -533,15 +572,18 @@ window.ZeroDefectMonitorPanels = (() => {
           const sv2 = svgEl('svg', {viewBox: '0 0 36 40', 'aria-hidden': 'true'}); sv2.append(svgEl('polygon', {points: hexPts}));
           const t = svgEl('text', {x: 18, y: 24, 'text-anchor': 'middle'}); t.textContent = x.st === 'ok' ? i + 1 : SYM[x.st]; sv2.append(t); b.append(sv2); return b; })),
         h('small', {className: `st-${worst(xs.map(x => x.st))}`, textContent: `${xs.filter(x => x.st === 'ok').length}/${xs.length}`})));
+      const brief = !!o.brief;
+      const factList = !facts.length ? '' : h('dl', {className: `mp-facts${brief ? ' mp-facts-brief' : ''}`, 'data-count': facts.length}, ...facts.map(f => h('div', {'data-src': f.src, 'data-anchor': `fact.${area}.${f.label}`, title: brief && area !== 'all' ? [f.label, f.note].filter(Boolean).join('\n') : ''},
+        h('dt', {textContent: f.title || f.label}), h('dd', {textContent: f.value}), h('small', {textContent: brief ? f.hint || '' : [f.src === 'missing' ? '미수집' : '', f.note].filter(Boolean).join(' · ')}))));
       const right = h('div', {className: 'mp-area-col'},
         h('div', {className: 'mp-area-head', 'data-anchor': part ? `area.${area}` : null}, h('h5', {'aria-level': '3', textContent: name}), h('span', {className: `mp-badge st-${area === 'all' ? all : M[area].st}`, textContent: area === 'all' ? `${SYM[all]} ${all === 'neutral' ? '확인 필요' : ST_TEXT[all]}` : `${SYM[M[area].st]} ${ST_TEXT[M[area].st]}`}),
           o.onDetail && area !== 'all' ? h('button', {type: 'button', className: 'mp-link', textContent: '상세 열기 →', onclick: () => o.onDetail(area)}) : ''),
         area === 'all' && minorMissing.length ? h('p', {className: 'mp-note mp-minor', 'data-anchor': 'area.minor-missing'}, `미수집: ${minorMissing.map(([, n]) => n).join(' · ')} · 전체 판단에서 제외`) : '',
-        !facts.length ? '' : h('dl', {className: 'mp-facts'}, ...facts.map(f => h('div', {'data-src': f.src, 'data-anchor': `fact.${area}.${f.label}`},
-          h('dt', {textContent: f.label}), h('dd', {textContent: f.value}), h('small', {textContent: [f.src === 'missing' ? '미수집' : '', f.note].filter(Boolean).join(' · ')})))),
+        brief ? '' : factList,
         insts.length ? h('div', {className: 'mp-insts'}, h('p', {className: 'mp-sub', textContent: `실행 인스턴스 · ${insts[0].kind === 'Pod' ? 'Kubernetes Pod' : 'Prometheus 수집 대상 (Pod 배치 미수집)'}`}), ...hexRows,
           pick ? h('div', {className: 'mp-inst-detail', role: 'status'}, h('b', {textContent: pick.id}), ...pick.lines.map(t => h('span', {textContent: t}))) : '')
-          : part || ['incident', 'net', 'deploy'].includes(area) ? '' : h('p', {className: 'mp-note', textContent: '이 영역의 실행 인스턴스 수집 근거 없음'}));
+          : part || ['incident', 'net', 'deploy'].includes(area) ? '' : h('p', {className: 'mp-note', textContent: '이 영역의 실행 인스턴스 수집 근거 없음'}),
+        brief ? factList : '');
       return part ? right : h('div', {className: 'mp-infra'}, left, right);
     },
     items(d, o, src) {

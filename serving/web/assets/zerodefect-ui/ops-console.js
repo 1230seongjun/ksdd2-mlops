@@ -1,6 +1,6 @@
 // OPS 통합 관제 (관리자 상시 표시용). 상태 판정은 ops-state.js 한 곳에서 하고 여기서는 그리기만 한다. 쓰기 요청 없음.
 // 색: 정상은 무채색(종합 정상만 초록), 노랑 = 주의, 빨강 = 장애. 제품 불량은 상태색을 쓰지 않고 글자와 숫자로 적는다.
-// 상시 표시 화면이라 이동 링크 · 팝업 · 선택 단추를 두지 않는다. 공용 검사 셀 그림은 noc.js 의 것을 그대로 쓴다.
+// 상시 표시 화면이라 이동 링크 · 팝업을 두지 않는다. 누를 것은 전체 화면과 현재 이슈 더 보기(전체 화면에서는 없음)뿐이다. 공용 검사 셀 그림은 noc.js 의 것을 그대로 쓴다.
 // 못 읽은 값은 0 이 아니라 '확인 불가', 조회가 실패하면 마지막 값에 '이전 값'을 붙인다. 사용자 · 계정 정보는 표시하지 않는다.
 (() => {
   const P = window.ZeroDefectMonitorPanels, V = window.ZeroDefectInfraView, S = window.ZeroDefectOpsState;
@@ -12,6 +12,8 @@
   const empty = o => h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state === 'failed' ? 'failed' : 'loading']});
   const old = (o, k) => ['failed', 'stale'].includes(o._states?.[k]);
   const judge = (d, o) => S.judge(d, {states: o._states, errors: o._errors, at: o._at}, issues(d));
+  // 이슈 제목이 대상 이름으로 시작하면 이름을 두 번 쓰지 않는다
+  const headline = (x, sep) => x.what.toLowerCase().startsWith(x.where.toLowerCase()) ? x.what : `${x.where}${sep}${x.what}`;
   const JUDGE = ['overview', 'incidents', 'k8s', 'lines', 'ops'];
   // 바뀐 숫자와 막대는 이전 값에서 이어 움직인다 (motion.js). 막대는 전체 값이 있는 비율에만 둔다
   const roll = (node, key, text) => M?.count ? M.count(node, `ops.${key}`, text) : Object.assign(node, {textContent: text});
@@ -25,7 +27,7 @@
       const gone = ['expired', 'offline', 'loading'].includes(r.state), v = (key, text) => [text, gone || old(o, key) ? '이전 값' : ''].filter(Boolean).join(' · ');
       const top = r.problems.find(x => x.sev === 'fault') || r.problems[0];
       const why = r.state === 'expired' ? '다시 로그인해야 최신 상태를 볼 수 있습니다' : r.state === 'offline' ? `${r.confirmed ? '마지막으로 확인한 상태는 장애 · ' : ''}서버 응답 없음`
-        : r.state === 'loading' ? '첫 조회 중' : r.state === 'idle' ? '검사 시스템 정상 · 모든 라인 계획 정지' : top ? `${top.where} ${top.what}${r.problems.length > 1 ? ` 외 ${r.problems.length - 1}건` : ''}`
+        : r.state === 'loading' ? '첫 조회 중' : r.state === 'idle' ? '검사 시스템 정상 · 모든 라인 계획 정지' : top ? `${headline(top, ' ')}${r.problems.length > 1 ? ` 외 ${r.problems.length - 1}건` : ''}`
         : r.blind.length ? `최신이 아님: ${r.blind.join(', ')}` : '예정 라인 수신과 검사 처리 정상';
       // 네 조회가 모두 성공했을 때의 시각 중 가장 오래된 것. 하나라도 못 받았으면 받은 것 중 마지막
       const times = ['overview', 'lines', 'incidents', 'ops'].map(key => o._at?.[key]).filter(Boolean), base = times.length === 4 ? Math.min(...times) : r.link.at;
@@ -41,19 +43,20 @@
         kpi('검사 소요 시간', !k ? NO : k.e2e_p95_seconds == null ? '완료 없음' : secs(k.e2e_p95_seconds), k ? v('overview', '') : '처리 지표 없음', '', 'time', `접수부터 완료까지 · 최근 ${k?.window_minutes ?? 5}분 검사의 95%가 이 시간 안에 끝남 (p95)`));
     }});
 
-  // ---------------------------------------------------------------- ② 주요 이슈: 확인된 시스템 문제만. 제품 불량은 넣지 않는다
-  P.register('ops.focus', {title: '주요 이슈', needs: JUDGE,
+  // ---------------------------------------------------------------- ② 현재 이슈: 확인된 시스템 문제만. 제품 불량은 넣지 않는다
+  P.register('ops.focus', {title: '현재 이슈', needs: JUDGE,
     draw(root, d, o) {
-      const r = judge(d, o), F = firingAlerts(d), max = document.documentElement.hasAttribute('data-ops-full') ? 3 : 4, gone = ['expired', 'offline'].includes(r.state);
+      const r = judge(d, o), F = firingAlerts(d), full = document.documentElement.hasAttribute('data-ops-full'), MAX = 3, max = !full && o.open ? Infinity : MAX, gone = ['expired', 'offline'].includes(r.state);
       // 경보 건수는 인프라 화면의 활성 경보와 같은 원천이다. 가동 계획 미확인 같은 OPS 판정 사유는 여기에 더하지 않는다
       const sum = r.state === 'loading' ? '확인 중' : `이슈 ${r.problems.length}건 · 활성 경보 ${F.known && !old(o, 'overview') ? `${F.list.length}건` : NO}`;
       const miss = gone ? `최신 상태를 확인할 수 없습니다.${r.problems.length ? ' 아래는 마지막으로 확인한 이슈입니다.' : ''}` : r.blind.length ? `조회가 최신이 아님: ${r.blind.join(', ')}` : '';
       const when = x => x.kind === '라인' && !x.plan && x.heartbeat != null ? `상태 보고는 ${x.heartbeat ? '정상' : '끊김'}` : '';
       return h('div', {}, h('p', {className: 'ops-count', textContent: sum}), miss ? h('p', {className: 'ops-clear', 'data-state': 'warn', textContent: miss}) : '',
-        r.problems.length ? h('ul', {className: 'ops-issues'}, r.problems.slice(0, max).map(x => h('li', {'data-state': x.sev}, h('b', {textContent: x.sev === 'fault' ? '장애' : x.sev === 'warn' ? '주의' : '정보'}), h('strong', {textContent: `${x.where} · ${x.what}`}),
+        r.problems.length ? h('ul', {className: 'ops-issues', 'data-open': String(!full && !!o.open)}, r.problems.slice(0, max).map(x => h('li', {'data-state': x.sev}, h('b', {textContent: x.sev === 'fault' ? '장애' : x.sev === 'warn' ? '주의' : '정보'}), h('strong', {textContent: headline(x, ' · ')}),
           h('span', {textContent: [x.at ? `${clock(x.at, false)}부터 ${span(ageOf(x.at))}` : '발생 시각 미확인', x.now, when(x), x.guess ? `추정: ${x.guess}` : ''].filter(Boolean).join(' · ')}))))
           : miss || r.state === 'loading' ? '' : h('p', {className: 'ops-clear', textContent: '확인할 이슈 없음'}),
-        r.problems.length > max ? h('p', {className: 'ops-more', textContent: `전체 ${r.problems.length}건 중 ${r.problems.length - max}건 더 있음`}) : '');
+        full ? r.problems.length > max ? h('p', {className: 'ops-more', textContent: `전체 ${r.problems.length}건 중 ${r.problems.length - max}건 더 있음`}) : ''
+          : r.problems.length > MAX ? h('button', {type: 'button', className: 'ops-more iv-fold-more', 'data-anchor': 'issues.toggle', 'aria-expanded': String(!!o.open), textContent: o.open ? '접기' : `외 ${r.problems.length - MAX}건 더 보기`, onclick: () => o._set({open: !o.open})}) : '');
     }});
 
   // ---------------------------------------------------------------- ③ 라인 타일
@@ -113,8 +116,8 @@
       const r = d.resources, nets = [...Object.values(r?.traffic?.nodes || {}), ...(r?.traffic?.nodes ? [] : (r?.pod_network?.interfaces || []).filter(i => i.scope === 'external'))].filter(x => x.rx_bps != null && x.tx_bps != null), sum = f => nets.reduce((n, x) => n + x[f], 0);
       const kube = (name, value, sub, state, ratio) => dev ? cell(name, '해당 없음', '', 'none') : k8sOn(K) ? cell(name, value, late('k8s', sub), state, ratio) : cell(name, K ? '조회 실패' : gap('k8s'), K?.reason || 'Kubernetes', 'unknown');
       return h('ul', {className: 'ops-infra'},
-        core.length ? cell('핵심 검사 서비스', `${up} / ${core.length} 응답`, late('overview', down.length ? `응답 없음: ${down.map(t => t.job).join(', ')}` : up < core.length ? '일부 확인 전' : ''), down.length ? 'warn' : up < core.length ? 'unknown' : 'good', up / core.length) : cell('핵심 검사 서비스', gap('overview'), '', 'unknown'),
-        kube('Kubernetes 노드', `${ready} / ${nodes.length} Ready`, ready < nodes.length ? `응답 없음: ${nodes.filter(n => !n.ready).map(n => n.name).join(', ')}` : '', ready < nodes.length ? 'warn' : 'good', ready / nodes.length),
+        core.length ? cell('핵심 검사 서비스', `${up} / ${core.length} 응답`, late('overview', down.length ? `응답 없음: ${[...new Set(down.map(t => t.job))].join(', ')}` : up < core.length ? '일부 확인 전' : ''), down.length ? 'warn' : up < core.length ? 'unknown' : 'good', up / core.length) : cell('핵심 검사 서비스', gap('overview'), '', 'unknown'),
+        kube('Kubernetes 노드', `${ready} / ${nodes.length} Ready`, ready < nodes.length ? `응답 없음: ${nodes.filter(n => !n.ready).map(n => n.name.split('.')[0]).join(', ')}` : '', ready < nodes.length ? 'warn' : 'good', ready / nodes.length),
         kube('서비스 · 파드', `${have} / ${want} Ready`, have < want ? `미준비: ${ws.filter(w => (w.ready ?? 0) < w.desired).map(w => w.name).join(', ')}` : `서비스 ${ws.length}개`, dead.length || have < want ? 'warn' : 'good', have / want),
         vol ? cell('저장소', `${(q * 100).toFixed(q < .1 ? 1 : 0)}% 사용`, late('resources', vol.name), q > .9 ? 'fault' : q > .8 ? 'warn' : 'good', q) : cell('저장소', gap('resources'), '사용량', 'unknown'),
         nets.length ? cell('네트워크', `↓ ${bps(sum('rx_bps'))}`, late('resources', `↑ ${bps(sum('tx_bps'))}`), 'net') : cell('네트워크', gap('resources'), '트래픽', 'unknown'));
