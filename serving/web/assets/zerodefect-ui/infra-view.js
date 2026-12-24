@@ -7,7 +7,6 @@
   const {h, k8sOn, bytes, bps, fmtAgo, fmtTime, STAGE_ST, STATE_TEXT} = P.kit;
   const NA = '미수집';
   const STATE = {ok: '정상', warn: '확인 필요', fault: '장애', neutral: NA, off: '해당 없음'};
-  // 구역 · 공정 단계 아이콘 (24px 선). 항상 글자와 함께 쓴다
   const GLYPH = {sum: 'M3 12h4l3-7 4 14 3-7h4', node: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z', svc: 'm12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9', pipe: 'M3 3h7v7H3zM14 14h7v7h-7zM6.5 10v7.5H14M10 6.5h7.5V14',
     store: 'M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0', incident: 'M4 5h16v16H4zM8 3v4M16 3v4M4 10h16M8 14h8M8 17h5', alert: 'M12 4 2.5 20h19ZM12 10v4M12 17h.01',
     intake: 'm8 7-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14', outbox: 'M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0', publisher: 'M21 3 3 10.5l7 3.5 3.5 7ZM10 14 21 3', queue: 'M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z', consumer: 'm12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9',
@@ -28,7 +27,6 @@
     ? 'DEV는 Podman 환경이라 Kubernetes 노드 · 파드가 없습니다.' : `Kubernetes를 읽지 못했습니다${d.k8s.reason ? ` · ${d.k8s.reason}` : ''}`) : null;
   const waiting = o => h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state === 'ok' ? 'loading' : o._state]});
 
-  // ---------------------------------------------------------------- 현재 이슈 (인프라 요약 · OPS 공용)
   // now = 관측한 사실, guess = 서버가 추정이라고 표시한 값 또는 배치로 계산한 추정. 근거가 없으면 비워 둔다
   function issues(d) {
     const out = [], ov = d.overview, open = d.incidents?.incidents || [], covered = new Set(open.flatMap(i => i.rules || []));
@@ -61,7 +59,6 @@
   const blind = (d, o) => [['overview', '파이프라인 · 경보', d.overview?.prometheus?.source?.status !== 'ok'], ['incidents', '장애 기록', !d.incidents], ['k8s', 'Kubernetes', d.k8s && !['ok', 'partial', 'disconnected'].includes(d.k8s.status)]]
     .filter(([k, , bad]) => bad || ['failed', 'stale'].includes(o._states?.[k])).map(([, name]) => name);
 
-  // 평소에는 한 줄(건수 + 가장 급한 것 하나)로 접어 두고, 누르면 아래로 펼친다. 조회 실패 안내는 접혀 있어도 보인다
   const SEV = {fault: '심각', warn: '경고', neutral: '정보'};
   // 장애 기록 · 경보가 없어도 서버가 장애 · 지연으로 판정한 검사 단계. 이미 기록 · 경보로 보이는 단계는 다시 세지 않는다 (경고 경보뿐인데 단계는 장애면 보인다).
   // '지표 없음'은 멈췄다는 근거가 아니라 넣지 않는다. OPS 는 ops-state.js 가 단계를 따로 판정하므로 공용 issues() 에 섞지 않는다
@@ -77,7 +74,7 @@
     draw(root, d, o) {
       if (o._state === 'loading' && !d.overview) return waiting(o);
       const rank = Object.keys(SEV), list = [...issues(d), ...stoppedStages(d)].sort((a, b) => rank.indexOf(a.sev) - rank.indexOf(b.sev)), miss = blind(d, o), open = !!o.open && list.length > 0, toggle = () => o._set({open: !open});
-      const head = root.parentElement.querySelector('.mp-head'); head.onclick = list.length ? toggle : null; head.dataset.fold = String(list.length > 0);   // 제목을 눌러도 펼쳐진다
+      const head = root.parentElement.querySelector('.mp-head'); head.onclick = list.length ? toggle : null; head.dataset.fold = String(list.length > 0);
       return h('div', {},
         list.length ? h('button', {type: 'button', className: 'iv-fold', 'data-anchor': 'issues.toggle', 'aria-expanded': String(open), onclick: toggle},
           h('span', {className: 'iv-fold-count'}, Object.keys(SEV).map(s => [s, list.filter(x => x.sev === s).length]).filter(([, n]) => n).map(([s, n]) => pill(s, `${SEV[s]} ${n}건`))),
@@ -92,7 +89,6 @@
           : list.length || miss.length ? '' : h('p', {className: 'iv-clear'}, pill('ok', '이슈 없음'), h('small', {textContent: ` 장애 기록 · 경보 · 검사 단계${k8sOn(d.k8s) ? ' · 노드 · 파드' : ''} 기준`})));
     }});
 
-  // ---------------------------------------------------------------- 노드
   P.register('infra.nodes', {title: '노드', needs: ['k8s', 'resources', 'overview', 'resilience'],
     draw(root, d, o) {
       if (!d.k8s && o._state === 'loading') return waiting(o);
@@ -107,7 +103,6 @@
       return h('div', {}, table('노드 목록', ['노드', '상태', 'CPU 사용', '메모리 사용', `파드 (${k.namespace || '조회 범위'})`, '네트워크', '이 노드를 잃으면 (추정)'], rows),
         note(`Ready는 kubelet 응답 상태이며 서비스 가용성과 다릅니다. 추정 칸은 지금 파드 배치와 자원 요청량으로 계산했고, 다른 네임스페이스의 파드는 빠져 있습니다.${d.resources?.usage?.status === 'ok' ? '' : ` 사용량 미수집${d.resources?.usage?.reason ? ` · ${d.resources.usage.reason}` : ''}.`}`));
     }});
-  // Kubernetes 가 없는 환경: Prometheus 수집 대상(프로세스) 목록
   function targets(d) {
     const pr = d.overview?.prometheus, xs = pr?.targets || [];
     if (!xs.length) return note('Prometheus 수집 대상도 확인하지 못했습니다.', true);
@@ -116,7 +111,6 @@
       cpu[t.job] == null ? NA : `${num(cpu[t.job] * 1000, 0)}m`, mem[t.job] == null ? NA : bytes(mem[t.job]), t.last_scrape ? since(t.last_scrape) : NA]})));
   }
 
-  // ---------------------------------------------------------------- 서비스 · 파드
   P.register('infra.workloads', {title: '서비스와 파드', needs: ['k8s', 'overview'],
     draw(root, d, o) {
       if (!d.k8s && o._state === 'loading') return waiting(o);
@@ -160,7 +154,6 @@
         note(`상태는 Prometheus 응답 여부${K ? '와 준비된 파드 수' : ''}, 단계 판단은 서버 규칙 기준입니다. 비율과 p95는 최근 5분 값입니다.`));
     }});
 
-  // ---------------------------------------------------------------- 저장소 · 네트워크
   P.register('infra.storage', {title: '저장소', needs: ['k8s', 'resources', 'overview'],
     draw(root, d, o) {
       if (!d.resources) return waiting(o);
@@ -183,7 +176,6 @@
         !nodes.length && !ifs.length ? note(`트래픽 미수집${r.traffic?.reason ? ` · ${r.traffic.reason}` : ''}`) : '', hb ? '' : note('서비스 사이 통신(Hubble)은 수집하지 않습니다. 전송량이 0이어도 연결 장애라는 뜻은 아닙니다.'));
     }});
 
-  // ---------------------------------------------------------------- 이벤트 · 수집 범위
   P.register('infra.events', {title: '최근 이벤트', needs: ['k8s', 'resilience', 'recent', 'overview'],
     draw(root, d, o) {
       const ev = [];

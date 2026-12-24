@@ -12,15 +12,12 @@
   const empty = o => h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state === 'failed' ? 'failed' : 'loading']});
   const old = (o, k) => ['failed', 'stale'].includes(o._states?.[k]);
   const judge = (d, o) => S.judge(d, {states: o._states, errors: o._errors, at: o._at}, issues(d));
-  // 이슈 제목이 대상 이름으로 시작하면 이름을 두 번 쓰지 않는다
   const headline = (x, sep) => x.what.toLowerCase().startsWith(x.where.toLowerCase()) ? x.what : `${x.where}${sep}${x.what}`;
   const JUDGE = ['overview', 'incidents', 'k8s', 'lines', 'ops'];
-  // 바뀐 숫자와 막대는 이전 값에서 이어 움직인다 (motion.js). 막대는 전체 값이 있는 비율에만 둔다
   const roll = (node, key, text) => M?.count ? M.count(node, `ops.${key}`, text) : Object.assign(node, {textContent: text});
   const meter = (key, ratio) => { if (ratio == null || !Number.isFinite(ratio)) return ''; const i = h('i'); M?.fill ? M.fill(i, `ops.bar.${key}`, ratio) : i.style.transform = `scaleX(${ratio})`; return h('span', {className: 'ops-bar', 'aria-hidden': 'true'}, i); };
   const lineName = code => String(code || '라인 미확인').replace(/^line-/, 'Line-');
 
-  // ---------------------------------------------------------------- ① 종합 상태
   P.register('ops.status', {title: '종합 상태', needs: JUDGE,
     draw(root, d, o) {
       const r = judge(d, o), L = r.lines, w = d.ops?.pending, F = firingAlerts(d), k = d.overview?.pipeline?.status === 'ok' ? d.overview.pipeline.kpis : null;
@@ -59,7 +56,6 @@
           : r.problems.length > MAX ? h('button', {type: 'button', className: 'ops-more iv-fold-more', 'data-anchor': 'issues.toggle', 'aria-expanded': String(!!o.open), textContent: o.open ? '접기' : `외 ${r.problems.length - MAX}건 더 보기`, onclick: () => o._set({open: !o.open})}) : '');
     }});
 
-  // ---------------------------------------------------------------- ③ 라인 타일
   const SUPPLY = {receiving: ['', '수신 중'], starting: ['', '수신 시작'], waiting_input: ['', '투입 대기'], lost: ['warn', '수신 끊김'], planned_stop: ['off', '계획 정지'], unknown: ['unknown', NO]};
   P.register('ops.lines', {title: '생산라인 · 공용 검사 셀', needs: ['lines'],
     draw(root, d, o) {
@@ -76,7 +72,6 @@
             why ? h('small', {textContent: why}) : '')); })));
     }});
 
-  // ---------------------------------------------------------------- ④ 공용 검사 셀 아래 한 줄: 무엇을 재생하는지, 어느 단계에서 막혔는지
   const ORDER = [['intake', '접수 API'], ['outbox', 'DB · Outbox'], ['publisher', 'Publisher'], ['queue', 'RabbitMQ'], ['consumer', 'Consumer'], ['model', 'Model Server'], ['result', '결과 저장']];
   P.register('ops.flow', {title: '검사 셀 상태', needs: JUDGE,
     draw(root, d, o) {
@@ -89,7 +84,6 @@
       return h('p', {className: 'ops-caption', 'data-state': stop ? 'fault' : text ? 'warn' : null, hidden: !text, textContent: text});
     }});
 
-  // ---------------------------------------------------------------- ⑤ 추세 (서버에 저장된 최근 1시간)
   P.register('ops.trend', {title: '최근 1시간 추세', needs: ['trend', 'metrics'], fluid: true,
     draw(root, d, o) {
       const t = d.trend, ok = t?.status === 'ok' && t.points, pts = ok ? t.points.map(p => ({...p, at: p.at * 1000})) : [], W = root.clientWidth || 1200, cols = W > 900 ? 4 : W > 480 ? 2 : 1, w = Math.round((W - (cols - 1) * 20) / cols);
@@ -123,7 +117,6 @@
         nets.length ? cell('네트워크', `↓ ${bps(sum('rx_bps'))}`, late('resources', `↑ ${bps(sum('tx_bps'))}`), 'net') : cell('네트워크', gap('resources'), '트래픽', 'unknown'));
     }});
 
-  // ---------------------------------------------------------------- ⑤ 운영 이벤트: 발생과 해소를 한 줄로 묶는다. 서버 기록만
   const RUN = {queued: '대기', running: '진행 중', stopping: '중지 중', succeeded: '성공', failed: '실패', skipped: '건너뜀', cancelled: '중지', busy: '서버 사용 중'}, MODEL = {anomaly: '이상 탐지', classifier: '결함 분류'};
   const ROLL = {canary: '승격 시험 중', promoted: '승격', aborted: '승격 취소', rolled_back: '되돌림'};
   P.register('ops.events', {title: '최근 운영 이벤트', needs: ['recent', 'ops', 'lines', 'retrain'],
@@ -140,7 +133,6 @@
           : h('p', {className: 'noc-note', textContent: o._state === 'loading' ? '불러오는 중' : o._state === 'failed' ? '이벤트를 읽지 못했습니다.' : '최근 이벤트 없음'}));
     }});
 
-  // ---------------------------------------------------------------- 모델 · 재학습 · 자동화: 한 줄 요약, 상세는 각 메뉴에서
   P.register('ops.ml', {title: '모델 · 운영 상태', needs: ['training', 'trainingJobs', 'retrain', 'automation', 'k8s'],
     draw(root, d, o) {
       if (k8sOn(d.k8s) && !o.k8s) queueMicrotask(() => o._set({k8s: true}));

@@ -40,7 +40,6 @@
     const inScope = x => S.line === 'all' || x.line === S.line, scope = () => (S.lines?.lines || []).filter(inScope);
     const nameOf = code => S.lines?.lines.find(l => l.line === code)?.name || code || '라인 미확인', scopeName = () => S.line === 'all' ? S.lines?.role === 'worker' ? '배정 라인' : '전체 라인' : nameOf(S.line);
 
-    // ------------------------------------------------------------ 현재 이슈: 인프라 모니터링과 같은 모양 (평소 한 줄, 누르면 펼침). 선택과 무관하게 모든 라인
     const SEV = {fault: '심각', warn: '경고'}, pill = (st, text) => h('span', {className: 'noc-pill', 'data-state': st}, h('i'), text);
     const pickLine = code => ctx.tabs?.querySelector(`[data-line="${CSS.escape(code)}"]`);
     function lineIssues() {
@@ -77,7 +76,6 @@
       if (had) focus.querySelector(`[data-key="${had}"]`)?.focus({preventScroll: true});
     }
 
-    // ------------------------------------------------------------ 라인 비교 표 (순서 = 서버의 라인 순서, 값이 바뀌어도 행은 움직이지 않는다)
     const domain = m => { const b = m.trend.bucket_minutes * 6e4, gen = Date.parse(m.generated_at); return {b, start: Math.floor((gen - m.trend.minutes * 6e4) / b) * b, end: Math.floor(gen / b) * b, gen}; };
     function buckets(m, pick) {
       const {b, start, end, gen} = domain(m), out = [];
@@ -99,7 +97,7 @@
       if (!ls.length) { if (!same(table, 'empty')) table.replaceChildren(h('p', {className: 'plv-empty', textContent: S.lines?.role === 'worker' ? '배정된 생산라인이 없습니다. 관리자에게 라인 배정을 요청하세요.' : '등록된 활성 생산라인이 없습니다.'})); return; }
       tableSub.textContent = S.sim ? '시연 · 가상 값' : `검사 · 불량 ${w}분 / 대기 전체 미해결`;
       if (same(table, ls, S.line, m?.generated_at, M.hourState, !!S.sim)) return;
-      const rows = m ? ls.map(l => buckets(m, p => p.line === l.line)) : [], top = Math.max(1, ...rows.flat().map(x => x.total));   // 모든 라인이 같은 척도
+      const rows = m ? ls.map(l => buckets(m, p => p.line === l.line)) : [], top = Math.max(1, ...rows.flat().map(x => x.total));
       ages = [];
       table.replaceChildren(h('table', {className: 'plv-table'}, h('thead', {}, h('tr', {}, ['라인', '수신 상태', '마지막 수신', `검사 · ${w}분`, `불량 · ${w}분`, '판정 대기', '검사 추이 · 1시간'].map((t, i) => h('th', {scope: 'col', className: i > 2 && i < 6 ? 'num' : '', textContent: t})))),
         h('tbody', {}, ls.map((l, i) => {
@@ -113,7 +111,6 @@
         }))));
     }
 
-    // ------------------------------------------------------------ 최근 1시간 추이: 단위마다 축을 나눈다
     const nice = (max, min) => { const half = Math.max(min / 2, max / 2), p = 10 ** Math.floor(Math.log10(half)), s = (p >= 10 ? [1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10] : [1, 2, 3, 4, 5, 10]).find(k => k * p >= half - 1e-9) * p; return Math.max(1, s) * 2; };
     function drawTrend() {
       trendSub.textContent = `${scopeName()} · 5분 구간`;
@@ -142,7 +139,6 @@
     }
     new ResizeObserver(() => { if (S.on) drawTrend(); }).observe(plot);
 
-    // ------------------------------------------------------------ 불량 원인 분석: 지난 24시간에서 평소를 벗어난 시간을 찾고, 그 시간의 유형 · 위치 · 다른 라인을 평소와 견준다
     // 저장된 기록에서 계산한 값과 '먼저 볼 곳'(추정)을 나눈다. 원인을 확정하지 않는다
     const HOUR = 36e5, N = {pick: null, key: '', at: 0, now: null, base: null, failed: false, seq: 0};
     const query = extra => { const q = new URLSearchParams({source: 'line', ...extra}); if (S.line !== 'all') q.set('line', S.line); return `/api/inference/history?${q}`; };
@@ -152,7 +148,6 @@
       for (const p of m.trend.points) if (line === 'all' || p.line === line) { const t = Math.floor(Date.parse(p.at) / HOUR) * HOUR, x = by.get(t) || {total: 0, defect: 0}; x.total += p.total; x.defect += p.defect; by.set(t, x); }
       return Array.from({length: 24}, (_, i) => { const t = end - (23 - i) * HOUR; return {t, total: 0, defect: 0, ...by.get(t)}; });
     }
-    // 라인마다 자기 평소와 견준다. 고르지 않았으면 가장 최근에 벗어난 시간을 보여 준다
     function analyse() {
       const codes = [...new Set([...(S.lines?.lines || []).map(l => l.line), ...M.day.trend.points.map(p => p.line)])], per = new Map(codes.map(c => [c, A.control(dayRows(c))]));
       const events = [...per].flatMap(([line, c]) => c.rows.filter(x => x.out).map(x => ({line, t: x.t, rate: x.defect / x.total, usual: c.p, defect: x.defect, total: x.total}))).sort((a, b) => b.t - a.t || b.defect / b.total - a.defect / a.total);
@@ -276,7 +271,6 @@
 
     const draw = () => { if (!S.on) return; drawFocus(); drawTable(); drawTrend(); drawAnalysis(); drawPending(); };
     return {node,
-      // 화면이 보일 때만 조회한다
       show(on) {
         if (S.on === on) return; S.on = on;
         if (on) watches = [P.watch('metrics', {line: 'all', trendMinutes: 60}, (d, st) => { M.hour = d; M.hourState = st; draw(); }), P.watch('metricsDay', {}, (d, st) => { M.day = d; M.dayState = st; draw(); })];
