@@ -1,0 +1,8 @@
+# 서버 상태 수집기(node-exporter)는 서버의 9100 포트를 써서 클러스터에 한 벌만 뜬다 (stage 에 있음)
+# prod Prometheus 가 같은 이름으로 그 값을 읽게 stage 쪽 주소로 이어 준다. 새로 뜨는 파드는 없다
+apiVersion: v1
+kind: Service
+metadata: {name: node-exporter}
+spec:
+  type: ExternalName
+  externalName: node-exporter.stage.svc.cluster.local

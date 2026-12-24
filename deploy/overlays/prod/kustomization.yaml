@@ -8,6 +8,7 @@ resources:
   - ingress.yaml
   - ksdd2-secret.sealed.yaml
   - cluster-read.yaml
+  - node-exporter.yaml
 # stage 와 같은 기능. GPU 가 1대라 llm · trainer 는 prod 에서만 켠다 (stage 는 0대)
 components:
   - ../../features/security
@@ -28,6 +29,20 @@ images:
     newTag: "d2ec9e30f410"
 
 patches:
+  # Grafana Live 는 접속 주소와 ROOT_URL 이 다르면 403 으로 거절한다 (base 값은 DEV 주소)
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: grafana
+      spec:
+        template:
+          spec:
+            containers:
+              - name: grafana
+                env:
+                  - name: GF_SERVER_ROOT_URL
+                    value: https://prod.zerodefect.bond/grafana/
   # 네트워크 정책을 처음 넣을 때 모두 한 번에 적용한다. 일부만 먼저(순서 -1) 들어가면 MLflow 가 DB 에 못 붙고,
   # 모델 서버가 MLflow 를 기다리느라 배포가 멈춘다
   - target: {kind: NetworkPolicy}
