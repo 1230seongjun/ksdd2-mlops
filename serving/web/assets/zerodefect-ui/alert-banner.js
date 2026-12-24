@@ -76,44 +76,102 @@
       if (host.parentNode !== parent) parent.append(host);
       return host;
     }
-    function show({ level = "info", title, text: body, action, simulated = false }) {
-      attach();
-      const toast = document.createElement("div");
-      toast.className = "zd-toast";
-      toast.dataset.level = level;
-      const content = document.createElement("div");
-      const head = document.createElement("b");
-      head.textContent = (simulated ? "[시연] " : "") + title;
-      const p = document.createElement("p");
-      p.textContent = body;
-      content.append(head, p);
-      if (action) {
-        const go = document.createElement("button");
-        go.type = "button";
-        go.className = "secondary zd-toast-action";
-        go.textContent = action.label;
-        go.addEventListener("click", () => { dismiss(toast); action.run(); });
-        content.append(go);
-      }
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "zd-toast-close";
-      close.textContent = "×";
-      close.setAttribute("aria-label", "알림 닫기");
-      close.addEventListener("click", () => dismiss(toast));
-      toast.append(content, close);
-      const stack = host.querySelector(".zd-alert-stack");
-      stack ? stack.after(toast) : host.prepend(toast);
-      for (const old of [...host.querySelectorAll(".zd-toast")].slice(3)) old.remove();
-      let timer;
-      const arm = () => { clearTimeout(timer); timer = setTimeout(() => dismiss(toast), 6000); };
-      toast.addEventListener("mouseenter", () => clearTimeout(timer));
-      toast.addEventListener("mouseleave", arm);
-      toast.addEventListener("focusin", () => clearTimeout(timer));
-      toast.addEventListener("focusout", event => { if (!toast.contains(event.relatedTarget)) arm(); });
-      arm();
-      return toast;
+    // 같은 제목의 안내는 카드 한 장에 쌓는다
+    const cards = new Map();
+    function button(className, label, run) {
+      const node = document.createElement("button");
+      node.type = "button";
+      node.className = className;
+      node.textContent = label;
+      node.addEventListener("click", run);
+      return node;
     }
+    function create(key) {
+      const box = document.createElement("div");
+      box.className = "zd-toast";
+      const card = { box, items: [], expanded: false, timer: 0 };
+      card.close = () => { clearTimeout(card.timer); if (cards.get(key) === card) cards.delete(key); dismiss(box); };
+      card.arm = () => { clearTimeout(card.timer); if (!card.expanded) card.timer = setTimeout(card.close, 6000); };
+      box.addEventListener("mouseenter", () => clearTimeout(card.timer));
+      box.addEventListener("mouseleave", card.arm);
+      box.addEventListener("focusin", () => clearTimeout(card.timer));
+      box.addEventListener("focusout", event => { if (!box.contains(event.relatedTarget)) card.arm(); });
+      box.addEventListener("keydown", event => { if (event.key === "Escape" && card.items.length > 1) { event.stopPropagation(); event.preventDefault(); card.close(); } });
+      cards.set(key, card);
+      const stack = host.querySelector(".zd-alert-stack:not(.zd-toast)");
+      stack ? stack.after(box) : host.prepend(box);
+      for (const old of [...cards.values()].slice(0, -3)) old.close();
+      return card;
+    }
+    function draw(card) {
+      const { box, items } = card, [recent] = items;
+      const focused = box.contains(document.activeElement) ? document.activeElement.dataset.part : null;
+      const scroll = box.querySelector(".zd-stack-list")?.scrollTop ?? 0;
+      const close = button("zd-toast-close", "×", card.close);
+      close.dataset.part = "close";
+      close.setAttribute("aria-label", "알림 닫기");
+      box.dataset.level = recent.level;
+      box.classList.toggle("zd-alert-stack", items.length > 1);
+      if (items.length === 1) {
+        const content = document.createElement("div"), head = document.createElement("b"), p = document.createElement("p");
+        head.textContent = recent.title;
+        p.textContent = recent.text;
+        content.append(head, p);
+        if (recent.action) {
+          const go = button("secondary zd-toast-action", recent.action.label, () => { card.close(); recent.action.run(); });
+          go.dataset.part = recent.id;
+          content.append(go);
+        }
+        box.replaceChildren(content, close);
+      } else {
+        const head = document.createElement("div"), title = document.createElement("b"), more = document.createElement("span");
+        const latest = document.createElement("p"), list = document.createElement("ol");
+        head.className = "zd-stack-head";
+        more.className = "zd-stack-more";
+        latest.className = "zd-stack-latest";
+        list.className = "zd-stack-list";
+        const toggle = button("zd-stack-toggle", "", () => { card.expanded = !card.expanded; expand(); card.arm(); });
+        const expand = () => {
+          list.hidden = !card.expanded;
+          latest.hidden = card.expanded;
+          toggle.setAttribute("aria-expanded", String(card.expanded));
+          more.textContent = card.expanded ? MESSAGES.collapse : MESSAGES.expand;
+        };
+        toggle.dataset.part = "toggle";
+        title.textContent = `${recent.title} ${items.length}건`;
+        toggle.append(title, more);
+        head.append(toggle, close);
+        latest.textContent = `${clock(recent.at)} · ${recent.brief}`;
+        list.append(...items.map(item => {
+          const row = document.createElement("li"), message = document.createElement("span"), time = document.createElement("small");
+          const line = item.action ? button("", "", () => { card.close(); item.action.run(); }) : document.createElement("div");
+          message.textContent = item.brief;
+          time.textContent = clock(item.at);
+          line.append(message, time);
+          if (item.action) { line.dataset.part = item.id; line.setAttribute("aria-label", `${item.brief} ${time.textContent}, ${item.action.label}`); }
+          row.append(line);
+          return row;
+        }));
+        expand();
+        box.replaceChildren(head, latest, list);
+        list.scrollTop = scroll;
+      }
+      if (focused) (box.querySelector(`[data-part="${focused}"]`) ?? close).focus({ preventScroll: true });
+    }
+    let serial = 0;
+    function show({ level = "info", title, text: body, brief = body, action, simulated = false }) {
+      attach();
+      const name = (simulated ? "[시연] " : "") + title;
+      const card = cards.get(name) ?? create(name);
+      card.items.unshift({ id: `item-${++serial}`, level, title: name, text: body, brief, action, at: Date.now() });
+      card.items.length = Math.min(card.items.length, 50);
+      draw(card);
+      if (!card.box.matches(":hover, :focus-within")) card.arm();
+      return card.box;
+    }
+    const logout = document.getElementById("logout-button");
+    if (logout) new MutationObserver(() => { if (logout.hidden) for (const card of [...cards.values()]) card.close(); })
+      .observe(logout, { attributes: true, attributeFilter: ["hidden"] });
     return { show, attach };
   })();
 

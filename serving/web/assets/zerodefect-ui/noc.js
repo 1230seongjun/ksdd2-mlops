@@ -1091,7 +1091,7 @@
       const ids = new Map((body.incidents || []).map(i => [i.id, i]));
       if (knownOpen) for (const [id, i] of knownOpen) if (!ids.has(id) && !resolvedToast.has(id)) {
         resolvedToast.add(id);
-        window.ZeroDefectToast?.show({level: 'success', title: '장애 해결 기록', text: `${i.title} · 조건 해소가 기록되었습니다. 처리 정상화는 처리량 · Queue 회복으로 따로 확인하세요.`,
+        window.ZeroDefectToast?.show({level: 'success', title: '장애 해결 기록', brief: i.title, text: `${i.title} · 조건 해소가 기록되었습니다. 처리 정상화는 처리량 · Queue 회복으로 따로 확인하세요.`,
           action: {label: '장애 상세', run: () => window.ZeroDefectNav?.go({tab: 'monitor', view: 'incidents', type: 'incident', id: String(id)})}});
       }
       knownOpen = ids;
