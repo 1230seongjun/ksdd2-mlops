@@ -10,6 +10,7 @@ from retrain_common import log, MODELS, now, locked, mlflow_client, aliases, req
 from retrain_canary import check_holdout, compare, passed, read_holdout
 
 CANARY_MINUTES = float(os.getenv("CANARY_MINUTES", "30"))
+FORCE_ENABLED = os.getenv("RETRAIN_FORCE", "off") == "on"   # 강제 시험(시연용): 검증셋에서 운영보다 나빴던 후보도 시험한다
 
 
 def apply_aliases(client, changes):
@@ -87,15 +88,17 @@ def decide_rollout(conn):
         finish_rollout(conn, rollout, False, " · ".join(reasons), result)
         return
     clear_canary(mlflow_client())
+    forced = result.get("forced")
     result.update(verdict="passed", decided_at=now().isoformat())
     conn.execute("UPDATE model_rollouts SET result = %s, reason = %s WHERE id = %s",
-                 (Jsonb(result), "기준 통과 · 운영 반영 대기 (사람이 확인 후 반영)", rollout["id"]))
-    log.info("카나리 기준 통과: 운영 반영 대기")
+                 (Jsonb(result), "강제 시험 끝 · 운영 반영 대기 (검증셋 기준 미달)" if forced else "기준 통과 · 운영 반영 대기 (사람이 확인 후 반영)", rollout["id"]))
+    log.info("카나리 %s: 운영 반영 대기", "강제 시험 끝" if forced else "기준 통과")
 
 
-def candidate_holdout(client, plan):
-    """후보 모델을 학습할 때 남긴 검증셋 점수. 비교할 수 없거나 운영 모델보다 나쁘면 시험을 시작하지 않는다 (나쁜 줄 아는 모델을 라인에 넣지 않게)."""
-    found = {}
+def candidate_holdout(client, plan, force=False):
+    """후보 모델을 학습할 때 남긴 검증셋 점수와 운영보다 나쁜지. 비교할 수 없거나 운영 모델보다 나쁘면 시험을 시작하지 않는다 (나쁜 줄 아는 모델을 라인에 넣지 않게).
+    force 면 나쁜 후보만 통과시킨다. 비교 기록이 없는 후보는 그대로 막는다."""
+    found, worse = {}, False
     for key, name in MODELS.items():
         old, new = plan[key]
         if not new or new == old:
@@ -111,12 +114,17 @@ def candidate_holdout(client, plan):
         if found[key]["champion_version"] != old:
             raise HTTPException(409, f"{label} v{new} 은 지금 운영 모델 v{old} 이 아니라 v{found[key]['champion_version']} 과 비교한 후보입니다. 다시 학습하세요.")
         if reasons := check_holdout(label, key, found[key]):
+            worse = True
+            if force:
+                continue
             raise HTTPException(409, f"{label} v{new} 은 운영 모델보다 나빠 시험하지 않습니다: {' · '.join(reasons)}")
-    return found
+    return found, worse
 
 
-def start_rollout(user_id):
+def start_rollout(user_id, force=False):
     require_enabled()
+    if force and not FORCE_ENABLED:
+        raise HTTPException(403, "이 환경에서는 강제 시험을 쓸 수 없습니다.")
     client = mlflow_client()
     current = aliases(client)
     plan = {}
@@ -127,7 +135,7 @@ def start_rollout(user_id):
         raise HTTPException(409, "운영 모델(@champion)이 없습니다.")
     if all(old == new for old, new in plan.values()):
         raise HTTPException(409, "승격할 후보 모델(@challenger)이 없습니다.")
-    holdout = candidate_holdout(client, plan)
+    holdout, worse = candidate_holdout(client, plan, force)
     with db.connect_db() as conn, conn.transaction():
         locked(conn, wait=True)
         if active_rollout(conn):
@@ -137,7 +145,7 @@ def start_rollout(user_id):
         row = conn.execute(
             "INSERT INTO model_rollouts (status, detector_from, detector_to, classifier_from, classifier_to, decide_at, requested_by, result) "
             "VALUES ('canary', %s, %s, %s, %s, now() + make_interval(secs => %s), %s, %s) RETURNING id",
-            (*plan["detector"], *plan["classifier"], CANARY_MINUTES * 60, user_id, Jsonb({"holdout": holdout})),
+            (*plan["detector"], *plan["classifier"], CANARY_MINUTES * 60, user_id, Jsonb({"holdout": holdout, **({"forced": True} if worse else {})})),
         ).fetchone()
         # 카나리 서버가 볼 별칭. 바뀌지 않는 모델은 운영 버전을 그대로 단다 (분류만 바뀌어도 한 쌍으로 올라가게)
         apply_aliases(client, [(name, "canary", plan[key][1]) for key, name in MODELS.items() if plan[key][1]])
@@ -155,7 +163,7 @@ def settle_rollout(promote, user_id):
         if promote and not passed(rollout):
             raise HTTPException(409, "카나리 판단에서 기준을 통과한 뒤에만 운영에 반영할 수 있습니다.")
         result = rollout["result"] if passed(rollout) else compare(conn, rollout)[0]
-        finish_rollout(conn, rollout, promote, "관리자가 확인 후 운영 반영" if promote else "관리자가 취소", result, user_id)
+        finish_rollout(conn, rollout, promote, ("관리자가 강제로 운영 반영" if (rollout["result"] or {}).get("forced") else "관리자가 확인 후 운영 반영") if promote else "관리자가 취소", result, user_id)
 
 
 def rollback(user_id):

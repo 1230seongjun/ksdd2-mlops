@@ -430,10 +430,11 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
         return facts, notes, title
 
     waiting = (last.get("result") or {}).get("verdict") == "passed"
+    forced = bool((last.get("result") or {}).get("forced"))   # 검증셋에서 막혔는데 관리자가 강제로 시작한 시험
     left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0
     title = "새 모델 운영 반영 대기" if waiting else "새 모델 시험 중"
     add("시험 중인 모델", _pair(last["detector_to"], last["classifier_to"]), "ok", ["deploy.trial"], "시험 서버 1대만 이 모델로 검사")
-    add("시험 비교", "기준 통과. 사람이 운영 반영을 결정할 차례" if waiting else f"판단까지 약 {max(0, left):.0f}분", "ok",
+    add("시험 비교", ("강제 시험 끝 (검증 기준 미달)" if forced else "기준 통과") + ". 사람이 운영 반영을 결정할 차례" if waiting else f"판단까지 약 {max(0, left):.0f}분", "warn" if forced else "ok",
         ["train.deploy"] if waiting else ["deploy.trial"], "기준을 통과해도 자동으로 바뀌지 않음")
     if live:
         result, reasons = live
@@ -447,8 +448,10 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
             change = test["defect_rate"] - stable["defect_rate"]
             add("불량 판정 비율 차이", f"{change * 100:+.1f}%p (시험 {test['defect_rate'] * 100:.1f}% · 운영 {stable['defect_rate'] * 100:.1f}%)", "ok",
                 ["deploy.trial"], "라인 검사에는 정답이 없어 참고만 하고 판단에 쓰지 않음")
+        if forced:
+            notes.append("검증셋에서 운영 모델보다 나빴던 후보를 관리자가 강제로 시험한 것이다. 기준을 통과한 모델이 아니다.")
         if not waiting:
-            notes += [f"아직 기준에 못 미친 점: {r}" for r in reasons[:3]] or ["지금까지는 모든 비교 기준 안에 있다."]
+            notes += [f"아직 기준에 못 미친 점: {r}" for r in reasons[:3]] or ([] if forced else ["지금까지는 모든 비교 기준 안에 있다."])
     notes.append("운영 반영은 사람이 재학습 탭의 모델 배포 화면에서 결정한다. 대신 결정하지 않는다.")
     return facts, notes, title
 
@@ -514,7 +517,7 @@ def trial_visual(rollouts: list[dict], live: tuple[dict, list[str]] | None, now:
             for label, key, scale, unit in (("불량 판정 비율", "defect_rate", 100, "%"),)
             if test.get(key) is not None and stable.get(key) is not None]
     left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0
-    return {"kind": "trial", "state": "passed" if waiting else "short" if samples < need else "running",
+    return {"kind": "trial", "forced": bool((last.get("result") or {}).get("forced")), "state": "passed" if waiting else "short" if samples < need else "running",
             "samples": samples, "need": need, "left": round(max(0, left)), "rows": rows}
 
 

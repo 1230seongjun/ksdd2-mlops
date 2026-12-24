@@ -16,8 +16,8 @@
           box('lv-v-side', steps && box('lv-v-rb', ...steps), ask && box('lv-v-rb none', ...ask))),
         others.length && box('lv-v-ev', text('h4', '따로 확인할 문제'), ...others.map(t => text('small', t)))].filter(Boolean);
     },
-    trial({state, samples, need, rows, left}) {
-      return [state === 'passed' ? head('ok', '비교 기준 통과', '운영 반영은 사람이 결정할 차례') : head('none', state === 'short' ? '아직 판단하기 이름' : '비교하는 중', `판단까지 약 ${left}분 · 운영 반영은 사람이 결정`),
+    trial({state, forced, samples, need, rows, left}) {
+      return [state === 'passed' && forced ? head('warn', '강제 시험 끝 (검증 기준 미달)', '운영 반영은 사람이 결정할 차례') : state === 'passed' ? head('ok', '비교 기준 통과', '운영 반영은 사람이 결정할 차례') : head('none', state === 'short' ? '아직 판단하기 이름' : '비교하는 중', `판단까지 약 ${left}분 · 운영 반영은 사람이 결정`),
         box('lv-v-bars', box('lv-v-bar', text('b', '비교 검사'), box('track', el('i', {className: 'plain', style: `width:${Math.min(100, 100 * samples / need)}%`})), box('v', text('strong', num(samples)), text('small', `/ ${num(need)}건`)))),
         box('lv-v-vs', ...rows.map(r => { const m = Math.max(r.test, r.stable) || 1; return box('', text('small', r.label), ...[['시험', r.test, 'test'], ['운영', r.stable, '']].map(([n, v, c]) => box(`lv-v-bar ${c}`, text('b', n), box('track', el('i', {style: `width:${100 * v / m}%`})), box('v', text('strong', `${one(v)}${r.unit}`))))); }))];
     },
@@ -142,7 +142,7 @@ window.ZeroDefectMap = (() => {
     const rail = r.steps.slice(1).map((s, i) => `<path class="lm-rail${s.state === 'done' ? ' done' : ''}" d="M${X(i) + 14} ${y}H${X(i + 1) - 14}"/>`).join('');
     const stops = r.steps.map((s, i) => `<g data-anchor="${s.anchor}"><circle class="lm-stop ${s.state}" cx="${X(i)}" cy="${y}" r="11"/>${s.state === 'done' ? `<path class="lm-tick" d="M${X(i) - 4.5} ${y}l3.4 3.6l6 -7"/>` : s.state === 'hit' ? t(X(i), y + 4.5, '!', 'b x', 'middle') : ''}${t(X(i), y + 27, s.label, 'b', 'middle')}${t(X(i), y + 41, s.note, `s${s.state === 'hit' ? ' w' : ''}`, 'middle')}</g>`).join('') || t(278, y + 6, '학습한 기록이 없습니다', 's', 'middle');
     const runs = r.runs.map((x, i) => `${shp(x.level, 566, y0 + 44 + i * 23, 4.5)}${t(577, y0 + 48 + i * 23, x.name, 'b')}${t(632, y0 + 48 + i * 23, x.last, 's')}`).join('');
-    const trial = tr ? `<rect class="lm-meter" x="752" y="${y0 + 58}" width="132" height="9" rx="4.5"/><rect x="752" y="${y0 + 58}" width="${132 * Math.min(1, tr.samples / tr.need)}" height="9" rx="4.5"/>${t(752, y0 + 84, `비교 ${tr.samples} / ${tr.need}건`, 's')}${t(752, y0 + 98, tr.state === 'passed' ? '기준 통과 · 사람이 결정' : `판단까지 약 ${tr.left}분`, 's')}` : t(752, y0 + 68, '시험 중인 모델 없음', 's');
+    const trial = tr ? `<rect class="lm-meter" x="752" y="${y0 + 58}" width="132" height="9" rx="4.5"/><rect x="752" y="${y0 + 58}" width="${132 * Math.min(1, tr.samples / tr.need)}" height="9" rx="4.5"/>${t(752, y0 + 84, `비교 ${tr.samples} / ${tr.need}건`, 's')}${t(752, y0 + 98, tr.state === 'passed' ? tr.forced ? '강제 시험 끝 · 기준 미달' : '기준 통과 · 사람이 결정' : `판단까지 약 ${tr.left}분`, 's')}` : t(752, y0 + 68, '시험 중인 모델 없음', 's');
     return `${rail}${stops}<g data-anchor="train.runs">${runs}</g><g data-anchor="deploy.trial">${t(752, y0 + 48, '새 모델 시험', 'b')}${trial}</g>`;
   }
 

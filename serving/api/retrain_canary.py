@@ -91,13 +91,17 @@ def check_pair(name, stable, canary, detector):
 
 
 def compare(conn, rollout):
-    """검증셋 점수(시작할 때 rollout.result.holdout 에 저장)와 같은 시간대의 라인 검사를 비교한다. 바뀐 모델마다 따로 본다."""
-    holdout = (rollout.get("result") or {}).get("holdout") or {}
+    """검증셋 점수(시작할 때 rollout.result.holdout 에 저장)와 같은 시간대의 라인 검사를 비교한다. 바뀐 모델마다 따로 본다.
+    강제 시험(result.forced)은 검증셋에서 나빴던 점을 막을 이유 대신 참고로 남긴다. 라인 검사 수는 똑같이 확인한다."""
+    saved = rollout.get("result") or {}
+    holdout, forced = saved.get("holdout") or {}, bool(saved.get("forced"))
     since = rollout["started_at"] + timedelta(seconds=CANARY_WARMUP_SECONDS)
     result = {"since": since.isoformat(), "models": {}, "holdout": holdout,
               "rules": {"min_samples": CANARY_MIN_SAMPLES, "max_defect_rise": CANARY_MAX_DEFECT_RISE,
                         "max_defect_drop": CANARY_MAX_DEFECT_DROP, "max_latency_ratio": CANARY_MAX_LATENCY_RATIO,
                         "max_missed_rise": HOLDOUT_MAX_MISSED_RISE, "max_false_rise": HOLDOUT_MAX_FALSE_RISE, "max_type_drop": HOLDOUT_MAX_TYPE_DROP}}
+    if forced:
+        result["forced"] = True
     reasons, notes = [], []
     with conn.cursor(row_factory=dict_row) as cur:
         for key, table, name in (("detector", "detector_results", "이상 탐지"), ("classifier", "classifier_results", "결함 분류")):
@@ -107,7 +111,9 @@ def compare(conn, rollout):
             groups = group_stats(cur, table, since, (old, new), key == "detector")
             stable, canary = groups.get(old, EMPTY), groups.get(new, EMPTY)
             more, extra = check_pair(name, stable, canary, key == "detector")
-            reasons += check_holdout(name, key, holdout.get(key)) + more; notes += extra
+            worse = check_holdout(name, key, holdout.get(key))
+            reasons += more if forced else worse + more
+            notes += worse + extra if forced else extra
             result["models"][key] = {"stable": {"version": old, **{k: stable[k] for k in EMPTY}},
                                      "canary": {"version": new, **{k: canary[k] for k in EMPTY}}}
     # 화면 호환: 예전 키(compared_by · stable · canary)는 이상 탐지(없으면 분류) 기준으로 남긴다

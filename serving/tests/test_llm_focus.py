@@ -1,7 +1,7 @@
 """LLM 도우미의 질문 → 근거 주제 · 대상 규칙 (serving/api/llm/focus.py). 표준 라이브러리만 쓰는 모듈이라 바로 불러 시험한다."""
 import re
 import sys
-from datetime import datetime, time as clock, timedelta
+from datetime import datetime, time as clock, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
@@ -274,6 +274,10 @@ def test_training_facts_during_a_trial():
     assert values["검증셋에서 놓친 불량"] == ("새 모델 1장 · 운영 모델 2장 (불량 44장 중)", "ok")
     assert [(r["label"], r["test"], r["stable"], r["unit"]) for r in llm_focus.trial_visual([rollout], live, NOW)["rows"]][:1] == [("놓친 불량", 1, 2, "장")]
     assert "아직 기준에 못 미친 점: 검사 수 부족" in notes
+    forced = {**rollout, "result": {"verdict": "passed", "forced": True}}   # 강제 시험은 끝나도 '기준 통과' 라고 답하지 않는다
+    facts, notes, _ = llm_focus.training_facts([], [forced], live, [], NOW)
+    assert "기준 미달" in {f[0]: f[1] for f in facts}["시험 비교"] and "기준 통과." not in str(facts) and any("강제로 시험" in n for n in notes)
+    assert llm_focus.trial_visual([forced], live, NOW)["forced"]
     done = {**rollout, "status": "promoted", "finished_at": NOW}
     assert dict(f[:2] for f in llm_focus.training_facts([], [done], None, [], NOW)[0])["운영 모델"] == "이상 탐지 v8 · 결함 분류 v5"
 
@@ -297,6 +301,22 @@ def test_new_model_must_not_miss_more_defects_than_the_current_one(monkeypatch):
     side = lambda rate: {"samples": 200, "defect_rate": rate}   # noqa: E731
     reasons, notes = canary.check_pair("이상 탐지", side(.01), side(.30), True)
     assert not reasons and notes
+
+    # 강제 시험: 검증셋에서 나빴던 점은 참고로 남기고, 라인 검사 수는 똑같이 확인한다
+    class Conn:
+        def cursor(self, **_): return self
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+    count = [200]
+    monkeypatch.setattr(canary, "group_stats", lambda *_: {v: canary.EMPTY | {"samples": count[0], "defect_rate": .05} for v in (7, 8)})
+    trial = lambda **kw: canary.compare(Conn(), {"started_at": datetime.now(timezone.utc), "detector_from": 7, "detector_to": 8,   # noqa: E731
+                                                 "classifier_from": 4, "classifier_to": 4, "result": {"holdout": {"detector": scores(2, 40)}, **kw}})
+    result, reasons = trial()
+    assert reasons and "forced" not in result
+    result, reasons = trial(forced=True)
+    assert not reasons and result["forced"] and any("잘못 본 정상" in n for n in result["notes"])
+    count[0] = 10
+    assert "검사 수 부족" in trial(forced=True)[1][0]
 
 
 def test_training_map():

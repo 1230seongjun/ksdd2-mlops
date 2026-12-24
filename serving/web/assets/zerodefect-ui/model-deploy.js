@@ -39,7 +39,7 @@
         : tested ? pair(tested.detector_to, tested.classifier_to) : '후보 없음',
       test: live ? (waiting ? '시험 끝 · 새 모델 유지' : '새 모델로 검사 중') : '운영 모델과 같음',
       stable: pair(live ? live.detector_from : det.champion, live ? live.classifier_from : cls.champion),
-      cmp: live ? (waiting ? '기준 통과' : `판단까지 ${span(left)}`) : !tested ? '시험 중에만' : passed ? '기준 통과' : human ? '비교 전 취소' : '기준 미달',
+      cmp: live ? (waiting ? (live.result?.forced ? '강제 진행' : '기준 통과') : `판단까지 ${span(left)}`) : !tested ? '시험 중에만' : passed ? (tested.result?.forced ? '강제 진행' : '기준 통과') : human ? '비교 전 취소' : '기준 미달',
       human: waiting ? '반영할지 결정' : done?.status === 'promoted' ? '반영함' : done?.status === 'aborted' ? (human ? '반영 안 함' : '자동 취소') : '통과하면 버튼',
       prod: ['promoted', 'rolled_back'].includes(done?.status) ? pair(done.detector_to, done.classifier_to) : done?.status === 'aborted' ? '운영 모델 그대로' : '반영하면 30초 안에 전체',
     };
@@ -114,6 +114,7 @@
     })});
 
   function status(v) {
+    if (v.waiting && v.live.result.forced) return '강제 시험 끝: 검증에서 운영보다 나빴던 모델입니다. 누르기 전에는 운영 모델이 바뀌지 않습니다.';
     if (v.waiting) return '기준 통과: 운영에 반영할지 정해 주세요. 누르기 전에는 운영 모델이 바뀌지 않습니다.';
     if (v.live) return `시험 중: 새 모델을 시험 서버 1대에서 실제 검사로 확인하고 있습니다. 비교 판단까지 ${span(Math.max(0, (new Date(v.live.decide_at) - Date.now()) / 1000))}`;
     if (v.fresh) return '새 후보가 있습니다. [시험 시작] 을 누르면 시험 서버 1대에서 먼저 검사해 봅니다.';
@@ -132,7 +133,7 @@
     const prev = [v.det, v.cls].some(m => m.previous && m.previous !== m.champion);
     return el('div', {className: 'rt-facts'},
       cell('운영 모델', `${ver(v.det.champion)} · ${ver(v.cls.champion)}`, '이상 탐지 · 결함 분류'),
-      cell('새 후보', news.map(([, m]) => ver(m.challenger)).join(' · ') || '없음', news.length ? `${news.length === 1 ? `${news[0][0]}만` : '이상 탐지 · 결함 분류'} · ${v.waiting ? '시험 통과' : v.live ? '시험 중' : v.fresh ? '시험 전' : '시험해 봄'}` : '재학습이 기준을 통과하면 생김', news.length ? 'ok' : ''),
+      cell('새 후보', news.map(([, m]) => ver(m.challenger)).join(' · ') || '없음', news.length ? `${news.length === 1 ? `${news[0][0]}만` : '이상 탐지 · 결함 분류'} · ${v.waiting ? (v.live.result.forced ? '강제 시험 끝' : '시험 통과') : v.live ? '시험 중' : v.fresh ? '시험 전' : '시험해 봄'}` : '재학습이 기준을 통과하면 생김', news.length ? 'ok' : ''),
       cell('이전 모델', prev ? `${ver(v.det.previous || v.det.champion)} · ${ver(v.cls.previous || v.cls.champion)}` : '없음', prev ? '문제가 생기면 되돌릴 모델' : '되돌릴 모델이 없음'),
       cell('마지막 배포', v.r ? badgeOf(v.r)[0] : '없음', v.r ? kit.brief(v.r.finished_at || v.r.started_at) : '아직 배포 기록 없음', v.r?.status === 'promoted' ? 'ok' : ''));
   }
@@ -254,6 +255,8 @@
       r.status === 'rolled_back' ? '' : compareBlock(targetsOf(r), r.result?.holdout), list.length ? trialBlock(list) : el('p', {className: 'rt-note', textContent: '비교 기록이 없습니다.'}));
   }
 
+  const worseText = found => holdoutChecks(found).filter(c => !c.ok).map(c => `${c.label} ${c.value}`).join(' · ');
+
   function render(next) {
     data = next;
     if (!data?.enabled) { root.replaceChildren(); return; }
@@ -263,21 +266,26 @@
     const worse = v.live ? [] : holdoutChecks(holdoutOf(candidates(v))).filter(c => !c.ok);
     start.disabled = !v.hasCand || worse.length > 0;
     start.title = !v.hasCand ? '시험할 새 후보가 없습니다. 재학습에서 학습하면 생깁니다.' : worse.length ? `운영 모델보다 나빠 시험하지 않습니다: ${worse.map(c => c.label).join(' · ')}` : '';
+    // 강제 시험 (시연용, RETRAIN_FORCE=on 인 환경만): 검증에서 막힌 후보도 시험 서버에 넣는다. 운영 모델은 지우지 않고 이전 모델로 남는다
+    const forced = !!v.live?.result?.forced, bad = forced ? worseText(v.live.result.holdout || {}) : '';
+    const force = data.settings.force && worse.length ? [button('secondary', '강제로 시험', `검증에서 운영 모델보다 나빴던 후보입니다.\n${worseText(holdoutOf(candidates(v)))}\n\n시연용으로 시험 서버 1대에만 넣을까요? 운영 모델은 그대로이고, ${minutes}분 뒤 [강제 반영] 을 눌러야 바뀝니다.`, '/api/retrain/rollouts', {force: true}, '강제로 시험을 시작했습니다. 시험 서버가 30초 안에 새 모델로 바뀝니다.')] : [];
     const cancel = text => button('secondary', text, '시험을 멈추고 운영 모델만 쓰게 할까요?', '/api/retrain/rollouts/current', {action: 'abort'}, '시험을 끝냈습니다. 운영 모델은 그대로입니다.');
     const confirm = button('primary', '운영 반영', '기준을 통과한 새 모델을 운영에 반영할까요? 모든 모델 서버가 30초 안에 바뀝니다.', '/api/retrain/rollouts/current', {action: 'promote'}, '운영 모델을 바꿨습니다.');
     const canBack = !v.live && [v.det, v.cls].some(m => m.previous && m.previous !== m.champion);
     const back = canBack ? button('secondary', '이전 모델로 되돌리기', '운영 모델을 이전 모델로 되돌릴까요? 모든 모델 서버가 30초 안에 바뀝니다.', '/api/retrain/rollback', null, '이전 모델로 되돌렸습니다.') : '';
     const live = v.live, list = checks(live ? (v.waiting ? live.result : data.canary_live) : null, data.settings);
     let result = '';
-    if (v.waiting) result = card('ok', '통과', '시험 결과', `${versions(live, 'to')}, 운영에 반영할까요?`, '누르기 전에는 운영 모델이 바뀌지 않습니다.', cancel('반영 안 함'), confirm);
+    if (v.waiting && forced) result = card('bad', '강제', '시험 끝', `${versions(live, 'to')}, 운영에 강제로 반영할까요?`, `검증에서 운영보다 나빴던 모델입니다: ${bad}. 지금 운영 모델은 지우지 않고 이전 모델로 남깁니다.`, cancel('반영 안 함'),
+      button('primary', '강제 반영', '검증에서 나빴던 모델을 운영에 반영할까요?\n지금 운영 모델은 이전 모델로 남아 [이전 모델로 되돌리기] 로 되돌릴 수 있습니다.', '/api/retrain/rollouts/current', {action: 'promote'}, '운영 모델을 바꿨습니다.'));
+    else if (v.waiting) result = card('ok', '통과', '시험 결과', `${versions(live, 'to')}, 운영에 반영할까요?`, '누르기 전에는 운영 모델이 바뀌지 않습니다.', cancel('반영 안 함'), confirm);
     else if (live) {
       const total = new Date(live.decide_at) - new Date(live.started_at), bar = el('progress', {max: 100, value: Math.min(100, (Date.now() - new Date(live.started_at)) / total * 100)});
       bar.setAttribute('aria-label', '시험 진행');
-      result = card('run', '시험 중', '시험 서버 1대', `${versions(live, 'to')} (운영은 ${versions(live, 'from')})`, `비교 판단까지 ${span(Math.max(0, (new Date(live.decide_at) - Date.now()) / 1000))}`, cancel('시험 취소'));
+      result = card('run', forced ? '강제 시험 중' : '시험 중', '시험 서버 1대', `${versions(live, 'to')} (운영은 ${versions(live, 'from')})`, `비교 판단까지 ${span(Math.max(0, (new Date(live.decide_at) - Date.now()) / 1000))}`, cancel('시험 취소'));
       result.append(bar);
     } else if (v.done?.status === 'aborted') result = card('bad', '반영 안 함', '마지막 시험', `운영 모델 ${pair(v.det.champion, v.cls.champion)} 유지`, v.done.reason || '');
-    else if (v.done?.status === 'promoted') result = card('ok', '반영됨', '마지막 배포', `${versions(v.done, 'to')} 사용 중`, v.done.reason || '');
-    if (worse.length) result = card('bad', '시험 안 함', '새 후보', `운영 모델 ${pair(v.det.champion, v.cls.champion)} 유지`, `새 후보가 운영 모델보다 나쁩니다: ${worse.map(c => `${c.label} ${c.value}`).join(' · ')}. 데이터를 더해 다시 학습하세요.`);
+    else if (v.done?.status === 'promoted') result = card(v.done.result?.forced ? 'bad' : 'ok', v.done.result?.forced ? '강제 반영됨' : '반영됨', '마지막 배포', `${versions(v.done, 'to')} 사용 중`, v.done.reason || '');
+    if (worse.length) result = card('bad', '시험 안 함', '새 후보', `운영 모델 ${pair(v.det.champion, v.cls.champion)} 유지`, `새 후보가 운영 모델보다 나쁩니다: ${worse.map(c => `${c.label} ${c.value}`).join(' · ')}. 데이터를 더해 다시 학습하세요.`, ...force);
     root.replaceChildren(el('section', {className: 'card rt-pipe'},
       el('div', {className: 'ii-bar'}, el('h3', {ariaLevel: '2', textContent: '모델 배포'}), el('span', {className: 'rt-auto-badge'}, live ? badge(v.waiting ? '반영 대기' : '시험 중', v.waiting ? 'normal' : 'review') : badge(v.fresh ? '새 후보 있음' : v.hasCand ? '시험해 본 후보' : '새 후보 없음', v.fresh ? 'normal' : '')),
         kit.explain('새 모델 운영에 반영해도 돼?'), live ? '' : start),

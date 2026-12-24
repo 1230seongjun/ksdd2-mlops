@@ -28,6 +28,10 @@ class RunPayload(BaseModel):
     until: AwareDatetime | None = None
 
 
+class StartPayload(BaseModel):
+    force: bool = False   # 검증셋에서 운영보다 나빴던 후보도 시험 (RETRAIN_FORCE=on 인 환경만)
+
+
 class SettlePayload(BaseModel):
     action: Literal["promote", "abort"]
 
@@ -88,8 +92,8 @@ async def data_count(since: AwareDatetime | None = None, until: AwareDatetime | 
 
 
 @router.post("/retrain/rollouts", status_code=202)
-async def post_rollout(user=Depends(require_admin)):
-    return await guarded(retrain_engine.start_rollout, user[0])
+async def post_rollout(payload: StartPayload | None = None, user=Depends(require_admin)):
+    return await guarded(retrain_engine.start_rollout, user[0], bool(payload and payload.force))
 
 
 @router.post("/retrain/rollouts/current")
