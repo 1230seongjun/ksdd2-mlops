@@ -16,7 +16,7 @@ from mlflow.models import ModelSignature
 from mlflow.types import ColSpec, Schema, TensorSpec
 
 from config import Config, load_config
-from data import DEFECT_LABEL, NORMAL_LABEL, split_dataset
+from data import DEFECT_LABEL, NORMAL_LABEL, load_holdout, split_dataset
 from evaluation import evaluate, plot_pr_curve, save_errors, save_scores, select_threshold
 from finetune import fine_tune, fine_tune_params
 from model import MODEL_INFO, PatchCoreDetector
@@ -68,6 +68,18 @@ def record_job_result(**values) -> None:
             stream.write(json.dumps(values) + "\n")
 
 
+def compare_on_holdout(detector: PatchCoreDetector, config: Config, holdout: tuple[list[Path], np.ndarray]) -> None:
+    """학습에 쓰지 않은 검증셋으로 새 모델과 운영 모델을 똑같이 재서 남긴다. 모델 배포(retrain_canary.py)가 이 값으로 통과를 정한다."""
+    paths, labels = holdout
+    scores = detector.score(paths)
+    log_split_result("holdout", paths, labels, scores, detector.threshold, evaluate(labels, scores, detector.threshold, "holdout"))
+    mlflow.log_metrics({"holdout_normal": int((labels == NORMAL_LABEL).sum()), "holdout_defect": int((labels == DEFECT_LABEL).sum())})
+    champion = evaluate_champion_anomaly(config.mlflow_tracking_uri, config.registered_model_name, paths, labels,
+                                         (config.image_height, config.image_width), config.batch_size)
+    if champion is not None:
+        mlflow.log_metrics({f"champion_holdout_{key.removeprefix('val_')}": value for key, value in champion.items()})
+
+
 def register_model(detector: PatchCoreDetector, config: Config):
     """모델(메모리 뱅크, 임계값, 백본 가중치, 코드)을 MLflow 모델 레지스트리에 새 버전으로 등록한다."""
     signature = ModelSignature(
@@ -90,6 +102,10 @@ def register_model(detector: PatchCoreDetector, config: Config):
 def main(config: Config) -> None:
     torch.manual_seed(config.model_seed)
 
+    holdout = load_holdout(config)
+    if holdout:   # 검증셋을 따로 떼어 두었으므로 나머지는 test 로 남기지 않고 모두 쓴다
+        config = dataclasses.replace(config, normal_train_ratio=0.85, normal_validation_ratio=0.15, anomaly_validation_ratio=1.0)
+        print(f"holdout: 이미지 {len(holdout[0])}장 (결함 {int(holdout[1].sum())}장), 운영 모델과 비교할 때만 사용")
     dataset_split = split_dataset(config)
     for split_name, (paths, labels) in dataset_split.items():
         print(f"{split_name}: 이미지 {len(paths)}장 (결함 {int(labels.sum())}장)")
@@ -141,6 +157,8 @@ def main(config: Config) -> None:
                 print(f"[Quality Gate 탈락] 모델 등록 건너뜀: {', '.join(reasons)}")
                 record_job_result(registration_status="rejected", gate_reason="; ".join(reasons))
             else:
+                if holdout:
+                    compare_on_holdout(detector, config, holdout)
                 try:
                     version = register_model(detector, config)
                 except Exception:

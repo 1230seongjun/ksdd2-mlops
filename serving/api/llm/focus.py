@@ -362,6 +362,18 @@ def next_schedule(schedules: list[dict], now: datetime) -> tuple[datetime, str] 
 NO_TRIAL = "지금 시험 중인 모델이 없어 운영 반영을 판단할 비교 결과가 없다."
 
 
+def _holdout_rows(result: dict) -> list[tuple]:
+    """검증셋(라벨이 있고 학습에 쓰지 않은 사진) 비교: [(이름, 새 모델 장 수, 운영 모델 장 수, 전체, 뜻)]"""
+    holdout, rows = result.get("holdout") or {}, []
+    for key, field, label, total, hint in (
+            ("detector", "missed", "검증셋에서 놓친 불량", "defect", "운영 모델보다 많으면 통과하지 못함"),
+            ("detector", "false_alarms", "검증셋에서 불량으로 잘못 본 정상", "normal", "적을수록 좋음"),
+            ("classifier", "wrong_type", "검증셋에서 유형을 틀린 불량", "defect", "적을수록 좋음")):
+        if found := holdout.get(key):
+            rows.append((label, found["canary"][field], found["stable"][field], f"{'불량' if total == 'defect' else '정상'} {found[total]}장 중", hint))
+    return rows
+
+
 def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, list[str]] | None, schedules: list[dict],
                    now: datetime) -> tuple[list[tuple], list[str], str]:
     """재학습 · 모델 배포의 지금 상태 ([(이름, 값, 수준, 자리 후보, 뜻)], [참고], 제목).
@@ -424,11 +436,12 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
         test, stable = model.get("canary") or {}, model.get("stable") or {}
         need, short = rules["min_samples"], min(test.get("samples") or 0, stable.get("samples") or 0) < rules["min_samples"]
         add("시험 서버 검사 수", f"{test.get('samples') or 0}건 (운영 서버 {stable.get('samples') or 0}건)", "warn" if short else "ok", ["deploy.trial"], f"판단하려면 각각 최소 {need}건")
+        for label, new_count, old_count, total, hint in _holdout_rows(result):
+            add(label, f"새 모델 {new_count}장 · 운영 모델 {old_count}장 ({total})", "ok", ["deploy.trial"], hint)
         if test.get("defect_rate") is not None and stable.get("defect_rate") is not None:
             change = test["defect_rate"] - stable["defect_rate"]
-            over = change > rules["max_defect_rise"] or -change > rules["max_defect_drop"]
-            add("불량 판정 비율 차이", f"{change * 100:+.1f}%p (시험 {test['defect_rate'] * 100:.1f}% · 운영 {stable['defect_rate'] * 100:.1f}%)", "warn" if over and not short else "ok",
-                ["deploy.trial"], f"허용 +{rules['max_defect_rise'] * 100:.0f}%p / -{rules['max_defect_drop'] * 100:.0f}%p")
+            add("불량 판정 비율 차이", f"{change * 100:+.1f}%p (시험 {test['defect_rate'] * 100:.1f}% · 운영 {stable['defect_rate'] * 100:.1f}%)", "ok",
+                ["deploy.trial"], "라인 검사에는 정답이 없어 참고만 하고 판단에 쓰지 않음")
         if not waiting:
             notes += [f"아직 기준에 못 미친 점: {r}" for r in reasons[:3]] or ["지금까지는 모든 비교 기준 안에 있다."]
     notes.append("운영 반영은 사람이 재학습 탭의 모델 배포 화면에서 결정한다. 대신 결정하지 않는다.")
@@ -491,7 +504,8 @@ def trial_visual(rollouts: list[dict], live: tuple[dict, list[str]] | None, now:
     test, stable, need = model.get("canary") or {}, model.get("stable") or {}, result["rules"]["min_samples"]
     samples = min(test.get("samples") or 0, stable.get("samples") or 0)
     waiting = (last.get("result") or {}).get("verdict") == "passed"
-    rows = [{"label": label, "test": test[key] * scale, "stable": stable[key] * scale, "unit": unit}
+    rows = [{"label": label.removeprefix("검증셋에서 "), "test": new, "stable": old, "unit": "장"} for label, new, old, _, _ in _holdout_rows(result)]
+    rows += [{"label": label, "test": test[key] * scale, "stable": stable[key] * scale, "unit": unit}
             for label, key, scale, unit in (("불량 판정 비율", "defect_rate", 100, "%"),)
             if test.get(key) is not None and stable.get(key) is not None]
     left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0

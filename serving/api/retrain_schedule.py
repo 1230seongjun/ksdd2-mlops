@@ -28,7 +28,7 @@ FINAL = {"succeeded", "failed", "cancelled", "busy"}
 DATA_LINE = re.compile(r"\[학습 데이터\] (.+)")
 DATA_FAILED = "학습 데이터 준비 실패"
 DATA_STATUS = {"running": "running", "succeeded": "succeeded", "failed": "failed", "not_configured": "skipped"}   # 학습 서버 data_prep → 단계 상태
-METRIC_PREFIXES = ("val_", "champion_val_", "best_")
+METRIC_PREFIXES = ("val_", "champion_val_", "best_", "holdout_", "champion_holdout_")
 
 
 def run_label(run):
@@ -262,11 +262,13 @@ def advance_runs(conn):
 
 
 def usable_count(since=None, until=None):
-    """학습에 더할 수 있는 검사 수 (build_dataset.py 와 같은 조건: 작업자가 확정한 것만, 기간은 검사한 시각)."""
+    """학습에 더할 수 있는 확정 사진 수 (작업자가 확정한 것만, 기간은 검사한 시각). 라인이 반복해서 보낸 같은 사진은 한 장으로 센다.
+    build_dataset.py 는 사진 내용으로 합치고 장 수 상한도 두므로 실제로 더해지는 수는 이보다 적을 수 있다."""
     period, values = (" AND created_at >= %s AND created_at < %s", (since, until)) if since else ("", ())
     with db.connect_db() as conn:
         return {"count": conn.execute(
-            "SELECT count(*) FROM inference_requests WHERE review_status = 'finalized' AND reviewed_label IN ('normal', 'defect')" + period,
+            "SELECT count(DISTINCT CASE WHEN filename LIKE 'line-%%/%%' THEN split_part(filename, '/', 2) ELSE id::text END) "
+            "FROM inference_requests WHERE review_status = 'finalized' AND reviewed_label IN ('normal', 'defect')" + period,
             values).fetchone()[0]}
 
 

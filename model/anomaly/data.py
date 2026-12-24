@@ -33,6 +33,15 @@ def load_image(path: Path, config: Config | InferenceSettings) -> torch.Tensor:
     return image_to_tensor(Image.open(path), config)
 
 
+def load_holdout(config: Config) -> tuple[list[Path], np.ndarray] | None:
+    """운영 모델과 새 모델을 비교할 때만 쓰는 검증셋 (build_dataset.py 가 떼어 둔 holdout 폴더). 정상 · 결함이 다 있어야 쓴다."""
+    normal = list_image_paths(config.dataset_dir / "holdout" / config.normal_dir_name)
+    anomaly = list_image_paths(config.dataset_dir / "holdout" / config.anomaly_dir_name)
+    if not normal or not anomaly:
+        return None
+    return normal + anomaly, np.array([NORMAL_LABEL] * len(normal) + [DEFECT_LABEL] * len(anomaly))
+
+
 def split_dataset(config: Config) -> dict[str, tuple[list[Path], np.ndarray]]:
     """정상은 학습/검증/테스트로, 결함은 검증/테스트로 나눈다. 시드가 같으면 항상 같은 분할이 나온다."""
     random_generator = np.random.default_rng(config.random_seed)

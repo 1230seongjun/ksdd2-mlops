@@ -18,7 +18,7 @@ from mlflow.types import ColSpec, Schema, TensorSpec
 from torch.utils.data import DataLoader
 
 from config import Config, load_config
-from data import SegDataset, split_dataset, split_hash
+from data import SegDataset, load_holdout, split_dataset, split_hash
 from evaluation import confusion_matrix, evaluate, verdict
 from model import build_model, save_classifier
 
@@ -45,6 +45,18 @@ def record_job_result(**values) -> None:
             stream.write(json.dumps(values) + "\n")
 
 
+def compare_on_holdout(model: torch.nn.Module, config: Config, holdout: pd.DataFrame) -> None:
+    """학습에 쓰지 않은 검증셋으로 새 모델과 운영 모델을 똑같이 재서 남긴다. 모델 배포(retrain_canary.py)가 이 값으로 통과를 정한다."""
+    metrics, _, _ = evaluate(model, DataLoader(SegDataset(holdout, config, train=False), config.batch_size), config)
+    defects = int((holdout["label"] != config.normal_dir_name).sum())
+    print(f"[holdout] {len(holdout)}장 (결함 {defects}장): " + " ".join(f"{key}={value:.3f}" for key, value in metrics.items()))
+    mlflow.log_metrics({"holdout_normal": len(holdout) - defects, "holdout_defect": defects,
+                        "holdout_all_acc": metrics["all_acc"], "holdout_color_acc": metrics["color_acc"]})
+    champion = evaluate_champion_classifier(config.mlflow_tracking_uri, config.registered_model_name, holdout, config, config.batch_size)
+    if champion is not None:
+        mlflow.log_metrics({f"champion_holdout_{key}": value for key, value in champion.items()})
+
+
 def register_model(model: torch.nn.Module, config: Config):
     """가중치, 설정, 코드를 MLflow 모델 레지스트리에 새 버전으로 등록한다."""
     signature = ModelSignature(
@@ -69,6 +81,9 @@ def main(config: Config, fold: int) -> None:
     torch.manual_seed(config.model_seed)
     np.random.seed(config.model_seed)
 
+    holdout = load_holdout(config)
+    if holdout is not None:   # 검증셋을 따로 떼어 두었으므로 나머지는 test 로 남기지 않고 모두 쓴다
+        config = dataclasses.replace(config, test_ratio=0)
     df = split_dataset(config)
     print(pd.crosstab(df["label"], df["split"], margins=True))
     print("두 폴더에 같이 있는 이미지:", df.loc[df["also"] != "", ["id", "label", "also", "split"]].to_dict("records"))
@@ -153,6 +168,8 @@ def main(config: Config, fold: int) -> None:
                 record_job_result(registration_status="rejected", gate_reason="; ".join(reasons))
             else:
                 model.load_state_dict(best_weights)
+                if holdout is not None:
+                    compare_on_holdout(model, config, holdout)
                 try:
                     version = register_model(model, config)
                 except Exception:

@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 import db
 from retrain_common import log, MODELS, now, locked, mlflow_client, aliases, require_enabled
-from retrain_canary import compare, passed
+from retrain_canary import check_holdout, compare, passed, read_holdout
 
 CANARY_MINUTES = float(os.getenv("CANARY_MINUTES", "30"))
 
@@ -93,6 +93,28 @@ def decide_rollout(conn):
     log.info("카나리 기준 통과: 운영 반영 대기")
 
 
+def candidate_holdout(client, plan):
+    """후보 모델을 학습할 때 남긴 검증셋 점수. 비교할 수 없거나 운영 모델보다 나쁘면 시험을 시작하지 않는다 (나쁜 줄 아는 모델을 라인에 넣지 않게)."""
+    found = {}
+    for key, name in MODELS.items():
+        old, new = plan[key]
+        if not new or new == old:
+            continue
+        label = "이상 탐지" if key == "detector" else "결함 분류"
+        try:
+            metrics = client.get_run(client.get_model_version(name, str(new)).run_id).data.metrics
+        except Exception as exc:
+            raise HTTPException(502, "후보 모델의 학습 점수를 읽지 못했습니다. 잠시 뒤 다시 시도하세요.") from exc
+        found[key] = read_holdout(key, metrics)
+        if not found[key]:
+            raise HTTPException(409, f"{label} v{new} 은 검증셋으로 비교한 기록이 없습니다. 다시 학습하면 비교합니다.")
+        if found[key]["champion_version"] != old:
+            raise HTTPException(409, f"{label} v{new} 은 지금 운영 모델 v{old} 이 아니라 v{found[key]['champion_version']} 과 비교한 후보입니다. 다시 학습하세요.")
+        if reasons := check_holdout(label, key, found[key]):
+            raise HTTPException(409, f"{label} v{new} 은 운영 모델보다 나빠 시험하지 않습니다: {' · '.join(reasons)}")
+    return found
+
+
 def start_rollout(user_id):
     require_enabled()
     client = mlflow_client()
@@ -105,6 +127,7 @@ def start_rollout(user_id):
         raise HTTPException(409, "운영 모델(@champion)이 없습니다.")
     if all(old == new for old, new in plan.values()):
         raise HTTPException(409, "승격할 후보 모델(@challenger)이 없습니다.")
+    holdout = candidate_holdout(client, plan)
     with db.connect_db() as conn, conn.transaction():
         locked(conn, wait=True)
         if active_rollout(conn):
@@ -112,9 +135,9 @@ def start_rollout(user_id):
         if conn.execute("SELECT 1 FROM retrain_runs WHERE kind = 'weekly' AND status IN ('queued', 'running')").fetchone():
             raise HTTPException(409, "새 후보를 만드는 학습이 진행 중입니다. 끝난 뒤 후보를 올리세요.")
         row = conn.execute(
-            "INSERT INTO model_rollouts (status, detector_from, detector_to, classifier_from, classifier_to, decide_at, requested_by) "
-            "VALUES ('canary', %s, %s, %s, %s, now() + make_interval(secs => %s), %s) RETURNING id",
-            (*plan["detector"], *plan["classifier"], CANARY_MINUTES * 60, user_id),
+            "INSERT INTO model_rollouts (status, detector_from, detector_to, classifier_from, classifier_to, decide_at, requested_by, result) "
+            "VALUES ('canary', %s, %s, %s, %s, now() + make_interval(secs => %s), %s, %s) RETURNING id",
+            (*plan["detector"], *plan["classifier"], CANARY_MINUTES * 60, user_id, Jsonb({"holdout": holdout})),
         ).fetchone()
         # 카나리 서버가 볼 별칭. 바뀌지 않는 모델은 운영 버전을 그대로 단다 (분류만 바뀌어도 한 쌍으로 올라가게)
         apply_aliases(client, [(name, "canary", plan[key][1]) for key, name in MODELS.items() if plan[key][1]])
