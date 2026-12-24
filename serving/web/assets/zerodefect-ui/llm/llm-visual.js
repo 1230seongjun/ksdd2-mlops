@@ -55,7 +55,7 @@
       if (!rows) return null;
       const off = rows.filter(r => r.level !== 'ok').length;
       return [head(off ? worstOf(rows.map(r => r.level)) : 'ok', off ? `라인 ${rows.length}개 중 확인할 라인 ${off}개` : `라인 ${rows.length}개 모두 정상`, `최근 ${now.lines.minutes}분 · 불량률 확인 기준 ${now.lines.limit}% 이상`),
-        grid(['라인', '상태', '검사', '불량', '불량률', '판정 대기', '센서'], rows.map(r => [named(r.level, r.name), r.state_label, `${num(r.processed)}건`, `${num(r.defects)}건`, r.processed ? `${one(r.defects / r.processed * 100)}%` : '검사 없음', `${num(r.pending)}건`, r.sensor || '값 없음']))];
+        grid(['라인', '상태', '검사', '불량', '불량률', '판정 대기'], rows.map(r => [named(r.level, r.name), r.state_label, `${num(r.processed)}건`, `${num(r.defects)}건`, r.processed ? `${one(r.defects / r.processed * 100)}%` : '검사 없음', `${num(r.pending)}건`]))];
     },
     training(_, now) {
       const r = now?.training;

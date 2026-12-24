@@ -426,3 +426,28 @@ def test_question_limit_is_per_account():
     llm._limit_questions(2)
     llm._asked_at[1] = [t - llm.ASK_SECONDS for t in llm._asked_at[1]]
     llm._limit_questions(1)
+
+
+def test_worker_gets_worker_guide(monkeypatch):
+    """작업자에게는 화면 사용법을, 관리자에게는 서버 기준을 준다. 센서 값은 어디에도 없다."""
+    pytest.importorskip("fastapi")
+    pytest.importorskip("psycopg")
+    from routes import llm
+    row = {"line": "line-1", "name": "1호", "state": "running", "processing_state": "ok", "processed": 100, "defects": 2, "reviews": 3,
+           "oldest_wait_seconds": 0, "waiting": 0, "failed": 0}
+    seen = []
+    monkeypatch.setattr(llm, "LLM_BASE_URL", "http://llm")
+    monkeypatch.setattr(llm, "_lines_of", lambda user, line: [row])
+    monkeypatch.setattr(llm, "_limit_questions", lambda user: None)
+    monkeypatch.setattr(llm, "_stream_answer", lambda messages, *_: seen.append(messages) or iter(()))
+    ask = lambda **kw: llm.analyze_status(llm.AnalyzeRequest(**kw), (2, "worker")) and [m["content"] for m in seen.pop()]   # noqa: E731
+    system, text = ask(topic="risk")
+    assert "판정 저장" in system and "모델 서버" not in system and "먼저 할 일의 순서" in text and "판정 대기 3건" in text
+    system, text = ask(question="판정은 어떻게 하나요?")
+    assert "화면 사용법" in text and "센서" not in system + text
+    assert "모델 서버 3대" in llm._system_prompt(True) and "판정 저장" not in llm._system_prompt(True) and "센서" not in llm._system_prompt(True)
+    # 안내에 적은 버튼 이름이 실제 화면에 있는지: 화면 문구를 바꾸면 여기서 걸린다
+    web = Path(__file__).resolve().parents[1] / "web"
+    screen = "".join(p.read_text(encoding="utf-8") for p in [web / "zerodefect-ui.html", *(web / "assets/zerodefect-ui").glob("*.js")])
+    guide = llm.WORKER_PROMPT.split("[화면 사용법]")[1].split("[말의 뜻]")[0]
+    assert [name for name in re.findall(r"'([^']+)'", guide) if name not in screen] == []

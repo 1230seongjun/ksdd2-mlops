@@ -16,6 +16,13 @@
     lines: {label: '생산라인 현황 요약', icon: '<path d="M3 21V9l6 3V6l6 3V3h6v18z"/>'},
     resources: {label: '리소스 요약', admin: true, icon: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1.500V5M15 1.500V5M9 19v3.500M15 19v3.500M1.500 9H5M1.500 15H5M19 9h3.500M19 15h3.500"/>'},
   };
+  // 작업자 화면: 서버 대신 지금 할 일 · 내 라인 · 화면 사용법을 묻는다. 사용법 답은 서버의 WORKER_PROMPT 에 있는 내용으로 만든다
+  const WORKER_LABELS = {risk: '지금 먼저 할 일', lines: '내 라인 현황'};
+  const HOWTO = [
+    {text: '판정은 어떻게 하나요?', icon: '<path d="M4 12l5 5L20 6"/>', link: ['이미지 검사 열기', () => openTab('inspect')]},
+    {text: '판정을 잘못했어요', icon: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>', link: ['검사 이력 열기', () => openTab('history')]},
+    {text: '라인에 사진이 안 들어와요', icon: '<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><path d="M4 4l16 16"/>', link: ['이미지 검사 열기', () => openTab('inspect')]},
+  ];
   const openTab = name => document.querySelector(`.console-nav [data-tab="${name}"]`)?.click();
   const inspectLink = ['이미지 검사에서 보기', () => openTab('inspect')];
   const LINKS = {
@@ -73,8 +80,10 @@
     controller.abort();
     controller = new AbortController();
     const quick = el('div', {className: 'la-quick'});
-    for (const [topic, {label, icon, admin}] of Object.entries(TOPICS)) {
-      if (admin && !isAdmin()) continue;
+    const worker = !isAdmin();
+    for (const [topic, {label: name, icon, admin}] of Object.entries(TOPICS)) {
+      if (admin && worker) continue;
+      const label = worker ? WORKER_LABELS[topic] : name;
       const button = el('button', {type: 'button', className: 'secondary', onclick: () => ask(topic, label)});
       button.innerHTML = svg(icon);
       button.append(el('span', {textContent: label}));
@@ -84,6 +93,12 @@
     compare.innerHTML = svg('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>');
     compare.append(el('span', {textContent: '달라진 점 확인'}));
     quick.append(compare);
+    if (worker) for (const {text, icon, link} of HOWTO) {
+      const button = el('button', {type: 'button', className: 'secondary', onclick: () => ask(null, text, link)});
+      button.innerHTML = svg(icon);
+      button.append(el('span', {textContent: text}));
+      quick.append(button);
+    }
     log.replaceChildren(el('div', {className: 'la-ans'}, el('p', {textContent: '무엇을 확인할까요?'}), quick,
       el('p', {className: 'la-src', textContent: '조회만 하며 설비를 조작하지 않습니다.'})));
     setBusy(false);
@@ -136,7 +151,7 @@
     return el('div', {className: 'la-ans'}, el('div', {className: 'la-verdict'}, el('span', {textContent: data.title}), pill), list);
   }
 
-  async function ask(topic, text) {
+  async function ask(topic, text, link) {
     if (busy) return;
     setBusy(true);
     const {signal} = controller, line = lineSelect.value, admin = isAdmin();
@@ -174,11 +189,9 @@
       else wait.replaceWith(message, ...(facts ? [el('p', {textContent: '설명은 만들지 못했지만 위 숫자는 실제 값입니다.'})] : []));
     }
     answer?.classList.remove('la-typing');
-    if (facts) {
-      const [label, go] = LINKS[topic](admin);
-      box.append(el('div', {className: 'la-more'}, el('button', {type: 'button', className: 'secondary', textContent: label, onclick: () => { go(); if (innerWidth <= 560) toggle(false); }})),
-        el('p', {className: 'la-src', textContent: `${clock(facts.generated_at)} 수집 값`}));
-    }
+    const [label, go] = facts ? LINKS[topic](admin) : link || [];
+    if (go) box.append(el('div', {className: 'la-more'}, el('button', {type: 'button', className: 'secondary', textContent: label, onclick: () => { go(); if (innerWidth <= 560) toggle(false); }})));
+    if (facts) box.append(el('p', {className: 'la-src', textContent: `${clock(facts.generated_at)} 수집 값`}));
     setBusy(false);
     show();
   }
