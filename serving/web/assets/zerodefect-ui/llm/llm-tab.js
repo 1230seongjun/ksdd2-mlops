@@ -1,10 +1,5 @@
 // 분석 LLM 탭 (#panel-llm, 관리자): 왼쪽은 지금 상황 한 장 그림, 오른쪽은 질문. 답변의 번호(①)를 그림 위 그 자리에 표시한다 (조회 전용). 서버: routes/llm.py
-// 순서: POST /api/llm/analyze {cite: true} → focus(번호 붙은 근거 · 자세한 설명 값) → delta(답 조각) → done
-// - 그림(ZeroDefectMap)과 창의 그림(ZeroDefectVisual)은 llm-visual.js. 다른 탭의 화면을 빌려 오지 않는다. 더 자세한 값은 그 탭으로 옮기는 버튼으로
 // - 자리는 서버가 준 이름(facts[].anchors)을 그림의 data-anchor 에서 찾는다. 없으면 말풍선만 띄운다
-// - 번호를 누르면 말풍선(값 · 기준 · 1시간 추이). 창은 그림으로 못 보여 주는 에러 진단 · 새 모델 비교일 때만 연다
-// - 답변 번호는 나온 순서대로 1부터 다시 매긴다
-// session.js 의 LAZY.llm 이 탭을 처음 열 때 불러온다. 모양은 styles/llm-tab.css
 (() => {
   const lv = document.getElementById('panel-llm');
   if (!lv || !window.ZeroDefectUI || !window.ZeroDefectMap) return;
@@ -12,14 +7,11 @@
   const view = $('lv-view'), wrap = $('lv-panels'), layer = $('lv-marks'), detail = $('lv-detail'), log = $('lv-log'), form = $('lv-form'), host = el('div', {className: 'lv-host'});
   wrap.insertBefore(host, layer);
   const IDLE_MS = 75000;      // 답 조각 사이 최대 대기 (서버의 50초 제한보다 길게 → 서버가 이유를 먼저 보낸다)
-  const HOME = {marks: [], rows: []};   // 질문 전
-  const wait = ms => new Promise(done => setTimeout(done, ms));
+  const HOME = {marks: [], rows: []};
   const clock = seconds => new Date(seconds * 1000).toLocaleTimeString('ko-KR', {hour12: false, hour: '2-digit', minute: '2-digit'});
 
-  // cur = 지금 장면 {marks: [{n: [번호], anchors: [자리 후보]}], rows: 답변이 짚은 근거, visual, at}
   let cur = null, turn = 0, hot = 0, busy = false, controller = new AbortController();
 
-  // ---------------------------------------------------------------- 자리 찾기 · 번호
   // 노드 방이 열려 있으면 방에 가려진 자리는 찾지 않는다 (번호가 방 위에 떠 보이지 않게)
   function spot(mark) {
     const area = wrap.querySelector('.lm-room') || wrap;
@@ -30,12 +22,11 @@
     }
     return null;
   }
-  // 같은 자리를 가리키는 번호는 한 테두리에 모은다
   function boxes() {
     const base = wrap.getBoundingClientRect(), seen = new Map();
     for (const mark of cur?.marks || []) {
       const found = spot(mark);
-      if (!found || ZeroDefectMap.hidden(found.node)) continue;   // 방 안에서 스크롤에 가려진 파드
+      if (!found || ZeroDefectMap.hidden(found.node)) continue;
       const same = seen.get(found.node);
       if (same) { same.n.push(...mark.n); continue; }
       const {box} = found;
@@ -50,7 +41,6 @@
   }
   const setHot = n => { if (n !== hot) { hot = n; layout(); } };
 
-  // ---------------------------------------------------------------- 자세한 설명 창
   function openView() {
     if (!auto(cur)) return;
     ZeroDefectMap.hush();
@@ -63,7 +53,6 @@
     detail.classList.remove('open');
   }
 
-  // 창은 번호 자리를 가장 덜 가리는 곳에 띄운다. 사용자가 옮기거나 크기를 바꾸면 그 상태를 지킨다 (제목 줄 두 번 누르면 자동으로)
   let moved = false, size = '', placedAt = '';
   const markBoxes = () => (cur?.marks || []).map(m => spot(m)?.box).filter(Boolean);
   const covered = (x, y, w, h, rects) => rects.reduce((sum, r) => sum + Math.max(0, Math.min(x + w, r.right) - Math.max(x, r.left)) * Math.max(0, Math.min(y + h, r.bottom) - Math.max(y, r.top)), 0);
@@ -93,7 +82,6 @@
     size = `${detail.offsetWidth}x${detail.offsetHeight}`;
     placedAt = where();
   }
-  // 값이 늦게 오거나 화면 크기가 바뀌면 다시 자리를 잡는다
   function follow() {
     if (!detail.classList.contains('open')) return;
     if (!moved && size && size !== `${detail.offsetWidth}x${detail.offsetHeight}`) moved = true;
@@ -120,10 +108,8 @@
     $('lv-dbody').replaceChildren(el('div', {className: 'lv-v'}, ...picture, ZeroDefectMap.link(scene.visual.kind === 'trial' ? 'train' : ZeroDefectMap.areaOf(scene.rows[0]?.anchors))));
   }
 
-  // ---------------------------------------------------------------- 장면: 그림은 그대로 두고 번호 · 말풍선 · 창만 바꾼다
   const auto = scene => ['diagnose', 'trial'].includes(scene?.visual?.kind);
   const rowOf = n => cur.rows.find(r => r.n === n), spotOf = n => cur.marks.filter(m => m.n.includes(n)).map(spot).find(Boolean);
-  // 답변이 끝나면: 창이 필요한 답이면 창을, 아니면 첫 번호의 말풍선을 연다
   function tellFirst() {
     if (auto(cur)) { openView(); return; }
     const n = cur.marks[0]?.n[0], at = n && spotOf(n);
@@ -143,9 +129,7 @@
     if (open) tellFirst();
   }
 
-  // ---------------------------------------------------------------- 답변 글의 번호
   const CIRCLED = /[①-⑳]/g, order = mark => mark.charCodeAt(0) - 0x245f;
-  // 답변에 나온 근거를 나온 순서대로: Map(서버 번호 → 화면 번호). 없는 번호는 버린다
   function citations(text, facts) {
     const known = new Set(facts.map(f => f.n)), found = new Map();
     for (const [mark] of text.matchAll(CIRCLED)) if (known.has(order(mark)) && !found.has(order(mark))) found.set(order(mark), found.size + 1);
@@ -159,7 +143,7 @@
       const n = cited.get(order(match[0]));
       last = match.index + 1;
       if (!n) continue;
-      const end = /^[.,!?]+/.exec(text.slice(last))?.[0] || '';   // 문장 부호만 다음 줄로 떨어지지 않게 번호와 묶는다
+      const end = /^[.,!?]+/.exec(text.slice(last))?.[0] || '';
       parts.push(end ? el('span', {className: 'lv-keep'}, numberButton(n), end) : numberButton(n));
       last += end.length;
     }
@@ -199,8 +183,6 @@
     return {rows: rows.length ? rows : focus.facts.slice(0, 1).map(f => ({...f, n: 0})), visual: focus.visual, at, marks: rows.filter(f => f.anchors?.length).map(f => ({n: [f.n], anchors: f.anchors}))};
   }
 
-  // ---------------------------------------------------------------- 질문
-  // SSE 응답을 읽어 이벤트마다 onEvent(이름, 값)를 부른다. 조각 사이가 IDLE_MS 넘게 멈추면 끊는다
   async function stream(body, signal, onEvent) {
     const idle = new AbortController();
     let timer;
@@ -249,7 +231,6 @@
     dialog.showModal();
   }
 
-  // [runbook] · [runbook에 추가]: 창은 처음 누를 때 불러온다 (llm-runbook.js)
   async function runbook(draft) {
     if (lv.querySelector('.lv-dialog')) return;
     try { await ZeroDefectQuery.script('./assets/zerodefect-ui/llm/llm-runbook.js'); } catch { window.alert('runbook 화면을 불러오지 못했습니다. 다시 눌러 주세요.'); return; }
@@ -261,7 +242,7 @@
     if (busy) return;
     setBusy(true);
     const {signal} = controller;
-    const step = el('span', {className: 'lv-step', role: 'status', textContent: '관련 값을 모으는 중'}), answer = el('p', {className: 'lv-text la-text'});   // la-text: i18n.js 가 답변을 번역하지 않게
+    const step = el('span', {className: 'lv-step', role: 'status', textContent: '관련 값을 모으는 중'}), answer = el('p', {className: 'lv-text la-text'});
     const box = el('div', {className: 'lv-ans'}, step, answer);
     log.append(el('div', {className: 'lv-me la-me', textContent: question}), box);
     const bottom = () => { log.scrollTop = log.scrollHeight; };
@@ -273,12 +254,12 @@
         if (name === 'focus') {
           focus = data;
           previous = data.asked || question;
-          if (data.visual?.kind === 'diagnose' && data.visual.title) answer.before(el('span', {className: `lv-tag${data.visual.unknown ? ' new' : ''}`, textContent: data.visual.title}));   // 오류 이름표
+          if (data.visual?.kind === 'diagnose' && data.visual.title) answer.before(el('span', {className: `lv-tag${data.visual.unknown ? ' new' : ''}`, textContent: data.visual.title}));
           step.textContent = '답변을 쓰는 중';
           show(HOME, false);
-          ZeroDefectMap.refresh();   // 답변과 그림이 같은 때의 값을 보게
+          ZeroDefectMap.refresh();
         } else if (name === 'delta') {
-          const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;   // 위를 읽는 중이면 끌어내리지 않는다
+          const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
           text += data.text;
           writeAnswer(answer, text, focus?.facts || []);
           if (atEnd) bottom();
@@ -305,7 +286,6 @@
     await show(scene);
   }
 
-  // ---------------------------------------------------------------- 조작
   lv.addEventListener('mouseover', event => {
     const n = event.target.closest?.('.lv-num'), scene = n?.closest('.lv-ans')?.scene;
     setHot(n && (!n.closest('.lv-ans') || scene === cur) ? Number(n.dataset.n) : 0);
@@ -317,18 +297,17 @@
     if (button.closest('.lv-ans') && !scene) return;   // 아직 쓰는 중인 답변
     if (scene && scene !== cur) await show(scene, false);
     const mark = cur.marks.find(m => m.n.includes(n)), at = mark && spot(mark);
-    if (mark && (!at || mark.anchors[0].startsWith('instance.') && !at.node.closest('.lm-room'))) ZeroDefectMap.reveal(mark.anchors);   // 파드는 그 노드의 방을, 방에 가려진 자리는 방을 닫고
+    if (mark && (!at || mark.anchors[0].startsWith('instance.') && !at.node.closest('.lm-room'))) ZeroDefectMap.reveal(mark.anchors);
     setHot(n); layout(); follow();
-    if (!detail.classList.contains('open') && rowOf(n)) ZeroDefectMap.explain(spotOf(n)?.node || ZeroDefectMap.root(), rowOf(n));   // 그림에 자리가 없는 값은 말풍선만
+    if (!detail.classList.contains('open') && rowOf(n)) ZeroDefectMap.explain(spotOf(n)?.node || ZeroDefectMap.root(), rowOf(n));
   });
-  // 그림 위의 번호를 눌러도 같다. 다시 누르면 닫힌다
   layer.addEventListener('click', event => {
     const n = Number(event.target.closest('b')?.textContent), at = n && spotOf(n);
     if (at && !detail.classList.contains('open')) ZeroDefectMap.explain(at.node, rowOf(n), true);
   });
   $('lv-zoom').onclick = () => detail.classList.contains('open') ? closeView() : openView();
   $('lv-close').onclick = closeView;
-  const again = $('lv-refresh');   // 읽기가 끝나면 state() 가 되돌린다
+  const again = $('lv-refresh');
   again.onclick = () => { again.disabled = true; again.textContent = '읽는 중'; ZeroDefectMap.refresh(true); };
   $('lv-book-open').onclick = () => runbook();
   const hist = $('lv-hist'), histButton = $('lv-hist-open');
@@ -363,7 +342,7 @@
   // 그림이 다시 그려지거나 크기가 바뀌어도 번호와 창이 따라간다
   const track = () => { if (!lv.hidden) { layout(); follow(); } };
   new ResizeObserver(() => requestAnimationFrame(track)).observe(wrap);
-  wrap.addEventListener('scroll', track, true);   // 노드 방의 파드 목록
+  wrap.addEventListener('scroll', track, true);
   addEventListener('resize', track);
   setInterval(track, 400);
 
@@ -374,7 +353,6 @@
     const text = failed ? '새 값을 불러오지 못함' : issues?.length ? `확인할 문제 ${issues.length}건: ${shown}${more}` : missing || !issues ? '읽지 못한 값이 있음' : '확인할 문제 없음';
     $('lv-from').textContent = [text, at && `${clock(at)} ${failed ? '값' : '갱신'}`].filter(Boolean).join(' · ');
   }
-  // 탭이 보이는 동안만 읽는다
   function sync() {
     if (lv.hidden) { turn++; ZeroDefectMap.stop(); closeView(); return; }
     ZeroDefectMap.start(host, state);
@@ -397,7 +375,6 @@
   if (logout) new MutationObserver(() => { if (logout.hidden) reset(); }).observe(logout, {attributes: true, attributeFilter: ['hidden']});
   window.addEventListener('session-ready', () => { reset(); sync(); });
 
-  // 재학습 탭의 [분석 LLM에게 설명 듣기]: 넘겨받은 질문을 바로 묻는다
   function take() {
     const question = window.ZeroDefectLlmQuestion;
     window.ZeroDefectLlmQuestion = null;

@@ -39,7 +39,6 @@ import observability
 
 log = logging.getLogger("alerts")
 # LLM 도우미(routes/llm.py)가 라인 상태를 설명할 때 쓰는 기준. 알림 기준은 알림 관리 화면(alarm_rules)에서 정한다
-DEFECT_RATE = float(os.getenv("ALERT_DEFECT_RATE", "0.3"))
 DEFECT_MIN_COUNT = int(os.getenv("ALERT_DEFECT_MIN_COUNT", "20"))
 TRAINING_HOURS = int(os.getenv("ALERT_TRAINING_HOURS", "24"))
 REVIEW_HOURS = int(os.getenv("ALERT_REVIEW_HOURS", "24"))

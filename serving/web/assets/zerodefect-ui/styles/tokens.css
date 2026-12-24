@@ -1,5 +1,4 @@
 :root {
-  /* 결함 박스 (이미지 위 · 테마 무관 고정 대비): AI 원본 = 빨강, 작업자 수정 = 파랑 (V8) */
   --box-ai: #ff3b30; --box-ai-tag: #e5281d; --box-mine: #2f7bff; --box-mine-tag: #1f5fd6;
   color-scheme: light;
   --motion-press: 100ms;
@@ -12,13 +11,10 @@
   --ease-out: cubic-bezier(.16, 1, .3, 1);
   --ease-spring: linear(0, 0.041, 0.139, 0.268, 0.406, 0.539, 0.66, 0.763, 0.848, 0.913, 0.962, 0.996, 1.018, 1.031, 1.037, 1.038, 1.036, 1.032, 1.027, 1.021, 1.016, 1.012, 1.008, 1.005, 1.003, 1.001, 1, 0.999, 1);
   --motion-spring: 420ms;
-  /* 모션 길이 (UI_UX_GUIDELINES): 누름 100 · 상호작용 160 · 오버레이 180 · 구성요소 240 · 대화상자 280 · 화면 300 */
   --motion-fast: 100ms;
   --motion-interaction: 160ms;
   --motion-overlay: 180ms;
   --motion-dialog: 280ms;
-  --motion-page: 300ms;
-  --motion-distance: 6px;
   /* 층위: 머리말 < 사이드바 < 팝오버 < 토스트. 대화상자는 브라우저 top layer 를 쓴다 */
   --z-sidebar: 15;
   --z-header: 20;
@@ -43,7 +39,6 @@
   --primary-shadow: 0 1px 2px rgb(23 50 130 / .22), inset 0 1px 0 rgb(255 255 255 / .16);
   --table-head: #deddda;
   --chip-surface: var(--surface-subtle);
-  /* 글자 크기 단계 (글자 크기 조절 배율 적용) · 숫자는 고정폭 */
   --fs-display: calc(26px * var(--text-scale, 1));
   --fs-heading: calc(22px * var(--text-scale, 1));
   --fs-title: calc(17px * var(--text-scale, 1));
@@ -58,8 +53,6 @@
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
-  --space-8: 32px;
-  /* 목업 V6: 컨트롤 8 · 카드 12 · 큰 패널 14 · 상태 배지는 알약형 */
   --radius-xs: 4px;
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -144,7 +137,5 @@
   --primary-shadow: 0 1px 2px rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .12);
   --table-head: #1e2126;
 }
-
-
 
 :root { --surface-2: var(--surface-subtle); --soft: var(--blue-soft); }

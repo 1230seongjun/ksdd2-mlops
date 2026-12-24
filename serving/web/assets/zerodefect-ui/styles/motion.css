@@ -6,15 +6,12 @@
    - 움직임은 transform · opacity · clip-path 만 (레이아웃 속성 애니메이션 없음)
    - prefers-reduced-motion 에서는 모든 전환을 끄고, prefers-reduced-transparency 에서는 불투명 표면 */
 
-/* ---------------------------------------------------------------- 화면 틀: 불투명 표면 + 경계선 (일반 · 야간 같은 구조, 색만 토큰으로 바뀐다) */
 body { background: var(--app-bg); }
 .console-header { z-index: var(--z-header); background: var(--surface); border-bottom-color: var(--line); }
 .console-sidebar { z-index: var(--z-sidebar); background: var(--surface); border-right-color: var(--line); }
 
-/* ---------------------------------------------------------------- 사이드바 접기: 열은 즉시 바뀌고(레이아웃 1회) console-shell.js 가 FLIP 으로 이어 준다 */
 .console-nav .nav-text { transition: opacity var(--motion-interaction) var(--ease-change); }
 
-/* 선택 메뉴 표시자: 스프링으로 미끄러진다 (transform). 크기는 짧은 감속 전환 */
 .console-nav.tabs { position: relative; isolation: isolate; }
 .nav-indicator {
   position: absolute; z-index: -1; top: 0; left: 0; width: 0; height: 0;
@@ -29,7 +26,6 @@ body { background: var(--app-bg); }
 .console-nav.tabs button .nav-icon { transition: color var(--motion-interaction) var(--ease-change), transform var(--motion-component) var(--ease-spring); }
 .console-nav.tabs button:hover:not([aria-pressed="true"]) .nav-icon { transform: translateX(1px) scale(1.06); }
 
-/* ---------------------------------------------------------------- 누름 · 호버 피드백 (비활성 버튼 제외) */
 :is(.console-nav.tabs button, .header-actions button, button.primary, button.secondary, .ii-thumb, .ii-queue-item):active:not(:disabled) { transform: scale(.97); }
 :is(button.primary, button.secondary, .ii-queue-item) {
   transition: background-color var(--motion-interaction) var(--ease-change), border-color var(--motion-interaction) var(--ease-change),
@@ -40,7 +36,6 @@ body { background: var(--app-bg); }
 .ii-thumb-img img { transition: transform var(--motion-component) var(--ease-out); }
 .ii-thumb:hover .ii-thumb-img img { transform: scale(1.04); }
 
-/* ---------------------------------------------------------------- 일반/야간 전환 스위치 (night-mode.js): 손잡이는 스프링 */
 #theme-toggle.theme-switch { gap: 8px; padding: 4px 10px; }
 .theme-switch-option { color: var(--muted); font-size: var(--fs-caption); transition: color var(--motion-interaction) var(--ease-change); }
 #theme-toggle[aria-checked="false"] .theme-switch-option[data-mode="day"],
@@ -52,11 +47,9 @@ body { background: var(--app-bg); }
 #theme-toggle[aria-checked="true"] .theme-switch-track::after { transform: translateX(14px); }
 #theme-toggle[aria-checked="true"]:active .theme-switch-track::after { transform: translateX(11px); }
 @media (max-width: 560px) { .theme-switch-option { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
-/* 테마 전환: View Transitions 로 스위치 위치에서 원형으로 번진다 (night-mode.js). 미지원 · 모션 감소면 즉시 전환 */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-new(root) { z-index: 2; }
 
-/* ---------------------------------------------------------------- 팝오버 (프로필 · 알림함 · 라인 선택): 버튼 쪽 모서리에서 잘린 채 펼쳐진다 (clip-path) */
 :is(#profile-menu, .alert-panel, .ii-pop) {
   z-index: var(--z-popover); background: var(--glass-strong); border-color: var(--glass-border); box-shadow: var(--shadow-overlay);
   transform-origin: top right; clip-path: inset(-24px -24px -48px -24px round 16px);
@@ -74,11 +67,9 @@ body { background: var(--app-bg); }
 }
 :root[data-theme="night"] :is(#profile-menu, .alert-panel, .ii-pop) { background: var(--glass-strong); }
 .ii-pop { animation: none; }
-/* 팝오버 안 항목: 상자와 함께 열리되 조금 더 길게 내려앉는다 (빈 상자가 보이는 순간 없음, CSS 만) */
 :is(#profile-menu, .alert-panel):not([hidden]) > * { transition: opacity 180ms var(--ease-out), translate 280ms var(--ease-out); }
 @starting-style { :is(#profile-menu, .alert-panel):not([hidden]) > * { opacity: .2; translate: 0 -3px; } }
 
-/* ---------------------------------------------------------------- 대화상자: 배경막은 흐림 없이 어둡게(성능 · 가독성), 본문은 감속 확대 · 닫을 때 빠르게 */
 dialog {
   transition: opacity 240ms var(--ease-out), transform 320ms var(--ease-out),
     overlay 320ms allow-discrete, display 320ms allow-discrete;
@@ -97,16 +88,12 @@ dialog:not([open])::backdrop { opacity: 0; }
 dialog[open] { box-shadow: var(--shadow-overlay); }
 .manual-dialog[open], .acc-dialog[open] { animation: none; }
 
-/* ---------------------------------------------------------------- 토스트 (새 알림. 알림함 기록과 별개) */
 .zd-toast { background: var(--glass-strong); box-shadow: var(--shadow-overlay); }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .zd-toast { -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); } }
 .zd-toast-host { z-index: var(--z-toast); }
 
-/* ---------------------------------------------------------------- 화면 전환: console-shell.js 가 화면 안 카드를 위에서부터 순차 등장시킨다.
-   (예전 화면 전체 페이드는 제거: 큰 패널 하나를 통째로 움직이면 늦게 보이고, 카드 순서가 정보 위계를 드러내지 못한다) */
 .ii-work > .ii-col { transition: opacity var(--motion-component) var(--ease-enter); }
 
-/* ---------------------------------------------------------------- 로딩: 처음 조회는 스켈레톤, 다시 조회는 이전 결과를 흐리게 유지 (빈 화면 깜빡임 없음) */
 .zd-skeleton { position: relative; overflow: hidden; background: var(--surface-subtle); border-radius: var(--radius-sm); color: transparent !important; }
 .zd-skeleton::after { content: ""; position: absolute; inset: 0; translate: -100% 0; background: linear-gradient(90deg, transparent, rgb(255 255 255 / .55), transparent); animation: zd-shimmer 1.3s var(--ease-change) infinite; }
 :root[data-theme="night"] .zd-skeleton::after { background: linear-gradient(90deg, transparent, rgb(255 255 255 / .06), transparent); }
@@ -119,11 +106,9 @@ dialog[open] { box-shadow: var(--shadow-overlay); }
 @keyframes zd-pan { to { background-position: -200% 0; } }
 #history-list #history-table-scroll { transition: opacity var(--motion-component) var(--ease-change); }
 #history-list[aria-busy="true"] #history-table-scroll { opacity: .55; transition-duration: var(--motion-interaction); }
-/* 원본 미리보기: 실제로 불러온 뒤 부드럽게 나타난다 */
 #history-rows .hr-thumb img { opacity: 0; transition: opacity var(--motion-component) var(--ease-change); }
 #history-rows .hr-thumb[data-phase="loaded"] img { opacity: 1; }
 
-/* ---------------------------------------------------------------- 모션 감소 */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::backdrop { transition-duration: 1ms !important; transition-delay: 0s !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
   :is(.console-nav.tabs button, .header-actions button, button.primary, button.secondary, .ii-thumb, .ii-queue-item):active:not(:disabled) { transform: none; }

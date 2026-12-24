@@ -14,12 +14,11 @@
   const k8s = () => ix.inv?.status === 'ok';
   const key = (kind, name) => `${kind}/${name}`;
 
-  // ---------------------------------------------------------------- 상태 판정 · 관계 (세 보기 공통)
   const podProblem = p => ['crashloop', 'failed', 'not_ready', 'pending'].includes(p.health);
   const nodeProblem = n => !n.ready || n.pressure.length > 0;
   const nodeStatus = n => !n.ready ? 'NotReady' : n.pressure.length ? n.pressure.join(',') : n.unschedulable ? '스케줄 중지' : 'Ready';
   const nodeTone = n => nodeProblem(n) ? 'defect' : n.unschedulable ? 'untyped' : 'normal';
-  const serviceProblem = s => Object.keys(s.selector).length > 0 && !s.ready_endpoints;   // selector 가 있는데 준비된 endpoint 가 없음
+  const serviceProblem = s => Object.keys(s.selector).length > 0 && !s.ready_endpoints;
   const isControlPlane = n => n.roles.some(r => r === 'control-plane' || r === 'master');
   function workloadOf(pod) {   // Deployment Pod 의 소유자는 ReplicaSet → 그 위의 Deployment 이름
     const owner = pod.owner || {};
@@ -28,7 +27,6 @@
   }
   const servicesOf = pod => ix.inv.services.filter(s => s.endpoints.some(e => e.pod === pod.name));
 
-  // 선택한 리소스와 연결된 것들의 key 집합 (강조용). 선택이 없으면 빈 집합
   function relatedKeys() {
     const sel = ix.selected, inv = ix.inv, out = new Set();
     if (!sel || !k8s()) return out;
@@ -47,11 +45,10 @@
       : sel.kind === 'workload' ? inv.pods.filter(p => workloadOf(p) === sel.name)
       : sel.kind === 'service' ? inv.pods.filter(p => servicesOf(p).some(s => s.name === sel.name)) : [];
     pods.forEach(addPod);
-    if (sel.kind === 'node') out.add(key('node', sel.name));   // 다른 Node 는 강조하지 않는다
+    if (sel.kind === 'node') out.add(key('node', sel.name));
     return out;
   }
 
-  // 장애 리소스와 영향 범위: 문제 Node 위의 Pod, 문제 Pod 를 endpoint 로 가진 Service
   function impact() {
     const inv = ix.inv;
     const badNodes = inv.nodes.filter(nodeProblem).map(n => n.name);
@@ -60,7 +57,7 @@
     return {badNodes, badPods, services};
   }
 
-  function mark(node, k, problem, related) {   // data-* 로 상태 · 강조를 표시하고 CSS 가 칠한다
+  function mark(node, k, problem, related) {
     node.dataset.key = k;
     if (problem) node.dataset.problem = 'true';
     if (related.size) node.dataset.related = String(related.has(k));
@@ -74,7 +71,6 @@
     $('rm-detail').focus({preventScroll: true});
   }
 
-  // ---------------------------------------------------------------- 상단 핵심 지표
   function renderKpis() {
     if (!k8s()) {
       const note = ix.inv ? (ix.inv.reason || '미연결') : '조회 전';
@@ -101,7 +97,6 @@
         mem.ratio >= 0.9 ? 'defect' : undefined, mem.ratio == null ? null : usage(mem.ratio, '메모리')));
   }
 
-  // ---------------------------------------------------------------- 클러스터 배치 (Control Plane · Worker · Node 안 Pod · 공유 스토리지)
   function bar(label, used, cap, fmt) {
     const ratio = used != null && cap ? used / cap : null;
     return el('div', {className: 'ix-bar', title: `${label} ${fmt(used)} / ${fmt(cap)}`}, el('small', {textContent: label}),
@@ -167,7 +162,7 @@
       inv.nodes.some(isControlPlane) ? '' : el('p', {className: 'hint', textContent: 'Control Plane 역할 라벨이 있는 Node 가 목록에 없습니다 (권한 · 라벨 확인 필요).'}));
   }
 
-  function devHost() {   // DEV(Podman): K8s 대신 같은 Pod 의 프로세스 지표 · 수집 대상
+  function devHost() {
     const prom = ix.res?.prometheus, proc = prom?.process || {}, id = x => `${x.labels.job}|${x.labels.instance}`;
     const cpu = Object.fromEntries((proc.process_cpu_cores || []).map(x => [id(x), x.value]));
     const health = Object.fromEntries((prom?.targets || []).map(t => [t.job, t.health]));
@@ -185,7 +180,6 @@
         tiles.length ? el('div', {className: 'ix-pods'}, ...tiles) : unavailable(prom?.source || {}, '자원 지표 없음')));
   }
 
-  // ---------------------------------------------------------------- 네트워크 (Hubble 관측 · EndpointSlice 설정 · RX/TX)
   function flowGraph(hub, related) {
     const NS = 'http://www.w3.org/2000/svg', svgEl = (tag, attrs = {}) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
     const edges = [...hub.flows.map(f => ({...f, drop: false})), ...hub.drops.map(d => ({...d, drop: true}))];
@@ -201,7 +195,7 @@
     }
     svg.append(defs);
     for (const e of edges) {
-      if (e.source === e.destination) continue;   // 같은 워크로드 안 통신은 표에만
+      if (e.source === e.destination) continue;
       const [x1, y1] = pos[e.source], [x2, y2] = pos[e.destination], len = Math.hypot(x2 - x1, y2 - y1) || 1, r = 20;
       const line = svgEl('line', {x1: x1 + (x2 - x1) * r / len, y1: y1 + (y2 - y1) * r / len, x2: x2 - (x2 - x1) * r / len, y2: y2 - (y2 - y1) * r / len,
         class: e.drop ? 'ix-edge ix-drop' : 'ix-edge', 'stroke-width': Math.min(1 + Math.log2(1 + e.rate), 5), 'marker-end': `url(#${e.drop ? 'ix-arrow-drop' : 'ix-arrow'})`});
@@ -272,7 +266,6 @@
           : el('p', {className: 'hint', textContent: traffic.reason || 'Pod 트래픽 시계열 없음'})));
   }
 
-  // ---------------------------------------------------------------- 리소스 목록 (검색 · 상태 필터 · 오브젝트 · 저장 공간 · 수집 대상)
   const filters = () => ({q: $('rm-search').value.trim().toLowerCase(), state: $('rm-state').value, node: $('rm-node').value});
 
   function renderTargets(prom) {
@@ -353,7 +346,6 @@
     $('rm-objects').replaceChildren(...renderObjects(inv));
   }
 
-  // ---------------------------------------------------------------- 선택 상세 (세 보기 공통 패널)
   function renderDetail() {
     const box = $('rm-detail'), sel = ix.selected, inv = ix.inv;
     if (ix.notice) { box.replaceChildren(el('h4', {textContent: '상세'}), el('p', {className: 'hint', textContent: ix.notice})); return; }
@@ -406,7 +398,6 @@
     }
   }
 
-  // ---------------------------------------------------------------- 가용성 (TX25 SPOF · N-1, TX30 합의, TX26 변화 · 복구 시간)
   const RISK = {spof: ['SPOF', 'defect'], warn: ['주의', 'untyped'], ok: ['이상 없음', 'normal']};
   const PLACEMENT = {hard: '노드 분산 (필수)', soft: '노드 분산 (선호)', none: '분산 설정 없음'};
   const at = s => s == null ? '—' : time(s * 1000);
@@ -439,12 +430,11 @@
         : el('p', {className: 'hint', textContent: `기록된 장애 없음 (변화 ${body.changes.length}건 · ${body.tracking})`}));
   }
 
-  // ---------------------------------------------------------------- 보기 전환 · 조회 · 알림 내비게이션
   function render() {
     $('rm-sources').replaceChildren(sourceBadge('Kubernetes API', ix.inv), sourceBadge('Metrics API', ix.res?.usage),
       sourceBadge('트래픽', ix.res?.traffic), sourceBadge('Hubble', ix.res?.hubble), sourceBadge('Prometheus', ix.res?.prometheus?.source));
     renderKpis();
-    ({layout: renderLayout, network: renderNetwork, list: renderList})[ix.view]();   // 보이는 보기만 그린다
+    ({layout: renderLayout, network: renderNetwork, list: renderList})[ix.view]();
     renderDetail();
   }
 
@@ -467,7 +457,7 @@
       return;
     }
     if (!k8s()) { ix.notice = `${want.id || want.type}: Kubernetes API ${ix.inv?.reason || '미연결'} — 대상을 표시할 수 없습니다.`; return; }
-    if (want.type === 'topology') {   // 워크로드 · 그 밖 오브젝트 이름 (장애 기록 · 파이프라인 단계의 앱 이름)
+    if (want.type === 'topology') {
       if (ix.inv.workloads.some(w => w.name === want.id)) ix.selected = {kind: 'workload', name: want.id};
       else { $('rm-search').value = want.id || ''; showView('list'); }
     } else ix.selected = {kind: want.type, name: want.id};

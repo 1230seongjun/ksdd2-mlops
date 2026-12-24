@@ -23,11 +23,10 @@ window.ZeroDefectMonitorPanels = (() => {
   const item = (value, unit, source, observedAt, period, extra) => ({value: value ?? null, unit, source: value == null && source === 'collected' ? 'missing' : source,
     observed_at: observedAt || null, period, ...(extra || {})});
 
-  // ---------------------------------------------------------------- 공유 스냅샷 (조건별 조회 1개, 구독 수로 시작 · 정지)
   const SOURCES = {
     lines: {url: () => '/api/lines', interval: 10000},
     metrics: {url: o => `/api/lines/metrics?${new URLSearchParams({...(o.line && o.line !== 'all' ? {line: o.line} : {}), trend_minutes: String(o.trendMinutes || 60)})}`, interval: 15000},
-    metricsDay: {url: () => '/api/lines/metrics?trend_minutes=1440', interval: 60000},   // 이전 24시간 평균 (생산라인 보기)
+    metricsDay: {url: () => '/api/lines/metrics?trend_minutes=1440', interval: 60000},
     // 인프라 (관리자 API). noc.js 의 같은 주소 조회와 하나를 나눠 쓴다 (poll() 참조)
     overview: {url: () => '/api/monitoring/overview', interval: 10000},
     incidents: {url: () => '/api/monitoring/incidents?status=open', interval: 15000},
@@ -81,14 +80,12 @@ window.ZeroDefectMonitorPanels = (() => {
   const stateOf = f => !f ? 'loading' : f.state === 'ok' && f.at && Date.now() - f.at > 3 * f.interval ? 'stale' : f.state;
   const STATE_TEXT = {loading: '불러오는 중', ok: '수집됨', stale: '오래된 데이터', failed: '조회 실패 · 마지막 값', uncollected: '미수집'};
 
-  // ---------------------------------------------------------------- 패널 정의 (needs = 쓰는 조회, draw = 그리기)
   const PANELS = {};
   // 관련 화면 링크: 검사 이력 탭이 있고(권한) 부르는 쪽이 links:false 를 주지 않았을 때만. 조회 조건(라인 · 기간 · 상태)을 그대로 넘긴다
   const histLink = (o, text, q) => o.links === false || document.querySelector('[data-tab="history"]')?.hidden !== false ? ''
     : h('button', {type: 'button', className: 'mp-link', textContent: `${text} →`, onclick: () => openHistory(q)});
   const scopeLines = (lines, line) => (lines?.lines || []).filter(l => !line || line === 'all' || l.line === line);
 
-  // 생산 KPI: 같은 /api/lines 응답 하나로 계산 (검사 · 불량률 = 최근 N분, 판정 대기 = 최근 24시간)
   PANELS['production.kpi'] = {
     title: '생산 현황', needs: ['lines', 'metrics'],
     draw(root, {lines, metrics}, o) {
@@ -99,7 +96,6 @@ window.ZeroDefectMonitorPanels = (() => {
       const oldest = pend.map(p => p.oldest_at).filter(Boolean).sort()[0];
       const running = ls.filter(l => l.state === 'running').length, beat = ls.filter(l => l.heartbeat_fresh).length;
       const beatKnown = ls.some(l => 'heartbeat_at' in l);
-      // compact: 생산라인 화면 제목 줄용 짧은 보조 문구 (전체 설명은 title). 다른 화면은 기존 문구 그대로
       const cell = (anchor, label, value, sub, tone = '', short = sub) => h('div', {className: 'mp-kpi', 'data-anchor': anchor, 'data-tone': tone, title: `${label} · ${sub}`},
         h('span', {className: 'mp-kpi-label', textContent: label}), h('strong', {textContent: value}), h('small', {textContent: o.compact ? short : sub}));
       return h('div', {className: 'mp-kpis'},
@@ -122,10 +118,8 @@ window.ZeroDefectMonitorPanels = (() => {
     snapshot: ({lines, metrics}, o) => ({lines: scopeLines(lines, o.line).map(({line, processed, defects, reviews, state, heartbeat_fresh, effective_mode}) => ({line, processed, defects, reviews, state, heartbeat_fresh, effective_mode})), pending: metrics?.pending}),
   };
 
-  // 라인별 불량률 추세: /api/lines/metrics trend (구간별 정상 · 불량 · 판정 대기 건수). 불량률 = 불량 ÷ 구간 전체
-  // 좌표 기준 (TX03 최종): 서버는 created_at >= generated_at - minutes 인 기록을 floor(epoch / bucket) 구간으로 묶는다
+  // 좌표 기준: 서버는 created_at >= generated_at - minutes 인 기록을 floor(epoch / bucket) 구간으로 묶는다
   // → 첫 구간 시작 = floor((generated_at - minutes) / bucket), 마지막 = floor(generated_at / bucket). 둘 다 plot 안쪽 끝에 놓인다
-  // (이전: start = end - minutes + bucket 으로 한 구간 늦게 잡아 첫 구간 점이 Y축 · 카드 왼쪽 밖(x < 0)에 그려졌다)
   const trendDomain = m => {
     const bucket = m.trend.bucket_minutes * 60000, gen = Date.parse(m.generated_at);
     return {bucket, start: Math.floor((gen - m.trend.minutes * 60000) / bucket) * bucket, end: Math.floor(gen / bucket) * bucket};
@@ -138,7 +132,7 @@ window.ZeroDefectMonitorPanels = (() => {
     return out;
   };
   PANELS['production.quality-trend'] = {
-    title: '라인별 불량률 추세', needs: ['metrics'], fluid: true,   // fluid: 컨테이너 폭이 바뀌면 같은 데이터로 다시 그린다 (글자 · 점 크기 고정)
+    title: '라인별 불량률 추세', needs: ['metrics'], fluid: true,
     draw(root, {metrics}, o) {
       if (!metrics) return h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state]});
       let {bucket, start, end} = trendDomain(metrics);
@@ -156,7 +150,7 @@ window.ZeroDefectMonitorPanels = (() => {
       const L = 40, R = 14, T = 12, B = 24, PX = 10, r = 3;   // PX: 첫 · 마지막 구간 점(반지름 r)이 Y축 선과 라벨에 닿지 않는 안쪽 여백
       const x0 = L + PX, x1 = W - R - PX, yTop = T + r, yBot = H - B;
       const rates = pts.filter(p => p.total).map(p => p.defect / p.total);
-      const max = Math.max(0.2, Math.ceil(Math.max(0, ...rates) * 5) / 5);   // 20% 단위 → 눈금 4칸이 5 · 10 · 15 · 25% 의 정수 간격 (100% 상한 = 1)
+      const max = Math.max(0.2, Math.ceil(Math.max(0, ...rates) * 5) / 5);
       const x = t => end > start ? x0 + (x1 - x0) * (t - start) / (end - start) : (x0 + x1) / 2;
       const y = v => yTop + (yBot - yTop) * (1 - v / max);
       const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'mp-chart', role: 'img', 'data-plot': `${x0},${yTop},${x1},${yBot}`,
@@ -167,7 +161,7 @@ window.ZeroDefectMonitorPanels = (() => {
       }
       svg.append(svgEl('line', {x1: L, x2: L, y1: T, y2: yBot, class: 'mp-axis'}));
       for (const [i, t] of [[0, start], [1, (start + end) / 2], [2, end]]) { const tx = svgEl('text', {x: x(t), y: H - 6, 'text-anchor': ['start', 'middle', 'end'][i]}); tx.textContent = fmtTime(t); svg.append(tx); }
-      const legend = h('div', {className: 'mp-legend'}), nameOf = ln => o.names?.[ln] || ln;   // names: 화면에 보일 라인 이름 (없으면 코드)
+      const legend = h('div', {className: 'mp-legend'}), nameOf = ln => o.names?.[ln] || ln;
       lines.forEach((ln, i) => {
         const c = LINE_COLORS[i % LINE_COLORS.length], series = byLine.get(ln).filter(p => p.total);
         const mark = o.line && o.line !== 'all' && o.line !== ln;
@@ -198,7 +192,6 @@ window.ZeroDefectMonitorPanels = (() => {
     snapshot: ({metrics}) => metrics ? {trend: metrics.trend} : null,
   };
 
-  // 판정 대기: 미분류(2차 분류 결과 없음) · 재검토(분류는 됐으나 위치 · 유형 불확실) 사유와 최장 대기
   PANELS['production.pending'] = {
     title: '판정 대기', needs: ['metrics'],
     draw(root, {metrics}, o) {
@@ -232,15 +225,13 @@ window.ZeroDefectMonitorPanels = (() => {
     snapshot: ({metrics}, o) => metrics ? {pending: (metrics.pending || []).filter(p => !o.line || o.line === 'all' || p.line === o.line)} : null,
   };
 
-  // ================================================================ 인프라 (관리자)
-  // 상태 5종: ok(정상) · warn(경고 · 영향) · fault(장애) · neutral(미수집 · 미확인). 색과 함께 기호(● ▲ ◆ ○)와 글자를 같이 쓴다
-  // 상태 어휘 (V5): 색과 함께 기호 · 글자로 구분한다. off = 연동 자체가 없음, na = 이 환경에 해당 없음, stale = 값이 오래됨
+  // 상태 어휘: 색과 함께 기호 · 글자로 구분한다. off = 연동 자체가 없음, na = 이 환경에 해당 없음, stale = 값이 오래됨
   const SYM = {ok: '●', warn: '▲', fault: '◆', neutral: '○', off: '⊘', na: '—', stale: '◔'};
   const ST_TEXT = {ok: '정상', warn: '주의', fault: '장애', neutral: '미수집', off: '미연동', na: '해당 없음', stale: '데이터 지연'};
   const worst = list => list.includes('fault') ? 'fault' : list.includes('warn') ? 'warn' : list.includes('stale') ? 'stale' : list.includes('ok') ? 'ok' : list.length && list.every(x => x === 'na' || x === 'off') ? list[0] : 'neutral';
   // 전체 판단: 장애 · 주의가 없어도 핵심 영역 중 미수집 · 데이터 지연이 있으면 '정상'이라고 단정하지 않는다 (해당 없음 · 미연동은 판단에서 뺀다)
   const overall = list => { const w = worst(list.filter(x => x !== 'na' && x !== 'off')); return w === 'ok' && list.some(x => x === 'neutral' || x === 'stale') ? 'neutral' : w; };
-  const STAGE_ST = {normal: 'ok', delayed: 'warn', failed: 'fault', unavailable: 'neutral', disconnected: 'neutral'};   // /monitoring/overview pipeline.stages[].status (noc.js STAGE_STATE 와 같은 값)
+  const STAGE_ST = {normal: 'ok', delayed: 'warn', failed: 'fault', unavailable: 'neutral', disconnected: 'neutral'};
   const bytes = b => b == null ? '미수집' : b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GiB` : b >= 2 ** 20 ? `${(b / 2 ** 20).toFixed(0)} MiB` : `${Math.round(b / 1024)} KiB`;
   const bps = v => v == null ? '미수집' : v >= 1e6 ? `${(v * 8 / 1e6).toFixed(1)} Mbps` : v >= 1e3 ? `${(v * 8 / 1e3).toFixed(1)} kbps` : `${Math.round(v * 8)} bps`;
   const n0 = v => v == null ? '미수집' : Number.isInteger(v) ? String(v) : v.toFixed(1);
@@ -249,7 +240,7 @@ window.ZeroDefectMonitorPanels = (() => {
   // 영역별 실행 인스턴스 이름 규칙 (K8s Pod app 라벨 · Prometheus component). 근거 없는 1:1 배치는 그리지 않는다
   const AREA_MATCH = {line: /line|simul/i, svc: /^(api|web|defectcatch)/i, pipe: /^(api|web|publisher|outbox|consumer|inspection|rabbit)/i, model: /model/i, store: /db|postgres|pg|cnpg|seaweed|minio/i,
     obs: /prom|grafana|loki|alloy|alert/i, deploy: /mlflow|argo|trainer|tekton|zot/i};
-  // 팔각형 8영역 (V5): 서비스 · 파이프라인 · 모델 서빙 · 실행 환경 · 스토리지·DB · 네트워크 · 관측성 · 배포·MLOps.
+  // 팔각형 8영역: 서비스 · 파이프라인 · 모델 서빙 · 실행 환경 · 스토리지·DB · 네트워크 · 관측성 · 배포·MLOps.
   // 장애는 여러 영역에 걸치는 상태라 조각에서 빼고 '활성 장애' 패널로 모은다. 예전 키 line · incident 는 선택(area)으로 계속 받는다 (오른쪽 근거만 표시)
   const AREAS = [
     ['svc', '서비스', '서비스'], ['pipe', '검사 파이프라인', '파이프'], ['model', '모델 서빙', '모델'], ['node', '실행 환경', '실행'],
@@ -293,7 +284,7 @@ window.ZeroDefectMonitorPanels = (() => {
     const podman = !k8sOn(k8s) && ov?.environment === 'dev-podman';
     const met = d.metrics?.stages || {}, intake = stages.find(x => x.id === 'intake')?.metrics || {};
     const champ = (d.models?.models || []).find(m => m.id === 'champion');
-    // TX15 Prometheus 요청 지표 (최근 5분 rate). 요청이 0 이면 p95 · 비율은 '요청 없음' (0 으로 만들지 않음), 지표 자체가 없으면 미수집
+    // Prometheus 요청 지표 (최근 5분 rate). 요청이 0 이면 p95 · 비율은 '요청 없음' (0 으로 만들지 않음), 지표 자체가 없으면 미수집
     const pv = ov?.prometheus?.values || {};
     const ms = x => x == null ? null : x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} 초`;
     const idle = rate => rate === 0 ? '요청 없음' : null;
@@ -330,7 +321,6 @@ window.ZeroDefectMonitorPanels = (() => {
         fact('최근 처리', d.lines ? `${ls.reduce((n, l) => n + (l.processed || 0), 0)}건` : null, 'collected', '판정 대기 포함'),
         fact('라인 ↔ Pod 배치', null, 'missing', '라인은 공용 검사 서비스로 보낸다 (라인별 전용 Pod 근거 없음)')]}),
     pipe: ({ov, stSt, rep, stages, k8s}) => ({st: worst(['intake', 'outbox', 'publisher', 'queue', 'consumer', 'result'].map(stSt)),
-      // V5.1: Queue · 처리량 · 실패율은 위 KPI · 아래 파이프라인 토폴로지가 보여 준다 → 여기서는 단계 건강 요약과 KPI 에 없는 값만 (중복 제거)
       facts: [fact('단계 상태', stages.length ? `${stages.filter(x => STAGE_ST[x.status] === 'ok').length} / ${stages.length} 정상${stages.filter(x => STAGE_ST[x.status] !== 'ok').length ? ' · ' + stages.filter(x => STAGE_ST[x.status] !== 'ok').map(x => x.label || x.id).join(', ') : ''}` : null, 'collected', '단계별 처리량 · 지연은 아래 파이프라인 토폴로지'),
         fact('Consumer 상태', stages.find(x => x.id === 'consumer')?.metrics?.consumer_states ? Object.entries(stages.find(x => x.id === 'consumer').metrics.consumer_states).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ') || '없음' : null, 'collected', 'zerodefect_consumer_state'),
         fact('Outbox 미전송', ov?.prometheus?.values?.outbox_unpublished != null ? `${n0(ov.prometheus.values.outbox_unpublished)}건` : null, 'collected'),
@@ -344,7 +334,7 @@ window.ZeroDefectMonitorPanels = (() => {
         reqFact('라인 추론 요청 /infer (건/분)', pv.infer_per_min, pv.infer_per_min, n0, 'Consumer → 모델 서버 · /predict(화면 검사)와 별도 집계'),
         reqFact('/infer 5xx 비율', pv.infer_per_min, pv.infer_5xx_ratio, x => pct(x, 1, 2), '모델 서버 처리 실패 · AI 불량 판정과 무관'),
         reqFact('/infer 응답 p95 · 추론 처리 시간 p95', pv.infer_per_min, pv.infer_p95_seconds, x => `${ms(x)} · ${ms(pv.inference_p95_seconds) ?? '—'}`, 'Prometheus · 최근 5분 · 락/실행 대기·전후처리 포함 (위 p95 는 DB 모델별 기록 · 최근 10분)'),
-        // 표본 비교 행은 API 가 latency(TX15-b 계약)를 줄 때만 — 현재 DEV API 에는 없는 필드라 빈 '미수집' 행을 만들지 않는다
+        // 표본 비교 행은 API 가 latency(계약)를 줄 때만 — 현재 DEV API 에는 없는 필드라 빈 '미수집' 행을 만들지 않는다
         ...(latency ? [fact('/infer 응답 p95 · 표본 비교', sampleText('infer'), 'collected', '관측 Counter 증가분(첫 scrape 이전 제외) · 15분도 Histogram 보간 오차는 남음'),
           fact('추론 처리 시간 p95 · 표본 비교', sampleText('inference'), 'collected', '기본 5분 유지 · 15분은 저표본 비교용'),
           fact('API 응답 p95 · 표본 비교', sampleText('api'), 'collected', '응답 헤더까지 · 스트리밍 본문 제외')] : []),
@@ -416,7 +406,6 @@ window.ZeroDefectMonitorPanels = (() => {
     });
     return picked.length ? picked : facts.slice(0, 3).map(f => ({...f, title: f.label, hint: f.note}));
   }
-  // 전체 화면(brief)의 문제 영역 박스 설명: 그 영역 상태를 정한 실제 값. 못 읽은 값은 '미수집'
   function briefReason(M, area) {
     const val = (label, k = area) => M[k].facts.find(f => f.label === label)?.value;
     if (M[area].st === 'neutral') return '상태 값 미수집';
@@ -435,7 +424,6 @@ window.ZeroDefectMonitorPanels = (() => {
     return {known: !!prom && prom.source?.status === 'ok' && prom.alerts != null, list, level, critical: n('critical'), warning: n('warning'), info: n('info'), other: list.filter(a => !(level(a) in rank)).length};
   }
 
-  // NOC-only presentation panels: existing panel item/snapshot/anchor contracts below are unchanged.
   PANELS['infra.alert-health'] = {
     title: '활성 경보', needs: ['overview', 'alertRules'], admin: true,
     draw(root, d, o) {
@@ -516,9 +504,6 @@ window.ZeroDefectMonitorPanels = (() => {
       if (!d.overview && o._state !== 'failed') return h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state]});
       const M = areaModel(d), area = o.area || 'all', env = d.overview?.environment;
       const envText = k8sOn(d.k8s) ? `Kubernetes · ${[...new Set(d.k8s.pods.map(p => p.namespace).filter(Boolean))].join(', ') || 'namespace 미확인'}` : env === 'dev-podman' ? 'DEV · Podman (Kubernetes 아님)' : env || '환경 미확인';
-      // 팔각형: 8개 영역 요약 (조각 = 영역, 색 + 기호 + 짧은 이름). 조각 자체가 버튼(키보드 · 포커스)이라 아래 중복 버튼 목록은 없앴다.
-      // 선택 테두리: 예전에는 선택 조각의 stroke 를 바꿨는데 뒤에 그려지는 이웃 조각의 흰 stroke(3px)가 공유 변 위를 덮어 테두리가 잘려 보였다(그리는 순서 문제).
-      // → 선택 윤곽을 맨 위 별도 경로로, 조각 안쪽으로 조금 들여서(바깥 104→101.5, 안 42→44.5) 그린다. 조각 크기 · 배치는 그대로, viewBox 에 여백 6
       const P2 = (i, r) => [120 + r * Math.cos((-112.5 + i * 45) * Math.PI / 180), 120 + r * Math.sin((-112.5 + i * 45) * Math.PI / 180)].map(v => v.toFixed(1)).join(',');
       const segPath = (i, ro, ri) => `M${P2(i, ro)} L${P2(i + 1, ro)} L${P2(i + 1, ri)} L${P2(i, ri)}Z`;
       // 핵심 영역(서비스 · 파이프라인 · 모델 · 저장)이 미수집이면 전체를 '확인 필요'로, 비핵심(실행 · 통신 · 관측 · 배포) 미수집은 판단에서 빼고 한 줄로만 알린다
@@ -552,7 +537,6 @@ window.ZeroDefectMonitorPanels = (() => {
       const legend = h('p', {className: 'mp-legend', 'aria-hidden': 'true'}, ...['ok', 'warn', 'fault', 'neutral', 'off', 'na', 'stale'].map(k => h('span', {className: `st-${k}`}, h('b', {textContent: SYM[k]}), ST_TEXT[k])));
       const left = h('div', {className: 'mp-oct-col'}, oct, legend,
         h('p', {className: 'mp-note', textContent: `${envText} · 이 환경만 표시`, title: 'STAGE · PROD 상태는 각 환경의 화면에서 확인합니다 (Argo CD 기준 같은 클러스터의 stage · prod namespace)'}));
-      // 오른쪽: 선택 영역의 판단 근거(값 · 출처 · 미수집). 전체일 때는 정상이 아닌 영역만 (팔각형과 같은 내용을 반복하지 않음)
       const name = area === 'all' ? '전체 실행 환경' : areaName(area);
       const notOk = AREAS.filter(([k]) => M[k].st !== 'ok' && M[k].st !== 'na' && (CORE.has(k) || M[k].st !== 'neutral'));
       const minorMissing = AREAS.filter(([k]) => !CORE.has(k) && M[k].st === 'neutral');
@@ -561,7 +545,7 @@ window.ZeroDefectMonitorPanels = (() => {
           note: (f => f ? `${f.label}: ${f.note || f.value}` : '')(M[k].facts.find(f => (f.src === 'missing') === (M[k].st === 'neutral')) || M[k].facts[0])}))
         : o.brief ? [] : [{label: '핵심 영역', value: '모두 정상', src: 'collected', note: '서비스 · 파이프라인 · 모델 · 저장'}])
         : o.brief ? briefFacts(area, M[area].facts) : M[area].facts;
-      const part = o.parts || null;   // 필요한 조각만: values(판단 근거) · pods(실행 인스턴스). 없으면 전부
+      const part = o.parts || null;
       const insts = ['incident', 'net', 'deploy'].includes(area) || part && !part.includes('pods') ? [] : instances(d, area).filter(x => !part || !o.workload || x.group === o.workload);
       const groups = new Map(); for (const x of insts) { if (!groups.has(x.group)) groups.set(x.group, []); groups.get(x.group).push(x); }
       const pick = insts.find(x => x.id === o.instance);
@@ -604,7 +588,6 @@ window.ZeroDefectMonitorPanels = (() => {
       const list = d.recent?.incidents || [];
       if (!d.recent) return h('p', {className: 'mp-empty', textContent: STATE_TEXT[o._state]});
       if (!list.length) return h('p', {className: 'mp-empty', textContent: '장애 기록 없음 (incidents)'});
-      // 활성 장애가 있으면 바로 연다. 없으면 '활성 장애 없음'만 보이고 지난 장애는 접어 둔다 (펼치거나 외부에서 incident 를 고르면 상세)
       const active = list.find(x => x.status !== 'resolved');
       const links = h('p', {className: 'mp-inc-links'},
         h('a', {className: 'mp-link', href: '/grafana/d/pipeline-dashboard', target: '_blank', rel: 'noopener', textContent: 'Grafana 파이프라인 ↗'}),
@@ -627,13 +610,12 @@ window.ZeroDefectMonitorPanels = (() => {
         xs?.length ? h('ul', {}, ...xs.map(x => h('li', {textContent: x}))) : h('p', {className: 'mp-note', textContent: '없음'}));
       const st = i.status === 'resolved' ? 'ok' : i.severity === 'critical' ? 'fault' : 'warn';
       const evs = (i.events || []).slice().sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-      // 이벤트 상세: 원문 JSON 대신 사람이 읽는 요약 (목록은 건수 · 규칙 이름, 심각도는 한국어). 원문은 툴팁(title)에 남긴다
       const DETAIL_KO = {facts: '관측 사실', rules: '규칙', severity: '심각도', stage: '단계', occurrences: '횟수', reason: '사유'};
       const evVal = (k, v) => k === 'severity' ? (v === 'critical' ? '심각' : v === 'warning' ? '경고' : v) : Array.isArray(v) ? (k === 'facts' ? `${v.length}건` : v.join(', ')) : typeof v === 'object' && v ? '…' : v;
       const evText = e => e.kind === 'change' && e.detail?.object ? `${e.detail.object} ${e.detail.from ?? ''} → ${e.detail.to ?? ''}`
         : Object.entries(e.detail || {}).map(([k, v]) => `${DETAIL_KO[k] || k} ${evVal(k, v)}`).join(' · ');
       const closeBtn = !active ? h('button', {type: 'button', className: 'mp-link', textContent: '지난 장애 접기', onclick: () => o._set({incident: null})}) : '';
-      const cut = o.parts?.includes('facts');   // 필요한 조각만: 제목 · 관측 사실 · 원인 추정
+      const cut = o.parts?.includes('facts');
       return h('div', {className: 'mp-inc'}, cut ? '' : h('div', {className: 'mp-inc-top'}, pickBar, closeBtn),
         h('div', {className: 'mp-inc-head', 'data-anchor': `incident.${i.id}`}, h('span', {className: `mp-badge st-${st}`, textContent: `${SYM[st]} ${i.status === 'resolved' ? '조건 해소' : i.status === 'acknowledged' ? '확인됨' : '열림'} · ${i.severity === 'critical' ? '심각' : '경고'}`}),
           h('b', {textContent: `#${i.id} ${i.title}`}), h('small', {textContent: `${t(i.started_at)} 시작${i.resolved_at ? ` · ${t(i.resolved_at)} 조건 해소` : ''} · ${i.stage_label || i.stage || ''} · 영향 단계 ${(i.impact?.stages || []).join(', ') || '없음'} · 규칙 ${(i.rules || []).join(', ')} · ${i.occurrences}회`})),
@@ -658,7 +640,6 @@ window.ZeroDefectMonitorPanels = (() => {
     snapshot: (d, o) => ({incident: o.incident || null}),
   };
 
-  // ---------------------------------------------------------------- 마운트
   let seq = 0;
   function render(key, container, options = {}) {
     const def = PANELS[key] || PANELS[ALIAS[key]];
@@ -684,7 +665,6 @@ window.ZeroDefectMonitorPanels = (() => {
       status.textContent = `${st === 'failed' && !at ? '조회 실패' : STATE_TEXT[st]}${at ? ` · ${fmtTime(at)} 기준` : ''}`; status.dataset.state = st;
       root.dataset.state = st;
       for (const b of tools.querySelectorAll('[data-minutes]')) b.setAttribute('aria-pressed', String(Number(b.dataset.minutes) === opts.trendMinutes));
-      // 같은 데이터 · 옵션이면 다시 만들지 않는다
       const sig = JSON.stringify([opts, st, subs.map(s => [s.sub.f.at, stateOf(s.sub.f), s.sub.f.error])]);   // 조회마다 따로: 하나가 이미 실패한 뒤 다른 조회가 실패해도 다시 그린다.
       //   // 함수 옵션(onDetail)은 JSON 에서 빠진다
       if (sig === lastSig) return; lastSig = sig;
@@ -697,11 +677,10 @@ window.ZeroDefectMonitorPanels = (() => {
     }
     function connect() { const old = subs; subs = def.needs.map(kind => ({kind, sub: subscribe(kind, opts, draw)})); for (const s of old) s.sub.off(); lastSig = ''; draw(); }   // 새 구독 먼저, 옛 구독은 뒤에 끊는다
     function disconnect() { for (const s of subs) s.sub.off(); subs = []; }
-    // 보일 때만 구독 (숨김 탭 · 접힌 영역 · 화면 밖이면 조회를 멈춘다)
     const setVisible = v => { if (!alive || v === visible) return; visible = v; v ? connect() : disconnect(); };
     const io = new IntersectionObserver(es => setVisible(es.at(-1).isIntersecting),   // 한 번에 여러 기록이 오면 마지막이 지금 상태다 (첫 기록을 쓰면 숨김으로 굳어 로딩에서 멈춘다)
        {rootMargin: '200px 0px'});
-    io.observe(root);   // rootMargin: 바로 아래 패널은 스크롤 전에 미리 읽는다
+    io.observe(root);
     // 숨김 → 표시 보강: 분리된 채 만든 뒤 숨김 부모에 붙고 나중에 보이는 경우(noc.js 보기 전환) IO 가 새 항목을 주지 않는 일이 있어
     // 크기가 0 ↔ 양수로 바뀔 때 직접 다시 판단한다 (스크롤은 IO, 표시 · 숨김은 RO)
     const ro = new ResizeObserver(() => { const r = root.getBoundingClientRect(); setVisible(r.width > 0 && r.height > 0 && r.bottom > -200 && r.top < innerHeight + 200);
@@ -724,7 +703,7 @@ window.ZeroDefectMonitorPanels = (() => {
     // 아직 그리지 않았으면(화면 밖 · 숨김) 공유 조회에 이미 있는 마지막 값으로 만든다 (rendered:false). 새로 조회하지 않는다
     function cached() { const fs = def.needs.map(kind => ({kind, f: feed(kind, opts)})); return {d: Object.fromEntries(fs.map(x => [x.kind, x.f.data])), subs: fs.map(x => ({kind: x.kind, f: x.f, st: x.f.data || x.f.state === 'failed' ? stateOf(x.f) : x.f.state === 'uncollected' ? 'uncollected' : 'loading'}))}; }
     function snapshot() { return snapshotOf(drawn || cached(), !!drawn); }
-    // 화면에 보이지 않아도 근거 값이 필요할 때 (V5.1): 그리지 않고 필요한 조회만 잠시 구독해 값이 오면 스냅샷을 돌려준다.
+    // 화면에 보이지 않아도 근거 값이 필요할 때: 그리지 않고 필요한 조회만 잠시 구독해 값이 오면 스냅샷을 돌려준다.
     // 같은 주소 조회는 공유(중복 요청 없음), 끝나면 구독을 풀어 보이지 않는 패널이 계속 조회하지 않는다. 이미 그렸으면 그 값을 바로 돌려준다
     function ready({timeout = 8000} = {}) {
       if (drawn && state() !== 'loading') return Promise.resolve(snapshot());
@@ -768,7 +747,7 @@ window.ZeroDefectMonitorPanels = (() => {
     else for (const k of ['date_from', 'hour_from', 'minute_from']) set(k, '');
     const queried = document.getElementById('history-table')?.hidden === false;
     tab.click();
-    if (queried) form.requestSubmit();   // 처음 여는 경우는 history-review.js 가 보이는 순간 한 번 조회한다
+    if (queried) form.requestSubmit();
     return true;
   }
 

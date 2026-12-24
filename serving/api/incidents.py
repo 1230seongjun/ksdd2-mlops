@@ -9,7 +9,7 @@
 (Consumer 중단 시 ScrapeTargetDown · ConsumerAbsent 가 함께 떠도 장애 1건). 해결 후 REOPEN_SECONDS 안에 다시 뜨면 다시 연다.
 출처를 읽지 못한 동안에는 그 출처의 장애를 해결로 바꾸지 않는다 (모르는 것을 정상으로 두지 않음).
 facts = 관측 사실, suspected = 규칙 기반 추정 원인(라벨 '추정'), unverified = 확인하지 못한 것.
-LLM 분석(TX28) · 정책 복구는 팀원 연동 예정이다: 장애 id · status · stage · facts 구조를 그대로 입력으로 쓴다 (화면의 복구 흐름은 데모).
+정책 기반 자동 복구는 하지 않는다 (기록 · 표시만).
 """
 import json
 import logging

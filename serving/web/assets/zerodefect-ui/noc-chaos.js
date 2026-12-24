@@ -1,6 +1,5 @@
 // 장애 주입 콘솔 (관리자). 실제 장애를 일으킨다. 화면만 바꾸는 가상 시연은 noc-demo.js.
 // 실행은 별도 서비스 chaos-console 이 한다. /api/monitoring/chaos 가 enabled 를 주지 않으면(chaos 피처를 안 켠 환경) 버튼도 만들지 않는다.
-// 팝업은 모니터링 화면 위에 뜨고(비모달) 기존 배치를 밀지 않는다. 장애 id 만 보내며 실행 명령은 화면에 없다.
 (() => {
   const noc = window.ZeroDefectNoc, tools = document.querySelector('.noc-head-tools');
   if (!noc || !tools || document.getElementById('noc-chaos')) return;
@@ -18,7 +17,6 @@
   let state = null, lost = false, sending = false, open = false, folded = false, built = false, timer = 0;
   const picked = new Set();
 
-  // ---------------------------------------------------------------- 골격
   const toggle = button('장애 주입', 'secondary noc-chaos-open', () => open ? close() : show());
   toggle.setAttribute('aria-controls', 'noc-chaos'); toggle.setAttribute('aria-expanded', 'false');
   toggle.hidden = true;
@@ -39,7 +37,7 @@
   const rateBox = el('div', {className: 'noc-chaos-rate'}, el('label', {htmlFor: 'noc-chaos-rate', textContent: '전송 속도'}), rateNow, rate,
     el('small', {textContent: '1배'}), rateMax, rateNote);
   const confirm = el('input', {id: 'noc-chaos-confirm', type: 'text', autocomplete: 'off', spellcheck: false, maxLength: 20});
-  const flag = el('span', {className: 'noc-chaos-flag'}), ask = el('label', {htmlFor: 'noc-chaos-confirm'});   // 문구는 build() 에서 지금 환경 이름으로 채운다
+  const flag = el('span', {className: 'noc-chaos-flag'}), ask = el('label', {htmlFor: 'noc-chaos-confirm'});
   const inject = button('선택한 장애 주입', 'noc-chaos-go', () => send('runs', {faults: [...picked], hold_seconds: Number(hold.value), interval_seconds: Number(gap.value), confirm: confirm.value.trim(),
     ...(picked.has('surge') ? {rate: Number(rate.value)} : {}),
     ...(picked.has('defect') ? {line: line.value, defect_ratio: Number(ratio.value)} : {})}));
@@ -60,7 +58,6 @@
   tools.append(toggle);
   document.body.append(panel, tab);
 
-  // ---------------------------------------------------------------- 열기 · 위치
   function place() {
     const on = open && noc.visible();
     panel.hidden = !on || folded; tab.hidden = !on || !folded;
@@ -77,7 +74,6 @@
   addEventListener('resize', place);
   addEventListener('scroll', place, {passive: true});
 
-  // ---------------------------------------------------------------- 그리기
   function build() {
     flag.textContent = state.namespace === 'stage' ? 'STAGE 전용 · 실제 장애' : `${state.namespace.toUpperCase()} · 실제 장애`;
     ask.textContent = `확인: ${state.namespace} 를 입력하세요`;
@@ -108,7 +104,6 @@
     if (r.note) tr.title = r.note;
     return tr;
   }
-  // 고른 배수로 대기가 얼마나 쌓이고 언제 다 처리되는지의 어림값
   function drawRate() {
     const s = state.surge, x = Number(rate.value), base = (s.lines ?? state.lines.length) * s.per_line, inflow = base * x;
     const piled = Math.round((inflow - s.capacity) * s.seconds / 10) * 10, minutes = Math.max(1, Math.round(piled / (s.capacity - base) / 60));
@@ -143,7 +138,6 @@
   confirm.addEventListener('input', () => { delete message.dataset.sticky; draw(); });
   document.addEventListener('zerodefect:demo', draw);
 
-  // ---------------------------------------------------------------- 서버
   async function send(action, body) {
     sending = true; delete message.dataset.sticky; draw();
     try {
