@@ -423,7 +423,7 @@ def _training_summary() -> dict[str, Any]:
             live = None
             if trial:   # 기준을 통과한 뒤에는 저장된 결과를 쓴다 (화면과 같은 값)
                 live = (trial["result"], []) if retrain_canary.passed(trial) else retrain_canary.compare(conn, trial)
-        found, notes, title = llm_focus.training_facts(runs, rollouts, live, schedules, now)
+        found, notes, title = llm_focus.training_facts(runs, rollouts, live, schedules, now, retrain_canary.read_holdout, retrain_canary.check_holdout)
         return {**_summary("training", title, [_fact(*f) for f in found], notes), "trial": llm_focus.trial_visual(rollouts, live, now),
                 "deploy": llm_focus.deploy_view(runs, rollouts, retrain_canary.read_holdout, retrain_canary.check_holdout)}
     except psycopg.errors.UndefinedTable:
@@ -744,7 +744,7 @@ def _map_lines(user: tuple[int, str]) -> dict[str, Any]:
     found = _lines_of(user, None)
     rows = [{"line": r["line"], "high": _defect_high(r), "name": _line_label(r["line"]), "state": r["state"], "state_label": LINE_STATE[r["state"]], "level": _line_fact(r, "lines")["level"],
              "processed": r["processed"], "defects": r["defects"], "pending": r["reviews"]} for r in found]
-    return {"minutes": line_access.RECENT_MINUTES, "limit": round(DEFECT_LIMIT * 100), "rows": rows}
+    return {"minutes": line_access.RECENT_MINUTES, "rows": rows}
 
 
 def _map_training() -> dict[str, Any] | None:
@@ -761,7 +761,7 @@ def _map_training() -> dict[str, Any] | None:
     except psycopg.errors.UndefinedTable:
         return None   # 재학습 일정 기능이 꺼진 환경
     runs.sort(key=lambda r: r["created_at"], reverse=True)
-    return {**llm_focus.training_map(runs, schedules, now), "trial": llm_focus.trial_visual(rollouts, live, now)}
+    return {**llm_focus.training_map(runs, schedules, now, rollouts, retrain_canary.read_holdout, retrain_canary.check_holdout), "trial": llm_focus.trial_visual(rollouts, live, now)}
 
 
 def _build_map(user: tuple[int, str]) -> dict[str, Any]:

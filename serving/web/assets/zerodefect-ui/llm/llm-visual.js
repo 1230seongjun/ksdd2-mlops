@@ -50,27 +50,11 @@
         known.length && grid(['저장소', '사용률', '사용 / 전체', '쓰는 파드'], known.map(v => [named(level(v), v.label, v.what), meter(v.ratio, limit), v.used, users(v)])),
         rest.length && box('', text('h4', `사용량을 알려 주지 않는 저장소 ${rest.length}개`), grid(['저장소', '연결', '크기', '쓰는 파드'], rest.map(v => [named(v.bound ? 'none' : 'bad', v.label, v.what), v.bound ? '연결됨' : `연결 안 됨 (${v.phase})`, v.size, users(v)])))].filter(Boolean);
     },
-    lines(_, now) {
-      const rows = now?.lines?.rows;
-      if (!rows) return null;
-      const off = rows.filter(r => r.level !== 'ok').length;
-      return [head(off ? worstOf(rows.map(r => r.level)) : 'ok', off ? `라인 ${rows.length}개 중 확인할 라인 ${off}개` : `라인 ${rows.length}개 모두 정상`, `최근 ${now.lines.minutes}분 · 불량률 확인 기준 ${now.lines.limit}% 이상`),
-        grid(['라인', '상태', '검사', '불량', '불량률', '판정 대기'], rows.map(r => [named(r.level, r.name), r.state_label, `${num(r.processed)}건`, `${num(r.defects)}건`, r.processed ? `${one(r.defects / r.processed * 100)}%` : '검사 없음', `${num(r.pending)}건`]))];
-    },
-    training(_, now) {
-      const r = now?.training;
-      if (!r) return null;
-      const say = {done: '완료', now: '진행 중', hit: '확인 필요', wait: '대기'};
-      return [head(r.level, r.title, r.when),
-        r.steps.length && el('ol', {className: 'lv-steps'}, ...r.steps.map(s => el('li', {className: s.state}, text('b', s.label), text('small', s.note || say[s.state] || '')))),
-        grid(['학습 종류', '마지막 결과'], r.runs.map(x => [named(x.level, x.name), x.last])), text('small', `다음 자동 학습: ${r.next}`)].filter(Boolean);
-    },
     deploy({tone, title, sub, models, rows}) {
       return [head(tone, title, sub), models.length && grid(['모델', '운영', '새 후보'], models.map(m => [text('b', m.name), m.now, m.next])),
         rows.length && box('', text('h4', '정답을 아는 사진으로 비교 (운영 → 새 모델)'), grid(['항목', '운영', '새 모델', '판단'], rows.map(r => [text('b', r.label), r.stable, r.test, named(r.ok ? 'ok' : 'bad', r.ok ? '기준 안' : '기준 넘음')])))].filter(Boolean);
     },
   });
-  const worstOf = xs => ['bad', 'warn', 'none'].find(l => xs.includes(l)) || 'ok';
   window.ZeroDefectVisual = {draw: data => DRAW[data?.kind]?.(data, ZeroDefectMap.now()) || null};
 })();
 
