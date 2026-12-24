@@ -1,0 +1,63 @@
+# node-exporter: 노드마다 하나씩 떠서 서버의 네트워크 · 메모리 · 디스크 값을 내보낸다 (읽기 전용)
+# 노드의 9100 포트를 직접 쓰므로 클러스터에 한 벌만 띄운다. stage 와 prod 는 이 component 를 같이 쓰기 때문에
+# 여기 kustomization.yaml 에 넣지 않고, 띄울 환경의 overlay resources 에만 넣는다
+apiVersion: v1
+kind: Service
+metadata: {name: node-exporter}
+spec:
+  clusterIP: None                      # Prometheus 가 노드 주소를 모두 받는다 (hostNetwork 라 파드 주소 = 노드 주소)
+  selector: {app: node-exporter}
+  ports: [{name: http, port: 9100}]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-exporter
+  labels: {app: node-exporter}
+  annotations:
+    zerodefect.io/description: "노드마다 떠서 서버의 네트워크 · 메모리 · 디스크 사용량을 읽는다. 멈추면 그 노드의 트래픽 표시와 디스크 · 메모리 경보만 안 되고 검사는 계속된다."
+spec:
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {app: node-exporter}
+  template:
+    metadata:
+      labels: {app: node-exporter}
+    spec:
+      hostNetwork: true                # 파드가 아니라 노드의 네트워크 값을 읽으려면 필요하다
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      tolerations: [{operator: Exists}]   # control · GPU 노드도 잰다
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: node-exporter
+          image: docker.io/prom/node-exporter:v1.13.1
+          imagePullPolicy: IfNotPresent
+          args:                        # 화면과 경보 규칙이 쓰는 값만 켠다
+            - --path.procfs=/host/proc
+            - --path.rootfs=/host/root
+            - --collector.disable-defaults
+            - --collector.netdev
+            - --collector.meminfo
+            - --collector.filesystem
+          ports: [{name: http, containerPort: 9100}]
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: proc, mountPath: /host/proc, readOnly: true}
+            - {name: root, mountPath: /host/root, readOnly: true, mountPropagation: HostToContainer}
+      volumes:
+        - {name: proc, hostPath: {path: /proc}}
+        - {name: root, hostPath: {path: /}}

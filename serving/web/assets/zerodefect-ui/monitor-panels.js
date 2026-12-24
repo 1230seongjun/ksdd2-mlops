@@ -270,6 +270,7 @@ window.ZeroDefectMonitorPanels = (() => {
     const fs = res?.storage?.filesystem?.status === 'ok' ? res.storage.filesystem.filesystems || [] : [];
     const maxFs = fs.reduce((m, f) => f.used_ratio != null && f.used_ratio > (m?.used_ratio ?? -1) ? f : m, null);
     const ifs = res?.pod_network?.status === 'ok' ? res.pod_network.interfaces.filter(i => i.scope === 'external') : [];
+    const nodeNets = Object.values(res?.traffic?.nodes || {}).filter(x => x.rx_bps != null && x.tx_bps != null);
     const nodes = k8sOn(k8s) ? k8s.nodes || [] : null;
     const wl = name => k8sOn(k8s) ? (k8s.workloads || []).find(w => new RegExp(name, 'i').test(w.name)) : null;
     const hpa = name => k8sOn(k8s) ? (k8s.hpa || []).find(x => new RegExp(name, 'i').test(x.name)) : null;
@@ -304,7 +305,7 @@ window.ZeroDefectMonitorPanels = (() => {
       const state = ({no_requests: '요청 없음', series_absent: '시계열 부재', scrape_failed: '수집 실패', stale: '데이터 지연', query_failed: '조회 실패', insufficient_history: '표본 수집 중'})[v.status];
       return `${w}분 ${state || ms(v.p95_seconds) || '—'} · ${v.observed_count == null ? '표본 미확인' : `${v.observed_count}건`}${v.insufficient_samples ? ' · 표본 부족(<20)' : ''}`;
     }).join(' / ');
-    return {d, ov, stSt, ls, targets, maxFs, ifs, nodes, rep, firing, tgt, tgtText, age, fresh, podman, met, champ, pv, ms, latency, reqFact, sampleText, stages, open, k8s, res, up, intake};
+    return {d, ov, stSt, ls, targets, maxFs, ifs, nodeNets, nodes, rep, firing, tgt, tgtText, age, fresh, podman, met, champ, pv, ms, latency, reqFact, sampleText, stages, open, k8s, res, up, intake};
   }
   // 영역별 상태(st)와 근거 값(facts). key 는 선택 · LLM 앵커와 함께 쓰는 식별자라 바꾸지 않는다
   const AREA_MODEL = {
@@ -359,11 +360,13 @@ window.ZeroDefectMonitorPanels = (() => {
         fact('PVC 사용량', res?.storage?.pvc?.status === 'ok' ? `${res.storage.pvc.pvcs.length}개` : null, 'collected', res?.storage?.pvc?.reason || 'kubelet_volume_stats'),
         fact('DB 조회', ov?.prometheus?.values?.db_snapshot_up != null ? (ov.prometheus.values.db_snapshot_up ? '정상' : '실패') : null, 'collected'),
         fact('Primary · Replica', rep('pg|postgres|cnpg'), 'collected', k8sOn(k8s) ? '' : 'K8s 미연결')]}),
-    net: ({ifs, res}) => ({st: ifs.length ? 'ok' : 'neutral',
-      facts: [fact('Pod 네트워크 수신 · 송신', ifs.length ? `${bps(ifs.reduce((n, i) => n + (i.rx_bps || 0), 0))} · ${bps(ifs.reduce((n, i) => n + (i.tx_bps || 0), 0))}` : null, 'collected', res?.pod_network?.source || ''),
+    // K8s 는 노드 트래픽(node-exporter), DEV(Podman)는 Pod 인터페이스로 본다. 전송량이 적은 것은 장애로 보지 않는다
+    net: ({ifs, nodeNets, nodes, res}) => ({st: ifs.length || nodeNets.length ? 'ok' : 'neutral',
+      facts: [nodes ? fact('노드 네트워크 수신 · 송신', nodeNets.length ? `${bps(nodeNets.reduce((n, x) => n + x.rx_bps, 0))} · ${bps(nodeNets.reduce((n, x) => n + x.tx_bps, 0))}` : null, 'collected', nodeNets.length ? `노드 ${nodeNets.length} / ${nodes.length}대 합계` : res?.traffic?.reason || '')
+        : fact('Pod 네트워크 수신 · 송신', ifs.length ? `${bps(ifs.reduce((n, i) => n + (i.rx_bps || 0), 0))} · ${bps(ifs.reduce((n, i) => n + (i.tx_bps || 0), 0))}` : null, 'collected', res?.pod_network?.source || ''),
         fact('Hubble Flow · Drop', res?.hubble?.status === 'ok' ? '자원 화면 참조' : null, 'collected', res?.hubble?.reason || ''),
-        fact('노드 트래픽', res?.traffic?.status === 'ok' ? '자원 화면 참조' : null, 'collected', res?.traffic?.reason || ''),
-        fact('이미지 전송 속도', null, 'missing', '별도 측정 없음 (네트워크 합계와 다름)')]}),
+        nodes ? null : fact('노드 트래픽', nodeNets.length ? '자원 화면 참조' : null, 'collected', res?.traffic?.reason || ''),
+        fact('이미지 전송 속도', null, 'missing', '별도 측정 없음 (네트워크 합계와 다름)')].filter(Boolean)}),
     incident: ({d, open}) => ({st: !d.incidents ? 'neutral' : open.some(i => i.severity === 'critical') ? 'fault' : open.length ? 'warn' : 'ok',
       facts: [fact('열린 장애', d.incidents ? `${open.length}건` : null, 'collected', open.length ? open.map(i => i.title).slice(0, 2).join(' · ') : '장애 기록 기준'),
         fact('심각 · 경고', d.incidents ? `${open.filter(i => i.severity === 'critical').length} · ${open.filter(i => i.severity !== 'critical').length}` : null, 'collected')]}),
@@ -392,7 +395,7 @@ window.ZeroDefectMonitorPanels = (() => {
       ['/infer 5xx 비율', '5xx 비율', '최근 5분'], ['/infer 응답 p95 · 추론 처리 시간 p95', '응답 · 추론 p95', '최근 5분']],
     node: [['Ready 노드', 'Ready 노드', '클러스터 노드'], ['압박 상태', '압박 상태', '메모리 · 디스크 · PID', pressureParts], ['CPU 사용량', 'CPU 사용률', topNode], ['메모리 사용량', '메모리 사용률', topNode]],
     store: [['파일시스템 사용률', '디스크 사용률', '가장 많이 찬 디스크', cut], ['DB 조회', 'DB 조회', '상태 조회 결과'], ['Primary · Replica', 'Primary · Replica', '준비된 DB']],
-    net: [['Pod 네트워크 수신 · 송신', 'Pod 수신 · 송신', '전체 합계']],
+    net: [['노드 네트워크 수신 · 송신', '노드 수신 · 송신', f => f.src === 'missing' ? '노드 합계' : f.note], ['Pod 네트워크 수신 · 송신', 'Pod 수신 · 송신', '전체 합계']],
     obs: [['수집 대상 정상', '수집 대상', 'Prometheus'], ['경보 규칙 · 발생', '경보 규칙 · 발생', '지금 기준'], ['Alertmanager', 'Alertmanager', '경보 전달']],
     deploy: [['운영 검사 모델', '운영 검사 모델', 'MLflow 기준'], ['API 수동 검사 모델 적재', '수동 검사 모델', 'API 서버']],
   };
@@ -413,7 +416,8 @@ window.ZeroDefectMonitorPanels = (() => {
     const pressure = val('압박 상태'), ready = val('Ready 노드');
     return ({svc: () => val('API 응답 (수집 대상)'), pipe: () => val('단계 상태')?.replace(' · ', ' · 정상 아님: '), model: () => val('Model Server 응답 (수집 대상)'),
       node: () => ready ? `Ready 노드 ${ready}${pressure && pressure !== '없음' ? ` · 압박 ${pressureParts(pressure)[0]}` : ''}` : val('컨테이너 응답 (수집 대상)') && `컨테이너 ${val('컨테이너 응답 (수집 대상)')}`,
-      store: () => `디스크 ${val('파일시스템 사용률')?.split(' · ')[0]} · Outbox ${val('Outbox 미전송', 'pipe')}`, obs: () => `수집 대상 ${val('수집 대상 정상')}`}[area]?.()) || '상태 값 미수집';
+      store: () => `디스크 ${val('파일시스템 사용률')?.split(' · ')[0]} · Outbox ${val('Outbox 미전송', 'pipe')}`, net: () => [val('노드 네트워크 수신 · 송신'), val('Pod 네트워크 수신 · 송신')].filter(Boolean).map(v => `수신 · 송신 ${v}`)[0],
+      obs: () => `수집 대상 ${val('수집 대상 정상')}`}[area]?.()) || '상태 값 미수집';
   }
   const areaModel = d => { const c = areaContext(d); return Object.fromEntries(Object.entries(AREA_MODEL).map(([key, build]) => [key, build(c)])); };
 
