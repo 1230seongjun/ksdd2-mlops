@@ -127,3 +127,16 @@ body:has(#panel-llm:not([hidden])) :is(.la-open,.la-panel){display:none}
 .lv-mark b{pointer-events:auto;cursor:pointer}
 .lm-bub .lm-go,.lv-v .lm-go{justify-self:start;width:auto;min-height:0;margin:8px 0 0;padding:5px 11px;font-size:var(--fs-caption)}.lm-bub.ex .lm-go,.lv-v .lm-go{margin-top:2px}
 .lm :is(.lm-move,.lm-flow,.lm-halo,.lm-wave,.lm-spark,.lm-cause),.lm-mini.bad,.lm-cube .lm-wave,.sea svg{animation-delay:var(--t,0s)}   /* 새 값으로 다시 그려도 움직임이 이어지게 */
+/* 자주 하는 질문 · 그 창의 표 */
+.lv-chat{grid-template-rows:auto minmax(0,1fr) auto auto}
+.lv-faq{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 14px 0;border-top:1px solid var(--line)}.lv-faq[hidden]{display:none}.lv-faq+.lv-form{border-top:0}
+.lv-faq small{flex-basis:100%;color:var(--muted);font-size:var(--fs-caption)}.lv-faq button{padding:4px 10px;border-radius:99px;font-size:var(--fs-caption)}
+.lv-hist summary{grid-template-columns:44px 1fr auto;align-items:center}.lv-erase{padding:2px 9px;font-size:var(--fs-caption)}
+.lv-t{width:100%;margin:0;border-collapse:collapse;font-size:var(--fs-caption);font-variant-numeric:tabular-nums}
+.lv-t th,.lv-t td{padding:6px 8px;border-bottom:1px solid var(--line);background:none;text-align:left;vertical-align:middle}.lv-t th{color:var(--muted);font-weight:600;white-space:nowrap}
+.lv-t-name{display:flex;align-items:baseline;gap:7px}.lv-t-name small{display:block}.lv-dot{flex:none;font-style:normal;font-size:10px;color:var(--muted)}
+.lv-dot.ok{color:var(--ok)}.lv-dot.warn{color:var(--over)}.lv-dot.bad{color:var(--fault)}
+.lv-t-use{display:grid;grid-template-columns:70px auto;gap:8px;align-items:center}.lv-t-use .track{height:8px;border-radius:4px;overflow:hidden;background:color-mix(in srgb,var(--muted) 18%,transparent)}.lv-t-use i{display:block;height:100%;background:var(--ok)}
+.lv-folds{display:grid;gap:6px}.lv-fold{border:1px solid var(--line);border-radius:var(--radius-sm)}.lv-fold summary{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;cursor:pointer;font-size:var(--fs-caption)}.lv-fold summary>span{color:var(--muted)}
+.lv-v h4{margin:0 0 4px;font-size:var(--fs-label)}
+.lv-steps{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}.lv-steps li{flex:1;min-width:72px;padding:7px 9px;border:1px solid var(--line);border-radius:var(--radius-sm)}.lv-steps b,.lv-steps small{display:block}.lv-steps .done{border-color:var(--ok)}.lv-steps .now{border-color:var(--blue);background:var(--blue-soft)}.lv-steps .hit{border-color:var(--fault)}

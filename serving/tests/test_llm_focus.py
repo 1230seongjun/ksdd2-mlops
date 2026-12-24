@@ -6,6 +6,8 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 
 import k8s_inventory  # noqa: E402
@@ -347,7 +349,60 @@ def test_scripts_loaded_by_the_llm_tab_exist():
 
 def test_node_is_found_by_role_and_number():
     inventory = {"nodes": [{"name": f"{n}.local"} for n in ("zd-worker-01", "zd-worker-02", "zd-gpu-01", "zd-control")]}
-    for q in ("워커1번 왜저래?", "워커 1번 어때", "1번 워커 왜 이래", "worker 1 상태", "worker-01 어때"):
+    for q in ("노드 1번 어때", "노드1번 파드 상황보여줘", "워커1번 왜저래?", "워커 1번 어때", "1번 워커 왜 이래", "worker 1 상태", "worker-01 어때"):
         assert targets(q, inventory) == {"node": "zd-worker-01.local"}, q
-    for q in ("노드 1번 어때", "워커 3개 있어?", "워커 2대 어때", "1번 라인 어때", "워커 12번"):   # 여럿이거나 번호가 아니면 고르지 않는다
+    for q in ("워커 3개 있어?", "워커 2대 어때", "1번 라인 어때", "워커 12번"):   # 여럿이거나 번호가 아니면 고르지 않는다
         assert targets(q, inventory) == {}, q
+    twins = {"nodes": [{"name": n} for n in ("zd-worker-01", "zd-gpu-01")]}
+    assert targets("노드 1번 어때", twins) == {}   # 대수가 같으면 고르지 않는다
+
+
+def test_question_opens_the_matching_window():
+    inventory = {"nodes": [{"name": f"zd-{n}"} for n in ("worker-01", "worker-02", "gpu-01")], "workloads": [{"name": "api", "aliases": []}], "pods": [], "pvcs": []}
+    view = lambda q: llm_focus.view_of(q, llm_focus.focus(q, admin=True, inventory=inventory))   # noqa: E731
+    # 화면의 '자주 하는 질문' 버튼이 보내는 글 그대로
+    ui = (Path(__file__).resolve().parents[1] / "web/assets/zerodefect-ui/llm/llm-tab.js").read_text(encoding="utf-8")
+    asked = re.findall(r"\['[^']+', '([^']+)'\]", re.search(r"const FAQ = \[(.*?)\];", ui).group(1))
+    assert [view(q)["kind"] for q in asked] == ["training", "deploy", "pods", "pvcs", "lines"]
+    assert view("노드1번 파드 상황보여줘") == {"kind": "node", "node": "zd-worker-01"}
+    for q in ("1번 라인 어때?", "api 파드 어때", "worker-01 메모리", "안녕", "메모리 사용량"):
+        assert view(q) is None, q
+
+
+def test_each_pod_and_volume_becomes_a_fact():
+    pod = lambda app, state="ok": {"app": app, "name": f"{app}-x", "state": state, "note": "정상", "restarts": 0, "cpu_text": None, "memory_text": "1GiB / 2GiB"}   # noqa: E731
+    nodes = [{"name": "zd-worker-01.local", "pods_known": True, "pods": [pod("api"), pod("api"), pod("web", "bad")]}]
+    assert [f[0::2] for f in llm_focus.pod_facts(nodes, "zd-worker-01.local")] == [("api", "ok"), ("api", "ok"), ("web", "bad")]
+    assert llm_focus.pod_notes(nodes) == ["zd-worker-01: 파드 3개 (문제 1개) api 2개, web"]
+    pvc = lambda label, ratio, bound=True: {"name": label, "label": label, "what": None, "ratio": ratio, "used": "1 / 2", "bound": bound, "phase": "Bound" if bound else "Pending"}   # noqa: E731
+    facts, notes = llm_focus.pvc_facts([pvc("사진", 40), pvc("모델", 85), pvc("DB", None), pvc("로그", None, False)], 80)
+    assert [(f[0], f[2]) for f in facts] == [("모델 저장소", "warn"), ("사진 저장소", "ok"), ("로그 저장소", "bad")] and "DB" in notes[0]
+
+
+def test_deploy_window_before_a_trial():
+    read = lambda key, m: m or None   # noqa: E731
+    check = lambda name, key, h: ["나쁨"] if h["canary"].get("missed", 0) > h["stable"].get("missed", 0) else []   # noqa: E731
+    side = lambda missed: {"normal": 600, "defect": 44, "stable": {"missed": 2, "false_alarms": 9}, "canary": {"missed": missed, "false_alarms": 12}}   # noqa: E731
+    run = lambda version, missed: {"kind": "weekly", "jobs": {"batch_id": "20261224", "anomaly": {"registration_status": "registered", "registered_model_version": str(version), "metrics": side(missed)}}}   # noqa: E731
+    last = {"status": "promoted", "detector_from": 6, "detector_to": 7, "classifier_from": 4, "classifier_to": 4, "started_at": NOW, "finished_at": NOW}
+    good = llm_focus.deploy_view([run(8, 1)], [last], read, check)
+    assert good["models"][0] == {"name": "이상 탐지", "now": "v7", "next": "v8"} and [r["ok"] for r in good["rows"]] == [True, True]
+    bad = llm_focus.deploy_view([run(8, 4)], [last], read, check)
+    assert bad["tone"] == "warn" and [r["ok"] for r in bad["rows"]] == [False, True]
+    assert llm_focus.deploy_view([run(7, 1)], [last], read, check)["title"] == llm_focus.deploy_view([], [], read, check)["title"] == "새 후보 없음"
+
+
+def test_question_limit_is_per_account():
+    pytest.importorskip("fastapi")
+    pytest.importorskip("psycopg")
+    from fastapi import HTTPException
+    from routes import llm
+    llm._asked_at.clear()
+    for _ in range(llm.ASK_LIMIT):
+        llm._limit_questions(1)
+    with pytest.raises(HTTPException) as error:
+        llm._limit_questions(1)
+    assert error.value.status_code == 429
+    llm._limit_questions(2)
+    llm._asked_at[1] = [t - llm.ASK_SECONDS for t in llm._asked_at[1]]
+    llm._limit_questions(1)

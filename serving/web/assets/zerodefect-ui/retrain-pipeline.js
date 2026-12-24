@@ -402,7 +402,14 @@
     if (modelHint) modelHint.textContent = '등록 → @challenger(후보) · 운영 반영은 [모델 배포] 화면의 버튼(시험 → @champion) · 모델 서버는 30초마다 운영 모델 확인·교체';
   }
 
-  const render = () => { renderTrain(); kit.deploy?.render(data); for (const update of watchers) update(); };
+  // 분석 LLM 탭의 링크로 들어왔으면 [모델 배포] 보기를 바로 연다 (llm-visual.js go)
+  function follow() {
+    if (window.ZeroDefectTrainingView !== 'deploy') return;
+    window.ZeroDefectTrainingView = null;
+    if (!tabs.deploy.disabled) show('deploy');
+  }
+  document.addEventListener('zerodefect:training-view', () => { if (data) follow(); });
+  const render = () => { follow(); renderTrain(); kit.deploy?.render(data); for (const update of watchers) update(); };
   window.ZeroDefectPanels?.register({key: 'retrain-flow', title: '재학습 흐름', topics: ['재학습', '학습', '후보'],
     anchors: ['train.data', 'train.train', 'train.quality', 'train.cand'], target: {tab: 'training', type: 'training-job'},
     render: host => kit.panel(host, 'retrain-flow', '재학습 흐름', () => {

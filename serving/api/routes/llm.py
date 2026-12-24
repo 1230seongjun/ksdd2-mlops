@@ -53,6 +53,7 @@ MAP_SECONDS, TREND_SECONDS = 8, 30    # 그림 · 1시간 추이를 다시 읽�
 FRESH_SECONDS = 2
 TREND_MINUTES = 60
 TREND = {"queue": "rabbitmq_ready", "intake": "intake_per_min", "done": "throughput_per_min"}   # 추이 이름 → observability.QUERIES
+ASK_LIMIT, ASK_SECONDS = 10, 60      # 계정마다 1분에 LLM 을 부를 수 있는 횟수
 LOG_ROWS = 50                        # 대화 기록 화면이 한 번에 읽는 질문 수
 NO_STANDARD = {"검사 합계", "판정 대기", "접수 / 처리"}   # 정상 · 비정상을 가르는 기준이 없는 값: LLM 에 '정상'이라고 주지 않는다
 MAX_PROMPT_LINES = 20                # LLM 컨텍스트(4096 토큰)를 넘지 않게
@@ -444,7 +445,8 @@ def _training_summary() -> dict[str, Any]:
             if trial:   # 기준을 통과한 뒤에는 저장된 결과를 쓴다 (화면과 같은 값)
                 live = (trial["result"], []) if retrain_canary.passed(trial) else retrain_canary.compare(conn, trial)
         found, notes, title = llm_focus.training_facts(runs, rollouts, live, schedules, now)
-        return {**_summary("training", title, [_fact(*f) for f in found], notes), "trial": llm_focus.trial_visual(rollouts, live, now)}
+        return {**_summary("training", title, [_fact(*f) for f in found], notes), "trial": llm_focus.trial_visual(rollouts, live, now),
+                "deploy": llm_focus.deploy_view(runs, rollouts, retrain_canary.read_holdout, retrain_canary.check_holdout)}
     except psycopg.errors.UndefinedTable:
         return _summary("training", "재학습 일정 기능이 꺼진 환경", [_fact("재학습", None)], ["이 환경에는 재학습 기록이 없다."])
     except Exception as exc:
@@ -462,6 +464,25 @@ def _collect(topic: str, user: tuple[int, str], line: str | None) -> dict[str, A
     if user[1] != "admin":
         raise HTTPException(403, "관리자 권한이 필요합니다.")
     return _training_summary() if topic == "training" else _resources_summary()
+
+
+def _add_view(view: dict[str, Any], bodies: list[dict[str, Any]], inventory: dict[str, Any]) -> None:
+    """창에 하나씩 보여 주는 값(파드 · 저장소)을 LLM 근거에도 넣는다. 합계만 주면 답이 '문제 없음' 으로 끝난다."""
+    body = next((b for b in bodies if b["topic"] == "resources"), None)
+    if body is None or view["kind"] not in ("node", "pods", "pvcs"):
+        return
+    if view["kind"] == "pvcs":
+        found, notes = llm_focus.pvc_facts(llm_diagnose.map_pvcs(inventory, k8s_inventory.collect_storage().get("pvc") or {}, k8s_inventory.filesystems) or [], round(USAGE_LIMIT * 100))
+        if found:
+            body["facts"] = [_fact(*f) for f in found]
+        body["notes"] = notes
+        return
+    nodes = llm_diagnose.map_nodes(inventory, _usage()) or []
+    if view["kind"] == "node":
+        body["facts"] = ([f for f in body["facts"] if any(a.startswith("node.") for a in f["anchors"][:1]) and not f["label"].startswith("노드")]
+                         + [_fact(*f) for f in llm_focus.pod_facts(nodes, view["node"])])
+    else:
+        body["notes"] += llm_focus.pod_notes(nodes)
 
 
 def _add_target(bodies: list[dict[str, Any]], targets: dict[str, str], inventory: dict[str, Any]) -> str:
@@ -763,8 +784,11 @@ def receive_telemetry(payload: TelemetryPayload, user: tuple[int, str] = Depends
 # ---------------------------------------------------------------- 분석 LLM 탭의 한 장 그림
 
 def _map_lines(user: tuple[int, str]) -> dict[str, Any]:
-    rows = [{"line": r["line"], "high": _defect_high(r), "name": _line_label(r["line"]), "state": r["state"], "state_label": LINE_STATE[r["state"]], "level": _line_fact(r, False, "lines")["level"],
-             "processed": r["processed"], "defects": r["defects"], "pending": r["reviews"]} for r in _lines_of(user, None)]
+    found = _lines_of(user, None)
+    sensors = _sensor_notes([r["line"] for r in found])
+    sensor = lambda code: None if code not in sensors else "확인 필요" if sensors[code][1] else "미수신" if "미수신" in sensors[code][0] else "정상"   # noqa: E731
+    rows = [{"sensor": sensor(r["line"]), "line": r["line"], "high": _defect_high(r), "name": _line_label(r["line"]), "state": r["state"], "state_label": LINE_STATE[r["state"]], "level": _line_fact(r, False, "lines")["level"],
+             "processed": r["processed"], "defects": r["defects"], "pending": r["reviews"]} for r in found]
     return {"minutes": line_access.RECENT_MINUTES, "limit": round(DEFECT_LIMIT * 100), "rows": rows}
 
 
@@ -899,7 +923,7 @@ def read_logs(response: Response, user: tuple[int, str] = Depends(get_current_us
     response.headers["Cache-Control"] = "no-store"
     try:
         with db.connect_db() as conn, conn.cursor(row_factory=dict_row) as cur:
-            rows = cur.execute("SELECT created_at, question, answer, status, error FROM llm_logs WHERE user_id = %s AND kind = 'analyze'"
+            rows = cur.execute("SELECT id, created_at, question, answer, status, error FROM llm_logs WHERE user_id = %s AND kind = 'analyze'"
                                " ORDER BY created_at DESC LIMIT %s", (user[0], LOG_ROWS)).fetchall()
     except psycopg.Error as e:
         log.warning("LLM 기록 조회 실패: %s", type(e).__name__)
@@ -907,8 +931,38 @@ def read_logs(response: Response, user: tuple[int, str] = Depends(get_current_us
     return {"logs": rows}
 
 
+@router.delete("/llm/logs/{log_id}", status_code=204)
+def delete_log(log_id: int, user: tuple[int, str] = Depends(get_current_user)):
+    """내 질문 기록 하나를 지운다. 다른 사람의 기록은 없는 기록과 똑같이 404."""
+    try:
+        with db.connect_db() as conn:
+            gone = conn.execute("DELETE FROM llm_logs WHERE id = %s AND user_id = %s AND kind = 'analyze'", (log_id, user[0])).rowcount
+    except psycopg.Error as e:
+        log.warning("LLM 기록 삭제 실패: %s", type(e).__name__)
+        raise HTTPException(503, "대화 기록을 삭제하지 못했습니다.") from e
+    if not gone:
+        raise HTTPException(404, "기록을 찾을 수 없습니다.")
+
+
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+_ask_lock = threading.Lock()
+_asked_at: dict[int, list[float]] = {}
+
+
+def _limit_questions(user_id: int) -> None:
+    """한 계정이 GPU 를 독차지하지 못하게 막는다. 대화 기록(DB)으로 세면 기록을 지워 풀 수 있어 메모리에서 센다 (파드마다 따로 센다)."""
+    now = time.monotonic()
+    with _ask_lock:
+        for key in [k for k, times in _asked_at.items() if now - times[-1] >= ASK_SECONDS]:
+            del _asked_at[key]
+        recent = [t for t in _asked_at.get(user_id, []) if now - t < ASK_SECONDS]
+        if len(recent) >= ASK_LIMIT:
+            wait = max(1, round(ASK_SECONDS - (now - recent[0])))
+            raise HTTPException(429, f"질문은 1분에 {ASK_LIMIT}번까지 할 수 있습니다. {wait}초 뒤에 다시 물어보세요.", headers={"Retry-After": str(wait)})
+        _asked_at[user_id] = [*recent, now]
 
 
 def _open_stream(messages: list[dict[str, str]]):
@@ -982,6 +1036,7 @@ def analyze_status(
         raise HTTPException(422, "질문을 입력하세요.")
     if not LLM_BASE_URL:
         raise HTTPException(503, "LLM 서버 주소(LLM_BASE_URL)가 설정되지 않았습니다.")
+    _limit_questions(user[0])
 
     admin = user[1] == "admin"
     inventory = _inventory() if admin and not req.topic else {}   # 질문 속 이름을 실제 목록과 맞춰 본다 (10초 캐시)
@@ -993,7 +1048,10 @@ def analyze_status(
         found = llm_focus.focus(asked, admin=admin, inventory=inventory)
     role = _role_text(found["targets"].get("workload"), inventory)
     line = req.line or None
-    diagnosis = _diagnose(asked, found, inventory, user) if admin and req.cite and not req.topic else None   # 떠 있는 버튼에는 그림 · 복사 버튼이 없다
+    view = llm_focus.view_of(asked, found) if admin and req.cite and not req.topic else None
+    # 문제가 있는지 묻지 않고 노드의 파드를 보여 달라고 했으면 진단 대신 그 노드의 파드창을 연다 (문제 파드는 창에도 표시된다)
+    shows = view and view["kind"] == "node" and not llm_diagnose.PROBLEM.search(asked.lower()) and not llm_focus.wants_cause(asked)
+    diagnosis = _diagnose(asked, found, inventory, user) if admin and req.cite and not req.topic and not shows else None   # 떠 있는 버튼에는 그림 · 복사 버튼이 없다
     if diagnosis:   # 진단 결과만 근거로 준다: 다른 값과 섞이면 원인이 흐려진다
         found["topics"] = ["diagnose"]
     try:
@@ -1008,12 +1066,16 @@ def analyze_status(
         if body["topic"] in ("risk", "resources") and found.get("healed"):
             body["notes"] += found.pop("healed")
     target_level = _add_target(bodies, found["targets"], inventory)
+    if view and not diagnosis:
+        _add_view(view, bodies, inventory)
     # 이유를 물었거나 대상이 정상이 아닐 때만 단서를 찾는다 (정상인데 지나간 에러 로그를 원인처럼 말하지 않게)
     asks_cause = bool(found["targets"]) and (llm_focus.wants_cause(asked) or target_level in ("warn", "bad"))
     clues = _cause_clues(found["targets"], inventory) if asks_cause else []
     if diagnosis:
         asks_cause, clues = False, diagnosis["clues"]
-    visual = diagnosis["visual"] if diagnosis else next((b["trial"] for b in bodies if b.get("trial")), None) if found["trial"] else None
+    visual = diagnosis["visual"] if diagnosis else view
+    if visual and visual["kind"] == "deploy":   # 시험 중이면 시험 비교, 아니면 운영 · 새 후보 비교
+        visual = next((b.get("trial") or b.get("deploy") for b in bodies if b["topic"] == "training"), None)
     numbered = _number_facts(bodies)
     ask = (f"직전 질문: {previous}\n이어서 묻는 " if follow else "") + f"질문: {question}\n질문에 대한 답으로 끝내십시오. 질문한 값이 위 데이터에 없을 때만 어떤 값이 없는지 한 문장으로 말하십시오." if question else "위 데이터를 바탕으로 현재 상황을 설명해 주십시오."
     trouble = any(n.startswith(("문제 파드", "진행 중 장애")) for b in bodies for n in b["notes"])
@@ -1049,6 +1111,7 @@ def check_changes(req: CheckRequest, response: Response, user: tuple[int, str] =
         return result
     if not LLM_BASE_URL:
         return {**result, "error": "LLM 서버 주소(LLM_BASE_URL)가 설정되지 않았습니다."}
+    _limit_questions(user[0])
     lines = [f"- {c['label']}: {(now - c['since']) / 60:.0f}분 전 {c['before']} → 지금 {c['after']}{' (나빠짐)' if c['worse'] else ''}"
              for c in result["changes"]]
     messages = [
