@@ -21,11 +21,11 @@ components:
   - ../../features/chaos
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "c6a17bfd862a"
+    newTag: "ad727d3745a2"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "c6a17bfd862a"
+    newTag: "ad727d3745a2"
   - name: registry.zerodefect.internal:5000/ksdd2/trainer
-    newTag: "c6a17bfd862a"
+    newTag: "ad727d3745a2"
 
 patches:
   # Grafana Live 는 접속 주소와 ROOT_URL 이 다르면 403 으로 거절한다 (base 값은 DEV 주소)
