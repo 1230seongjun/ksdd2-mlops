@@ -28,7 +28,7 @@
     const pendTitle = small(), pendList = h('div', {className: 'plv-pending'});
     const anaSub = small(), verdict = h('div', {className: 'plv-verdict'}), control = h('div', {className: 'plv-control'}), mix = h('div', {className: 'plv-mix'});
     const node = h('div', {className: 'plv'}, focus, h('div', {className: 'plv-top'}, ctx.tabs),
-      h('div', {className: 'plv-grid'}, card('plv-lines-t', '라인별 검사 현황', tableSub, table), card('plv-pend-t', '사람 판정 대기', pendTitle, pendList)),
+      h('div', {className: 'plv-grid'}, card('plv-lines-t', '라인별 검사 현황', tableSub, table), card('plv-pend-t', '판정 대기', pendTitle, pendList)),
       card('plv-ana-t', '불량 원인 분석', anaSub, h('div', {className: 'plv-ana'}, verdict, control, mix)),
       h('div', {className: 'plv-grid even'}, card('plv-trend-t', '최근 1시간 추이', trendSub, facts, plot, trendNote), rateHost), ctx.foot);
     // 라인별 불량률 추세는 공용 패널을 그대로 쓴다 (라인마다 색이 다른 선 · 점)
@@ -52,7 +52,7 @@
         if (l.failed) add('warn', l.name, `검사 처리 실패 ${l.failed}건`, `최근 ${S.lines.failed_hours}시간`, '처리', {line: l.line});
       }
       const ps = S.sim ? [] : (M.hour?.pending || []).filter(p => p.oldest_at), old = [...ps].sort((a, b) => Date.parse(a.oldest_at) - Date.parse(b.oldest_at))[0];
-      if (old && ageOf(old.oldest_at) >= DAY) add('warn', '사람 판정', `대기 ${ps.reduce((n, p) => n + pendingOf(p), 0)}건`, `최장 ${span(ageOf(old.oldest_at))} · ${nameOf(old.line)}`, '판정 대기', {pending: true});
+      if (old && ageOf(old.oldest_at) >= DAY) add('warn', '판정 대기', `${ps.reduce((n, p) => n + pendingOf(p), 0)}건`, `최장 ${span(ageOf(old.oldest_at))} · ${nameOf(old.line)}`, '판정 대기', {pending: true});
       for (const a of S.sim ? [] : S.alerts) add('warn', a.data?.line ? nameOf(a.data.line) : '생산라인', '불량률 경보', a.data?.count != null ? `불량 ${a.data.count}건` : '', '경보', a.data?.line ? {line: a.data.line} : {});
       return xs.sort((a, b) => (b.sev === 'fault') - (a.sev === 'fault'));
     }
