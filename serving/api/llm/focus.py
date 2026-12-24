@@ -99,7 +99,12 @@ def _table(nodes: tuple, workloads: tuple, pvcs: tuple) -> tuple:
     for (kind, word), names in words.items():
         if len(names) > 1:
             log.warning("같은 이름 · 별칭이 여러 대상에 있어 고르지 않음: %s '%s' → %s", kind, word, ", ".join(sorted(names)))
-    # '노드 1번' 이 여럿이면(worker-01 · gpu-01) targets_of 가 고르지 않는다
+    # '노드 1번' 이 여럿이면(worker-01 · gpu-01) 대수가 가장 많은 종류로 본다. 그것도 여럿이면 targets_of 가 고르지 않는다
+    size = lambda name: sum(NUMBERED.sub(r"\1", b.lower()) == NUMBERED.sub(r"\1", bases[name].lower()) for b in bases.values())   # noqa: E731
+    for (role, _), names in numbered.items():
+        if role == "node" and len(names) > 1:
+            most = max(map(size, names))
+            names.intersection_update({n for n in names if size(n) == most})
     return (*((_pattern(word), kind, name) for (kind, word), names in words.items() for name in sorted(names)),
             *((_numbered(*key), "node", name) for key, names in numbered.items() for name in sorted(names)))
 
@@ -425,10 +430,11 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
         return facts, notes, title
 
     waiting = (last.get("result") or {}).get("verdict") == "passed"
+    forced = bool((last.get("result") or {}).get("forced"))   # 검증셋에서 막혔는데 관리자가 강제로 시작한 시험
     left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0
     title = "새 모델 운영 반영 대기" if waiting else "새 모델 시험 중"
     add("시험 중인 모델", _pair(last["detector_to"], last["classifier_to"]), "ok", ["deploy.trial"], "시험 서버 1대만 이 모델로 검사")
-    add("시험 비교", "기준 통과. 사람이 운영 반영을 결정할 차례" if waiting else f"판단까지 약 {max(0, left):.0f}분", "ok",
+    add("시험 비교", ("강제 시험 끝 (검증 기준 미달)" if forced else "기준 통과") + ". 사람이 운영 반영을 결정할 차례" if waiting else f"판단까지 약 {max(0, left):.0f}분", "warn" if forced else "ok",
         ["train.deploy"] if waiting else ["deploy.trial"], "기준을 통과해도 자동으로 바뀌지 않음")
     if live:
         result, reasons = live
@@ -442,8 +448,10 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
             change = test["defect_rate"] - stable["defect_rate"]
             add("불량 판정 비율 차이", f"{change * 100:+.1f}%p (시험 {test['defect_rate'] * 100:.1f}% · 운영 {stable['defect_rate'] * 100:.1f}%)", "ok",
                 ["deploy.trial"], "라인 검사에는 정답이 없어 참고만 하고 판단에 쓰지 않음")
+        if forced:
+            notes.append("검증셋에서 운영 모델보다 나빴던 후보를 관리자가 강제로 시험한 것이다. 기준을 통과한 모델이 아니다.")
         if not waiting:
-            notes += [f"아직 기준에 못 미친 점: {r}" for r in reasons[:3]] or ["지금까지는 모든 비교 기준 안에 있다."]
+            notes += [f"아직 기준에 못 미친 점: {r}" for r in reasons[:3]] or ([] if forced else ["지금까지는 모든 비교 기준 안에 있다."])
     notes.append("운영 반영은 사람이 재학습 탭의 모델 배포 화면에서 결정한다. 대신 결정하지 않는다.")
     return facts, notes, title
 
@@ -509,7 +517,7 @@ def trial_visual(rollouts: list[dict], live: tuple[dict, list[str]] | None, now:
             for label, key, scale, unit in (("불량 판정 비율", "defect_rate", 100, "%"),)
             if test.get(key) is not None and stable.get(key) is not None]
     left = (last["decide_at"] - now).total_seconds() / 60 if last.get("decide_at") else 0
-    return {"kind": "trial", "state": "passed" if waiting else "short" if samples < need else "running",
+    return {"kind": "trial", "forced": bool((last.get("result") or {}).get("forced")), "state": "passed" if waiting else "short" if samples < need else "running",
             "samples": samples, "need": need, "left": round(max(0, left)), "rows": rows}
 
 
@@ -528,6 +536,91 @@ def follows(question: str, found: dict) -> bool:
     q = question.strip().lower()
     return (len(q) <= 15 and not (found["matched"] or found["targets"] or found["lines"])
             and FOLLOW_UP.match(q) is not None and not OWN_SUBJECT.search(q))
+
+
+METRIC_ONLY = re.compile(r"메모리|cpu|저장|디스크|용량")
+
+
+def view_of(question: str, found: dict) -> dict | None:
+    """질문에 맞는 창 (분석 LLM 탭, 관리자). node 는 그림의 노드 파드창, 나머지는 '자세한 설명' 창이다. 맞는 창이 없으면 None."""
+    q, topics, targets = question.lower(), found["topics"], found["targets"]
+    if found["trial"]:
+        return {"kind": "deploy"}
+    if "node" in targets and not {"workload", "pod", "pvc"} & set(targets):
+        return {"kind": "node", "node": targets["node"]} if re.search(PODS, q) or not METRIC_ONLY.search(q) else None
+    if targets or not found["matched"]:
+        return None
+    if topics == ["resources"]:
+        if re.search(r"저장|스토리지|디스크|disk|pvc?(?![a-z])|볼륨", q):
+            return {"kind": "pvcs"}
+        return {"kind": "pods"} if re.search(PODS, q) else None
+    if topics == ["lines"]:
+        return None if found["lines"] else {"kind": "lines"}
+    return {"kind": "training"} if topics == ["training"] else None
+
+
+def pod_facts(nodes: list[dict], name: str) -> list[tuple]:
+    """한 노드의 파드마다 한 줄 [(이름, 값, 수준, 자리)]. nodes = diagnose.map_nodes()"""
+    node = next((n for n in nodes if n["name"] == name), None)
+    level = {"ok": "ok", "bad": "bad"}
+    return [(p["app"], " · ".join([p["note"], f"재시작 {p['restarts']}회", *(f"{k} {v}" for k, v in (("CPU", p["cpu_text"]), ("메모리", p["memory_text"])) if v)]),
+             level.get(p["state"], "warn"), [f"instance.{p['name']}", f"node.{name}"]) for p in (node or {}).get("pods", [])]
+
+
+def pod_notes(nodes: list[dict]) -> list[str]:
+    """노드마다 한 줄: 파드 수와 이름. 문제 있는 파드는 서버 자원 근거의 '문제 파드' 가 따로 말한다."""
+    out = []
+    for n in nodes:
+        apps = [p["app"] for p in n["pods"]]
+        names = ", ".join(f"{a} {apps.count(a)}개" if apps.count(a) > 1 else a for a in dict.fromkeys(apps))
+        bad = sum(p["state"] == "bad" for p in n["pods"])
+        out.append(f"{n['name'].split('.')[0]}: 파드 {len(apps)}개{f' (문제 {bad}개)' if bad else ''} {names}".strip() if n["pods_known"] else f"{n['name'].split('.')[0]}: 파드 목록을 읽지 못함")
+    return out
+
+
+def pvc_facts(pvcs: list[dict], limit: int) -> tuple[list[tuple], list[str]]:
+    """저장소마다 한 줄 ([(이름, 값, 수준, 자리)], [참고]). pvcs = diagnose.map_pvcs(), limit = 확인 기준(%)"""
+    facts, silent = [], []
+    for v in sorted(pvcs, key=lambda v: -(v["ratio"] or 0)):
+        anchors = [f"pvc.{v['name']}", "area.store"]
+        if not v["bound"]:
+            facts.append((f"{v['label']} 저장소", f"연결 안 됨 ({v['phase']})", "bad", anchors))
+        elif v["ratio"] is None:
+            silent.append(v["label"])
+        else:
+            facts.append((f"{v['label']} 저장소", f"{v['ratio']}% 사용 ({v['used']})" + (f" · {v['what']}" if v["what"] else ""), "bad" if v["ratio"] >= 90 else "warn" if v["ratio"] >= limit else "ok", anchors))
+    return facts, [f"사용량을 알려 주지 않는 저장소 {len(silent)}개 (연결은 정상): {', '.join(silent)}"] if silent else []
+
+
+def deploy_view(runs: list[dict], rollouts: list[dict], read, check) -> dict:
+    """새 모델 배포 창 (시험 중이 아닐 때). read · check = retrain_canary.read_holdout · check_holdout. 학습할 때 남긴 점수만 쓴다."""
+    last = rollouts[0] if rollouts else None
+    now = {k: last[f"{k}_{'from' if last['status'] in ('canary', 'aborted') else 'to'}"] if last else None for k in ("detector", "classifier")}
+    # jobs 에는 모델별 기록 말고 batch_id(글자)도 들어 있다
+    run = next((r for r in runs if r["kind"] == "weekly" and any((r.get("jobs") or {}).get(job, {}).get("registration_status") == "registered" for job in ("anomaly", "classifier"))), None)
+    models, rows, worse = [], [], False
+    for key, job, name in (("detector", "anomaly", "이상 탐지"), ("classifier", "classifier", "결함 분류")):
+        info = ((run or {}).get("jobs") or {}).get(job) or {}
+        new = int(info["registered_model_version"]) if info.get("registration_status") == "registered" and info.get("registered_model_version") else None
+        if new is not None and now[key] is not None and new <= now[key]:
+            new = None   # 이미 운영에 반영했거나 그보다 오래된 후보
+        holdout = read(key, info.get("metrics") or {}) if new is not None else None
+        current = now[key] if now[key] is not None else (holdout or {}).get("champion_version")   # 배포 기록이 없으면 비교했던 운영 모델
+        models.append({"name": name, "now": f"v{current}" if current is not None else "배포 기록 없음", "next": f"v{new}" if new is not None else "없음"})
+        for label, test, stable, _, _ in _holdout_rows({"holdout": {key: holdout}}) if holdout else []:
+            rows.append({"label": label.removeprefix("검증셋에서 "), "stable": f"{stable}장", "test": f"{test}장", "ok": test <= stable or not check(name, key, _only(holdout, label))})
+        worse = worse or bool(holdout and check(name, key, holdout))
+    fresh = any(m["next"] != "없음" for m in models)
+    done = {"promoted": "운영에 반영함", "aborted": "반영하지 않음", "rolled_back": "이전 모델로 되돌림"}.get(last["status"]) if last else None
+    title = "새 후보가 운영 모델보다 나쁨" if worse else "새 후보 있음 · 시험 중 아님" if fresh else "새 후보 없음"
+    return {"kind": "deploy", "tone": "warn" if worse else "none", "title": title, "sub": " · ".join(filter(None, [done and f"마지막 배포: {done} {_when(last['finished_at'] or last['started_at'])}", "운영 반영은 사람이 결정"])),
+            "models": models, "rows": rows}
+
+
+def _only(holdout: dict, label: str) -> dict:
+    """한 항목만 남긴 비교 값: 이상 탐지의 두 항목(놓친 불량 · 잘못 본 정상)을 따로 판단하기 위해 나머지는 운영 값과 같게 둔다."""
+    other = "false_alarms" if "놓친" in label else "missed" if "정상" in label else None
+    return holdout | {"canary": holdout["canary"] | {other: holdout["stable"][other]}} if other else holdout
 
 
 def focus(question: str, *, admin: bool, topic: str | None = None, inventory: dict | None = None) -> dict:

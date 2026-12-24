@@ -21,6 +21,7 @@
   RETRAIN_GRACE_MINUTES    10    예정 시각보다 이만큼 늦게 알면 실행하지 않고 '건너뜀'으로 남긴다 (API 가 꺼져 있던 경우)
   RETRAIN_QUEUE_MINUTES    120   다른 학습이 끝나길 기다리는 최대 시간
   CANARY_MINUTES           30    카나리로 지켜보는 시간 (발표 때는 10 정도)
+  RETRAIN_FORCE            off   on 이면 검증셋에서 나빴던 후보도 [강제로 시험] 할 수 있다 (시연용)
   CANARY_WARMUP_SECONDS    60    카나리 서버가 새 모델을 올리는 시간. 이 뒤의 검사만 비교한다
   CANARY_MIN_SAMPLES       200   판단에 필요한 카나리 검사 수
   CANARY_MAX_DEFECT_RISE   0.15  불량 판정 비율 차이 참고값. 라인 검사에는 정답이 없어 판단에 쓰지 않는다 (CANARY_MAX_DEFECT_DROP 도 같음)
@@ -39,7 +40,7 @@ import db
 from retrain_common import log, ENABLED, now, locked, aliases
 from retrain_schedule import KINDS, next_due, plan_schedules, advance_runs, queue_manual_run, update_schedule, delete_run, usable_count
 from retrain_canary import CANARY_WARMUP_SECONDS, CANARY_MIN_SAMPLES, CANARY_MAX_DEFECT_RISE, CANARY_MAX_LATENCY_RATIO, CANARY_MAX_DEFECT_DROP, HOLDOUT_MAX_MISSED_RISE, HOLDOUT_MAX_FALSE_RISE, HOLDOUT_MAX_TYPE_DROP, compare, passed
-from retrain_rollout import CANARY_MINUTES, decide_rollout, start_rollout, settle_rollout, rollback
+from retrain_rollout import CANARY_MINUTES, FORCE_ENABLED, decide_rollout, start_rollout, settle_rollout, rollback
 # queue_manual_run · update_schedule · delete_run · usable_count · start_rollout · settle_rollout · rollback 은 routes/retrain.py 가 retrain_engine.이름 으로 부른다 (나누기 전과 같은 경로)
 
 TICK_SECONDS = int(os.getenv("RETRAIN_TICK_SECONDS", "30"))
@@ -70,7 +71,7 @@ def overview():
     return {
         "enabled": True, "scheduler": ENABLED, "now": moment.isoformat(), "schedules": schedules, "runs": runs,
         "rollouts": rollouts, "canary_live": live, "aliases": current, "traffic_1m": traffic,
-        "settings": {"canary_minutes": CANARY_MINUTES, "warmup_seconds": CANARY_WARMUP_SECONDS,
+        "settings": {"canary_minutes": CANARY_MINUTES, "force": FORCE_ENABLED, "warmup_seconds": CANARY_WARMUP_SECONDS,
                      "min_samples": CANARY_MIN_SAMPLES, "max_defect_rise": CANARY_MAX_DEFECT_RISE,
                      "max_defect_drop": CANARY_MAX_DEFECT_DROP,
                      "max_latency_ratio": CANARY_MAX_LATENCY_RATIO,

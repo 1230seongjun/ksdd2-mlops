@@ -16,19 +16,68 @@
           box('lv-v-side', steps && box('lv-v-rb', ...steps), ask && box('lv-v-rb none', ...ask))),
         others.length && box('lv-v-ev', text('h4', '따로 확인할 문제'), ...others.map(t => text('small', t)))].filter(Boolean);
     },
-    trial({state, samples, need, rows, left}) {
-      return [state === 'passed' ? head('ok', '비교 기준 통과', '운영 반영은 사람이 결정할 차례') : head('none', state === 'short' ? '아직 판단하기 이름' : '비교하는 중', `판단까지 약 ${left}분 · 운영 반영은 사람이 결정`),
+    trial({state, forced, samples, need, rows, left}) {
+      return [state === 'passed' && forced ? head('warn', '강제 시험 끝 (검증 기준 미달)', '운영 반영은 사람이 결정할 차례') : state === 'passed' ? head('ok', '비교 기준 통과', '운영 반영은 사람이 결정할 차례') : head('none', state === 'short' ? '아직 판단하기 이름' : '비교하는 중', `판단까지 약 ${left}분 · 운영 반영은 사람이 결정`),
         box('lv-v-bars', box('lv-v-bar', text('b', '비교 검사'), box('track', el('i', {className: 'plain', style: `width:${Math.min(100, 100 * samples / need)}%`})), box('v', text('strong', num(samples)), text('small', `/ ${num(need)}건`)))),
         box('lv-v-vs', ...rows.map(r => { const m = Math.max(r.test, r.stable) || 1; return box('', text('small', r.label), ...[['시험', r.test, 'test'], ['운영', r.stable, '']].map(([n, v, c]) => box(`lv-v-bar ${c}`, text('b', n), box('track', el('i', {style: `width:${100 * v / m}%`})), box('v', text('strong', `${one(v)}${r.unit}`))))); }))];
     },
   };
-  window.ZeroDefectVisual = {draw: data => DRAW[data?.kind]?.(data) || null};
+  // 자주 하는 질문의 창: 값은 왼쪽 그림이 이미 읽어 둔 것(ZeroDefectMap.now)을 쓴다. 그림에는 자리가 없어 못 적는 값까지 하나씩 보여 준다
+  const dot = tone => text('i', {ok: '●', warn: '▲', bad: '◆', none: '○'}[tone] || '○', `lv-dot ${tone}`);
+  const cell = x => x instanceof Node ? el('td', {}, x) : text('td', x ?? '값 없음');
+  const grid = (heads, rows) => el('table', {className: 'lv-t'}, el('thead', {}, el('tr', {}, ...heads.map(h => text('th', h)))), el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(cell)))));
+  const named = (tone, title, sub) => box('lv-t-name', dot(tone), box('', text('b', title), sub && text('small', sub)));
+  const meter = (ratio, limit) => { const bar = text('i', '', ratio >= limit ? 'over' : ''); bar.style.width = `${Math.min(100, ratio)}%`; return box('lv-t-use', box('track', bar), text('b', `${ratio}%`)); };
+  const percent = v => v == null ? '값 없음' : `${v}%`;
+  const POD = {ok: 'ok', bad: 'bad', wait: 'none', lost: 'none'};
+
+  Object.assign(DRAW, {
+    pods(_, now) {
+      const nodes = now?.nodes;
+      if (!nodes?.length) return null;
+      const all = nodes.flatMap(n => n.pods), bad = all.filter(p => p.state === 'bad'), lost = nodes.filter(n => n.state === 'down');
+      const one = n => { const troubled = n.pods.some(p => p.state === 'bad') || n.state === 'down';
+        return el('details', {className: 'lv-fold', open: troubled}, el('summary', {}, named(n.state === 'down' ? 'bad' : troubled || n.state === 'hold' ? 'warn' : 'ok', n.name, n.state === 'up' ? '' : n.note), text('span', `파드 ${n.pods.length}개 · CPU ${percent(n.cpu)} · 메모리 ${percent(n.memory)}`)),
+          n.pods.length ? grid(['파드', '상태', '재시작', 'CPU', '메모리'], n.pods.map(p => [named(POD[p.state], p.app, p.description), p.note, `${p.restarts}회`, p.cpu_text, p.memory_text])) : text('small', n.pods_known ? '우리 서비스 파드가 없습니다.' : '파드 목록을 읽지 못했습니다.')); };
+      return [head(bad.length || lost.length ? 'bad' : 'ok', bad.length ? `파드 ${all.length}개 중 문제 ${bad.length}개` : lost.length ? `연결이 끊긴 노드 ${lost.length}대` : `파드 ${all.length}개 모두 정상`, `노드 ${nodes.length}대 · 노드를 누르면 파드가 보입니다`), box('lv-folds', ...nodes.map(one))];
+    },
+    pvcs(_, now) {
+      if (!now?.pvcs) return null;
+      const known = now.pvcs.filter(v => v.ratio != null).sort((a, b) => b.ratio - a.ratio), rest = now.pvcs.filter(v => v.ratio == null), limit = now.usage_limit;
+      const level = v => !v.bound || v.ratio >= 90 ? 'bad' : v.ratio >= limit ? 'warn' : 'ok', users = v => Object.entries(v.users).map(([app, n]) => n > 1 ? `${app} ${n}개` : app).join(', ') || '없음';
+      const high = known.filter(v => level(v) !== 'ok').length, cut = rest.filter(v => !v.bound);
+      return [head(cut.length ? 'bad' : high ? 'warn' : 'ok', cut.length ? `연결 안 된 저장소 ${cut.length}개` : high ? `확인할 저장소 ${high}개` : `사용량을 읽은 저장소 ${known.length}개 모두 여유 있음`, `전체 ${now.pvcs.length}개 · 확인 기준 ${limit}% 이상`),
+        known.length && grid(['저장소', '사용률', '사용 / 전체', '쓰는 파드'], known.map(v => [named(level(v), v.label, v.what), meter(v.ratio, limit), v.used, users(v)])),
+        rest.length && box('', text('h4', `사용량을 알려 주지 않는 저장소 ${rest.length}개`), grid(['저장소', '연결', '크기', '쓰는 파드'], rest.map(v => [named(v.bound ? 'none' : 'bad', v.label, v.what), v.bound ? '연결됨' : `연결 안 됨 (${v.phase})`, v.size, users(v)])))].filter(Boolean);
+    },
+    lines(_, now) {
+      const rows = now?.lines?.rows;
+      if (!rows) return null;
+      const off = rows.filter(r => r.level !== 'ok').length;
+      return [head(off ? worstOf(rows.map(r => r.level)) : 'ok', off ? `라인 ${rows.length}개 중 확인할 라인 ${off}개` : `라인 ${rows.length}개 모두 정상`, `최근 ${now.lines.minutes}분 · 불량률 확인 기준 ${now.lines.limit}% 이상`),
+        grid(['라인', '상태', '검사', '불량', '불량률', '판정 대기'], rows.map(r => [named(r.level, r.name), r.state_label, `${num(r.processed)}건`, `${num(r.defects)}건`, r.processed ? `${one(r.defects / r.processed * 100)}%` : '검사 없음', `${num(r.pending)}건`]))];
+    },
+    training(_, now) {
+      const r = now?.training;
+      if (!r) return null;
+      const say = {done: '완료', now: '진행 중', hit: '확인 필요', wait: '대기'};
+      return [head(r.level, r.title, r.when),
+        r.steps.length && el('ol', {className: 'lv-steps'}, ...r.steps.map(s => el('li', {className: s.state}, text('b', s.label), text('small', s.note || say[s.state] || '')))),
+        grid(['학습 종류', '마지막 결과'], r.runs.map(x => [named(x.level, x.name), x.last])), text('small', `다음 자동 학습: ${r.next}`)].filter(Boolean);
+    },
+    deploy({tone, title, sub, models, rows}) {
+      return [head(tone, title, sub), models.length && grid(['모델', '운영', '새 후보'], models.map(m => [text('b', m.name), m.now, m.next])),
+        rows.length && box('', text('h4', '정답을 아는 사진으로 비교 (운영 → 새 모델)'), grid(['항목', '운영', '새 모델', '판단'], rows.map(r => [text('b', r.label), r.stable, r.test, named(r.ok ? 'ok' : 'bad', r.ok ? '기준 안' : '기준 넘음')])))].filter(Boolean);
+    },
+  });
+  const worstOf = xs => ['bad', 'warn', 'none'].find(l => xs.includes(l)) || 'ok';
+  window.ZeroDefectVisual = {draw: data => DRAW[data?.kind]?.(data, ZeroDefectMap.now()) || null};
 })();
 
 // 지금 상황 한 장: 라인 · 검사 흐름 · 노드 · 저장소(PV) · 재학습. 자리 이름(data-anchor)은 서버의 facts[].anchors 와 같다
 window.ZeroDefectMap = (() => {
   const {el} = ZeroDefectUI, W = 900, EVERY = 10000, COLS = 4;
-  const NAV = {line: ['[data-monitor-view="line"]', '생산라인 모니터링'], infra: ['[data-monitor-view="infra"]', '인프라 모니터링'], train: ['[data-tab="training"]', '재학습']};
+  const NAV = {line: ['[data-monitor-view="line"]', '생산라인 모니터링'], infra: ['[data-monitor-view="infra"]', '인프라 모니터링'], train: ['[data-tab="training"]', '재학습'], deploy: ['[data-tab="training"]', '재학습 · 모델 배포']};
   let host = null, pic = null, room = null, bub = null, d = null, REG = {}, H = 720, tell = () => {}, first = null;
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
   const t = (x, y, text, cls = '', a = 'start') => `<text x="${x}" y="${y}" class="${cls}" text-anchor="${a}">${esc(text)}</text>`;
@@ -93,7 +142,7 @@ window.ZeroDefectMap = (() => {
     const rail = r.steps.slice(1).map((s, i) => `<path class="lm-rail${s.state === 'done' ? ' done' : ''}" d="M${X(i) + 14} ${y}H${X(i + 1) - 14}"/>`).join('');
     const stops = r.steps.map((s, i) => `<g data-anchor="${s.anchor}"><circle class="lm-stop ${s.state}" cx="${X(i)}" cy="${y}" r="11"/>${s.state === 'done' ? `<path class="lm-tick" d="M${X(i) - 4.5} ${y}l3.4 3.6l6 -7"/>` : s.state === 'hit' ? t(X(i), y + 4.5, '!', 'b x', 'middle') : ''}${t(X(i), y + 27, s.label, 'b', 'middle')}${t(X(i), y + 41, s.note, `s${s.state === 'hit' ? ' w' : ''}`, 'middle')}</g>`).join('') || t(278, y + 6, '학습한 기록이 없습니다', 's', 'middle');
     const runs = r.runs.map((x, i) => `${shp(x.level, 566, y0 + 44 + i * 23, 4.5)}${t(577, y0 + 48 + i * 23, x.name, 'b')}${t(632, y0 + 48 + i * 23, x.last, 's')}`).join('');
-    const trial = tr ? `<rect class="lm-meter" x="752" y="${y0 + 58}" width="132" height="9" rx="4.5"/><rect x="752" y="${y0 + 58}" width="${132 * Math.min(1, tr.samples / tr.need)}" height="9" rx="4.5"/>${t(752, y0 + 84, `비교 ${tr.samples} / ${tr.need}건`, 's')}${t(752, y0 + 98, tr.state === 'passed' ? '기준 통과 · 사람이 결정' : `판단까지 약 ${tr.left}분`, 's')}` : t(752, y0 + 68, '시험 중인 모델 없음', 's');
+    const trial = tr ? `<rect class="lm-meter" x="752" y="${y0 + 58}" width="132" height="9" rx="4.5"/><rect x="752" y="${y0 + 58}" width="${132 * Math.min(1, tr.samples / tr.need)}" height="9" rx="4.5"/>${t(752, y0 + 84, `비교 ${tr.samples} / ${tr.need}건`, 's')}${t(752, y0 + 98, tr.state === 'passed' ? tr.forced ? '강제 시험 끝 · 기준 미달' : '기준 통과 · 사람이 결정' : `판단까지 약 ${tr.left}분`, 's')}` : t(752, y0 + 68, '시험 중인 모델 없음', 's');
     return `${rail}${stops}<g data-anchor="train.runs">${runs}</g><g data-anchor="deploy.trial">${t(752, y0 + 48, '새 모델 시험', 'b')}${trial}</g>`;
   }
 
@@ -153,10 +202,15 @@ window.ZeroDefectMap = (() => {
     bub.style.setProperty('--at', `${side === 'right' || side === 'left' ? fit(cy - y, bh - 18) : fit(cx - x, w - 24)}px`);
   }
   // 더 자세한 값은 원래 탭에서: 그 탭으로 옮기기만 한다 (화면을 빌려 오지 않으므로 그쪽이 바뀌어도 그대로 동작)
-  const go = area => document.querySelector(`.console-nav ${NAV[area][0]}`)?.click();
-  const link = area => el('button', {type: 'button', className: 'secondary lm-go', textContent: `${NAV[area][1]} 탭에서 자세히 보기 ↗`, onclick: () => go(area)});
-  const areaOf = anchors => { const a = anchors?.[0] || ''; return /^(?:line\.|area\.line)/.test(a) ? 'line' : /^(?:train|deploy)\./.test(a) ? 'train' : 'infra'; };
-  const table = (title, rows, area) => [el('b', {textContent: title}), el('dl', {}, ...rows.filter(Boolean).flatMap(([k, v]) => [el('dt', {textContent: k}), el('dd', {textContent: v})])), link(area)];
+  // target: 그 화면에서 바로 고를 대상 (파드 · 노드 · 저장소). 못 고르면 화면만 연다
+  function go(area, target) {
+    if (area === 'deploy') { window.ZeroDefectTrainingView = 'deploy'; document.dispatchEvent(new Event('zerodefect:training-view')); }
+    if (!target || !window.ZeroDefectNav?.go({tab: 'monitor', view: 'infra', ...target})) document.querySelector(`.console-nav ${NAV[area][0]}`)?.click();
+  }
+  const targetOf = anchor => { const [, kind, id] = /^(node|instance|pvc)\.(.+)$/.exec(anchor || '') || []; return kind ? {type: {node: 'node', instance: 'pod', pvc: 'storage'}[kind], id} : anchor === 'area.store' ? {type: 'storage'} : null; };
+  const link = (area, target) => el('button', {type: 'button', className: 'secondary lm-go', textContent: `${NAV[area][1]} 탭에서 자세히 보기 ↗`, onclick: () => go(area, target)});
+  const areaOf = anchors => { const a = anchors?.[0] || ''; return /^(?:line\.|area\.line)/.test(a) ? 'line' : /^train\.deploy|^deploy\./.test(a) ? 'deploy' : /^train\./.test(a) ? 'train' : 'infra'; };
+  const table = (title, rows, area, target) => [el('b', {textContent: title}), el('dl', {}, ...rows.filter(Boolean).flatMap(([k, v]) => [el('dt', {textContent: k}), el('dd', {textContent: v})])), link(area, target)];
 
   const CHARTS = {queue: () => ({unit: '건', limit: d?.pipeline?.limit, lines: [['대기', 'queue', 'main']]}), flow: () => ({unit: '건/분', lines: [['접수', 'intake', 'side'], ['처리', 'done', 'main']]})};
   function since(n, test) { let i = n - 1; while (i >= 0 && test(i)) i--; return i === n - 1 ? null : i < 0 ? '1시간 넘게 전' : n - 2 - i ? `${n - 2 - i}분 전` : '방금 전'; }
@@ -182,18 +236,18 @@ window.ZeroDefectMap = (() => {
   function explain(anchor, f, toggle = false) {
     const graph = CHARTS[f.chart]?.(), slot = graph && el('div', {className: 'lm-chart'}, el('small', {textContent: '최근 1시간 값을 읽는 중'}));
     const tag = f.plain ? '' : el('span', {className: 'state'}, svgOf(shp(f.level === 'unknown' ? 'none' : f.level, 7, 7, 4.6), '0 0 14 14'), STATE[f.level]);
-    const kids = [el('div', {className: 'q'}, el('i', {className: 'no', textContent: f.n}), el('span', {textContent: f.label}), tag), el('strong', {textContent: f.value}), el('p', {textContent: [f.hint, f.at && `${f.at} 값`].filter(Boolean).join(' · ')}), ...(slot ? [slot] : []), link(areaOf(f.anchors))];
+    const kids = [el('div', {className: 'q'}, el('i', {className: 'no', textContent: f.n}), el('span', {textContent: f.label}), tag), el('strong', {textContent: f.value}), el('p', {textContent: [f.hint, f.at && `${f.at} 값`].filter(Boolean).join(' · ')}), ...(slot ? [slot] : []), link(areaOf(f.anchors), targetOf(f.anchors?.[0]))];
     pop(anchor, () => kids, {low: true, n: f.n, toggle});
     if (slot && bub) ZeroDefectQuery.json('/api/llm/map/trend', {timeout: 10000}).then(x => chart(graph, x.points), () => [el('small', {textContent: '최근 1시간 값을 불러오지 못했습니다.'})]).then(x => { slot.replaceChildren(...x); place(); });
   }
   const podOf = name => d.nodes?.flatMap(n => n.pods).find(p => p.name === name);
   function podInfo(name) {
     const p = podOf(name);
-    return p && table(p.name, [['하는 일', p.description || '적어 둔 설명 없음'], ['상태', p.state === 'lost' ? '노드 연결이 끊겨 확인할 수 없음' : p.note], ['재시작', `${p.restarts}회`], p.last && ['직전 종료', p.last], p.state !== 'lost' && ['CPU', p.cpu_text || '값 없음'], p.state !== 'lost' && ['메모리', p.memory_text || '값 없음'], ['켜진 지', p.age], p.pvcs.length && ['저장소', p.pvcs.map(v => { const x = d.pvcs?.find(x => x.name === v); return x?.what ? x.label : v; }).join(', ')]], 'infra');
+    return p && table(p.name, [['하는 일', p.description || '적어 둔 설명 없음'], ['상태', p.state === 'lost' ? '노드 연결이 끊겨 확인할 수 없음' : p.note], ['재시작', `${p.restarts}회`], p.last && ['직전 종료', p.last], p.state !== 'lost' && ['CPU', p.cpu_text || '값 없음'], p.state !== 'lost' && ['메모리', p.memory_text || '값 없음'], ['켜진 지', p.age], p.pvcs.length && ['저장소', p.pvcs.map(v => { const x = d.pvcs?.find(x => x.name === v); return x?.what ? x.label : v; }).join(', ')]], 'infra', {type: 'pod', id: p.name});
   }
   function pvInfo(name) {
     const v = d.pvcs?.find(x => x.name === name);
-    return v && table(v.name, [v.what && ['담는 것', v.what], ['사용', v.used ? `${v.used} (${v.ratio}%)` : '이 볼륨은 사용량을 알려 주지 않음'], ['신청 크기', v.size || '값 없음'], !v.bound && ['상태', `연결 안 됨 (${v.phase})`], ['종류', v.shared ? '여러 파드가 함께 씀' : '한 노드 전용'], ['쓰는 파드', Object.entries(v.users).map(([app, n]) => n > 1 ? `${app} ${n}개` : app).join(', ') || '없음']], 'infra');
+    return v && table(v.name, [v.what && ['담는 것', v.what], ['사용', v.used ? `${v.used} (${v.ratio}%)` : '이 볼륨은 사용량을 알려 주지 않음'], ['신청 크기', v.size || '값 없음'], !v.bound && ['상태', `연결 안 됨 (${v.phase})`], ['종류', v.shared ? '여러 파드가 함께 씀' : '한 노드 전용'], ['쓰는 파드', Object.entries(v.users).map(([app, n]) => n > 1 ? `${app} ${n}개` : app).join(', ') || '없음']], 'infra', {type: 'storage', id: v.name});
   }
   function share(x) {
     const box = el('div', {className: 'share', title: '그 밖 = 다른 네임스페이스의 파드와 노드 자체. 재는 때가 조금 달라 대략의 값입니다.'});
@@ -228,7 +282,7 @@ window.ZeroDefectMap = (() => {
     const g = e.target.closest?.('[data-node],[data-pv],[data-go]');
     if (!g) { if (!e.target.closest?.('.lm-bub,.lm-room')) hush(); return; }
     if (g.dataset.node) open(g.dataset.node);
-    else if (g.dataset.go) go(g.dataset.go);
+    else if (g.dataset.go) go(g.dataset.go, targetOf(g.closest('[data-anchor]')?.dataset.anchor));
     else { const name = g.dataset.pv; pop(g, () => pvInfo(name)); }
   }
   document.addEventListener('keydown', e => { if (e.key !== 'Escape' || !host || host.closest('[hidden]') || document.querySelector('dialog[open]')) return; if (bub) hush(); else close(); });
@@ -268,5 +322,5 @@ window.ZeroDefectMap = (() => {
   function stop() { poll.stop(); if (host) close(); }
   // 로그아웃 · 계정 변경: 앞 사람이 보던 값을 남기지 않는다
   function reset() { poll.reset(); if (host) close(); d = null; seen = ''; first = null; if (pic) { pic.classList.add('hint'); pic.textContent = '지금 상황을 불러오는 중'; } }
-  return {start, stop, reset, refresh: (now = false) => { fresh ||= now; poll.refresh(); }, ready: () => first?.ready, reveal, explain, hidden, frame, hush, link, areaOf, root: () => pic};
+  return {start, stop, reset, refresh: (now = false) => { fresh ||= now; poll.refresh(); }, ready: () => first?.ready, reveal, explain, hidden, frame, hush, link, areaOf, now: () => d, room: name => open(name, {up: true}), root: () => pic};
 })();

@@ -101,14 +101,16 @@
   const numberButton = n => { const b = el('button', {type: 'button', className: 'lv-num', textContent: String(n)}); b.dataset.n = n; b.setAttribute('aria-label', `${n}번 위치 보기`); return b; };
   function fillDetail(scene) {
     $('lv-zoom').hidden = !auto(scene);
-    detail.classList.toggle('wide', scene.visual?.kind === 'diagnose');
+    detail.classList.toggle('wide', ['diagnose', 'pods', 'pvcs', 'lines'].includes(scene.visual?.kind));
     const picture = auto(scene) && ZeroDefectVisual.draw(scene.visual);
     if (!picture) { $('lv-dbody').replaceChildren(); return; }
     $('lv-dtitle').textContent = scene.at ? `${clock(scene.at)} 실제 값` : '';
-    $('lv-dbody').replaceChildren(el('div', {className: 'lv-v'}, ...picture, ZeroDefectMap.link(scene.visual.kind === 'trial' ? 'train' : ZeroDefectMap.areaOf(scene.rows[0]?.anchors))));
+    $('lv-dbody').replaceChildren(el('div', {className: 'lv-v'}, ...picture, ZeroDefectMap.link(...(WINDOW[scene.visual.kind]?.(scene.visual) || [ZeroDefectMap.areaOf(scene.rows[0]?.anchors)]))));
   }
 
-  const auto = scene => ['diagnose', 'trial'].includes(scene?.visual?.kind);
+  // 저절로 뜨는 창 → 아래쪽 [자세히 보기] 버튼이 갈 곳 (null 이면 첫 근거의 자리를 따른다)
+  const WINDOW = {diagnose: () => null, trial: () => ['deploy'], deploy: () => ['deploy'], training: () => ['train'], lines: () => ['line'], pods: () => ['infra'], pvcs: () => ['infra', {type: 'storage'}]};
+  const auto = scene => (scene?.visual?.kind || '') in WINDOW;
   const rowOf = n => cur.rows.find(r => r.n === n), spotOf = n => cur.marks.filter(m => m.n.includes(n)).map(spot).find(Boolean);
   function tellFirst() {
     if (auto(cur)) { openView(); return; }
@@ -124,9 +126,10 @@
     if (lv.hidden) return;
     await ZeroDefectMap.ready();
     if (id !== turn) return;
-    ZeroDefectMap.reveal(scene.marks[0]?.anchors);
+    if (scene.visual?.kind === 'node') ZeroDefectMap.room(scene.visual.node);   // 노드 하나를 물었으면 그림의 파드창을 그대로 연다
+    else ZeroDefectMap.reveal(scene.marks[0]?.anchors);
     layout();
-    if (open) tellFirst();
+    if (open && scene.visual?.kind !== 'node') tellFirst();
   }
 
   const CIRCLED = /[①-⑳]/g, order = mark => mark.charCodeAt(0) - 0x245f;
@@ -210,7 +213,7 @@
     } finally { clearTimeout(timer); }
   }
   const reason = error => error.name === 'TimeoutError' ? '응답 시간이 초과되었습니다.' : error instanceof TypeError ? '서버에 연결할 수 없습니다.' : error.message;
-  function setBusy(value) { busy = value; form.querySelector('button').disabled = value; }
+  function setBusy(value) { busy = value; for (const button of [form.querySelector('button'), ...lv.querySelectorAll('.lv-faq button')]) button.disabled = value; }
 
   // [외부 AI용 복사]: 사람이 내용을 보고 직접 복사한다. 밖으로 자동으로 보내지 않는다
   function preview(report) {
@@ -310,10 +313,23 @@
   const again = $('lv-refresh');
   again.onclick = () => { again.disabled = true; again.textContent = '읽는 중'; ZeroDefectMap.refresh(true); };
   $('lv-book-open').onclick = () => runbook();
+  // 고른 기록 하나만 지운다. 그 날짜에 남은 기록이 없으면 날짜도 뺀다
+  async function wipe(item, row, button) {
+    if (!window.confirm(`이 기록을 삭제할까요? 되돌릴 수 없습니다.\n${item.question}`)) return;
+    button.disabled = true;
+    try {
+      const response = await fetch(`/api/llm/logs/${item.id}`, {method: 'DELETE', cache: 'no-store'});
+      if (!response.ok && response.status !== 404) throw new Error();   // 404: 다른 창에서 이미 지운 기록
+      const day = row.previousElementSibling, next = row.nextElementSibling;
+      row.remove();
+      if (day?.tagName === 'H4' && next?.tagName !== 'DETAILS') day.remove();
+      if (!hist.querySelector('details')) hist.replaceChildren(el('p', {className: 'hint', textContent: '아직 기록이 없습니다.'}));
+    } catch { button.disabled = false; window.alert('기록을 삭제하지 못했습니다. 잠시 뒤 다시 시도하세요.'); }
+  }
   const hist = $('lv-hist'), histButton = $('lv-hist-open');
   histButton.onclick = async () => {
     const open = hist.hidden;
-    hist.hidden = !open; log.hidden = form.hidden = open;
+    hist.hidden = !open; log.hidden = form.hidden = faq.hidden = open;
     histButton.textContent = open ? '질문으로 돌아가기' : '대화 기록'; histButton.setAttribute('aria-expanded', String(open));
     $('lv-ctitle').textContent = open ? '대화 기록' : '질문하기'; $('lv-csub').textContent = open ? '내 질문만 · 최근 50개' : '번호를 누르면 위치 표시';
     if (!open) return;
@@ -325,12 +341,19 @@
       for (const x of logs) {
         const at = new Date(x.created_at), d = at.toLocaleDateString('ko-KR', {month: 'long', day: 'numeric', weekday: 'short'});
         if (d !== day) out.push(el('h4', {textContent: day = d}));
-        out.push(el('details', {}, el('summary', {}, el('time', {textContent: at.toLocaleTimeString('ko-KR', {hour12: false, hour: '2-digit', minute: '2-digit'})}), el('b', {textContent: x.question})),
-          el('p', {className: x.status === 'ok' ? 'la-text' : 'la-text fail', textContent: x.answer || x.error || '답변이 중간에 멈췄습니다.'})));
+        const row = el('details', {}), erase = el('button', {type: 'button', className: 'secondary lv-erase', textContent: '삭제', onclick: event => { event.preventDefault(); wipe(x, row, erase); }});
+        erase.setAttribute('aria-label', `${x.question} 기록 삭제`);
+        out.push(row);
+        row.append(el('summary', {}, el('time', {textContent: at.toLocaleTimeString('ko-KR', {hour12: false, hour: '2-digit', minute: '2-digit'})}), el('b', {textContent: x.question}), erase),
+          el('p', {className: x.status === 'ok' ? 'la-text' : 'la-text fail', textContent: x.answer || x.error || '답변이 중간에 멈췄습니다.'}));
       }
       hist.replaceChildren(...(out.length ? out : [el('p', {className: 'hint', textContent: '아직 기록이 없습니다.'})]));
     } catch { hist.replaceChildren(el('p', {className: 'lv-err', textContent: '대화 기록을 불러오지 못했습니다.'})); }
   };
+  // 자주 하는 질문: 누르면 그 질문을 그대로 보낸다. 어떤 창을 띄울지는 직접 입력했을 때와 똑같이 서버가 정한다
+  const FAQ = [['재학습 진행', '재학습 어디까지 됐어?'], ['모델 배포', '새 모델 배포 상황 알려줘'], ['파드 상태', '파드 상태 자세히 보여줘'], ['저장소(PV)', '저장소 PV별 상태 알려줘'], ['라인 상태', '라인 상태 확인해줘']];
+  const faq = el('div', {className: 'lv-faq'}, el('small', {textContent: '자주 하는 질문'}), ...FAQ.map(([label, question]) => el('button', {type: 'button', className: 'secondary', textContent: label, title: question, onclick: () => ask(question)})));
+  form.before(faq);
   form.addEventListener('submit', event => {
     event.preventDefault();
     const question = form.elements.q.value.trim();
