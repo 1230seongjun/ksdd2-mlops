@@ -3,7 +3,6 @@
   const shell = document.getElementById('inspection-screen');
   const toggle = document.getElementById('toggle-sidebar');
   const header = document.querySelector('.console-header');
-  // [메뉴 묶음, 제목, 안내(다른 화면에서 해야 하는 일이 있을 때만)]
   const pages = {
     inspect: ['공정 관리', '이미지 검사'],
     history: ['공정 관리', '검사 이력'],
@@ -29,7 +28,6 @@
     toggle.title = collapsed ? '메뉴 펼치기' : '메뉴 접기';
   }
   // 사이드바 접기 · 펼치기 (FLIP): 그리드 열은 한 번에 바꾸고(레이아웃 1회) 작업 영역 · 메뉴 단추는 이전 자리에서 스프링으로 미끄러진다.
-  // 예전 grid-template-columns 전환은 매 프레임 전체 레이아웃(관제 연결선 재계산 포함)을 일으켜 끊겼다 (측정: DESIGN.md)
   const M = window.ZeroDefectMotion;
   const sidebar = shell.querySelector('.console-sidebar');
   toggle.addEventListener('click', () => {
@@ -39,7 +37,7 @@
       const wide = sidebar.getBoundingClientRect().width;
       M.flip([workspace], applySidebar, {axis: 'x', duration: 420});
       const narrow = sidebar.getBoundingClientRect().width;
-      if (!collapsed) {   // 펼침: 사이드바가 오른쪽으로 잘림을 풀며 드러나고 글자가 뒤따라 나타난다
+      if (!collapsed) {
         M.play(sidebar, [{clipPath: `inset(0 ${Math.max(0, narrow - wide)}px 0 0)`}, {clipPath: 'inset(0 0 0 0)'}], {duration: 420, easing: M.EASE.spring});
         M.stagger(sidebar.querySelectorAll('.sidebar-section-label, .nav-text, .sidebar-footer'), {step: 14, max: 14, distance: 0, duration: 260, delay: 90});
       }
@@ -64,7 +62,6 @@
     noteBox.textContent = note; noteBox.hidden = !note;
     if (changed) enterPage();
   }
-  // 화면 전환: 새 화면의 카드들이 위에서부터 순차적으로 떠오른다 (보이는 카드만 · 최대 7개 · 데이터 로딩과 무관하게 이미 있는 DOM 만).
   // 나가는 화면은 즉시 숨긴다 (두 화면이 겹쳐 보이거나 클릭이 막히는 시간 없음)
   const BLOCKS = '.card, .ii-head, #history-search, .hr-summary, #history-list, #history-detail, .acc-summary > div, .tr-head, .noc-bar, .noc-main > *, .noc-bottom > *, .lv-pane, .lv-chat, .plv > *, #iv-summary > *, .iv-hub, #iv-coverage, .ops > .ops-w3, .ops-grid > *, .aa-root';
   let enterFrame = 0;
@@ -90,7 +87,6 @@
     document.getElementById('sidebar-role-badge').textContent = /관리자|admin/i.test(role) ? '관리자' : '작업자';
     updatePage();
   }
-  // 선택 메뉴 표시자: 선택된 메뉴 위치로 미끄러진다 (transform · 크기만). 첫 배치와 화면 크기 변화는 애니메이션 없이
   const nav = document.querySelector('.console-nav');
   const indicator = document.createElement('span');
   indicator.className = 'nav-indicator';
@@ -126,7 +122,6 @@
   new MutationObserver(updateSession).observe(shell, { attributes: true, attributeFilter: ['style'] });
   new ResizeObserver(() => document.documentElement.style.setProperty('--console-header-height', `${header.getBoundingClientRect().height}px`)).observe(header);
   window.addEventListener('session-ready', updateSession);
-  // ---------------------------------------------------------------- 목업 V6 표면 (표시 전용)
   const svg = (paths, cls) => `<svg aria-hidden="true" class="${cls}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" viewBox="0 0 24 24">${paths}</svg>`;
   // 메뉴 묶음 머리 아이콘 (Feather/Lucide 형태, MIT · ISC): 품질 검사 = layers, 운영 = monitor, 관리 = settings
   const GROUP_ICONS = {
@@ -138,7 +133,6 @@
     const icon = GROUP_ICONS[label.textContent.trim()];
     if (icon && !label.querySelector('svg')) label.insertAdjacentHTML('afterbegin', svg(icon, 'group-icon'));
   }
-  // 페이지 머리 아이콘: 선택한 메뉴의 아이콘을 그대로 크게 보여 준다
   const heading = document.querySelector('.console-page-heading');
   const pageIcon = document.createElement('span');
   pageIcon.className = 'page-icon';
