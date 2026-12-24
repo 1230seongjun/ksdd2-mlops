@@ -2,7 +2,9 @@
 import re
 import sys
 from datetime import datetime, time as clock, timedelta
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from types import ModuleType
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 
@@ -274,9 +276,16 @@ def test_training_facts_during_a_trial():
     assert dict(f[:2] for f in llm_focus.training_facts([], [done], None, [], NOW)[0])["운영 모델"] == "이상 탐지 v8 · 결함 분류 v5"
 
 
-def test_new_model_must_not_miss_more_defects_than_the_current_one():
+def test_new_model_must_not_miss_more_defects_than_the_current_one(monkeypatch):
     """모델 시험은 정답이 있는 검증셋으로 정한다 (retrain_canary). 라인의 불량 판정 비율은 참고만 한다."""
-    import retrain_canary as canary
+    # CI 에는 psycopg 가 없다. 규칙만 시험하므로 빈 모듈로 바꿔 부른다 (test_retention.py 와 같은 방식)
+    rows = ModuleType("psycopg.rows")
+    rows.dict_row = None
+    monkeypatch.setitem(sys.modules, "psycopg", ModuleType("psycopg"))
+    monkeypatch.setitem(sys.modules, "psycopg.rows", rows)
+    spec = spec_from_file_location("retrain_canary_rules", Path(__file__).resolve().parents[1] / "api" / "retrain_canary.py")
+    canary = module_from_spec(spec)
+    spec.loader.exec_module(canary)
     scores = lambda missed, wrong: canary.read_holdout("detector", {   # noqa: E731
         "holdout_normal": 614, "holdout_defect": 44, "holdout_false_negatives": missed, "holdout_false_positives": wrong,
         "champion_holdout_version": 7, "champion_holdout_false_negatives": 2, "champion_holdout_false_positives": 9})
