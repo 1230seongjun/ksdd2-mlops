@@ -5,7 +5,7 @@
 (() => {
   const P = window.ZeroDefectMonitorPanels, V = window.ZeroDefectInfraView, S = window.ZeroDefectOpsState;
   if (!P?.register || !V || !S) return;
-  const {h, k8sOn, firingAlerts, STATE_TEXT} = P.kit, {issues, num, secs, since} = V, NO = '확인 불가', M = window.ZeroDefectMotion;
+  const {h, svgEl, k8sOn, firingAlerts, STATE_TEXT} = P.kit, {issues, num, secs, since} = V, NO = '확인 불가', M = window.ZeroDefectMotion;
   const clock = (t, sec = true) => new Date(t).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
   const span = s => s == null ? NO : s < 60 ? `${Math.round(s)}초` : s < 3600 ? `${Math.floor(s / 60)}분` : s < 86400 ? `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분` : `${Math.floor(s / 86400)}일 ${Math.floor(s % 86400 / 3600)}시간`;
   const ageOf = iso => (Date.now() - Date.parse(iso)) / 1000;
@@ -116,7 +116,7 @@
     }});
 
   const RUN = {queued: '대기', running: '진행 중', stopping: '중지 중', succeeded: '성공', failed: '실패', skipped: '건너뜀', cancelled: '중지', busy: '서버 사용 중'}, MODEL = {anomaly: '이상 탐지', classifier: '결함 분류'};
-  const ROLL = {canary: '승격 시험 중', promoted: '승격', aborted: '승격 취소', rolled_back: '되돌림'};
+  const ROLL = {canary: '카나리 시험 중', promoted: '승격', aborted: '승격 취소', rolled_back: '되돌림'};
   P.register('ops.events', {title: '최근 운영 이벤트', needs: ['recent', 'ops', 'lines', 'retrain'],
     draw(root, d, o) {
       const ev = [], add = (from, to, open, text, st) => { if (from) ev.push({at: Date.parse(to || from), from, to, open, text, st}); };
@@ -131,19 +131,56 @@
           : h('p', {className: 'noc-note', textContent: o._state === 'loading' ? '불러오는 중' : o._state === 'failed' ? '이벤트를 읽지 못했습니다.' : '최근 이벤트 없음'}));
     }});
 
+  // 카나리 배포 중과 끝난 뒤 DONE_SHOW 초 동안 '승격 · 롤백' 자리에 그린다. 위 = 정답을 아는 검증 사진 비교(시험을 시작할 수 있었던 근거), 아래 = 라인 검사가 운영 서버와 카나리 1대로 나뉘는 모습과 검사 수.
+  // 값은 서버가 저장 · 계산한 것(retrain_canary.compare)을 그대로 쓴다. 라인 사진에는 정답이 없어 불량 비율 · 검사 시간은 넣지 않는다
+  const DONE_SHOW = 1800, STEPS = ['검증', '시험', '결정', '반영'];
+  function canary(r, R, stale, ms) {
+    const done = r.status !== 'canary', out = r.status === 'aborted';
+    const c = R.canary_live || r.result || {}, held = r.result?.holdout || c.holdout || {}, min = R.settings?.min_samples || 0, passed = r.status === 'promoted' || r.result?.verdict === 'passed', forced = !!r.result?.forced;
+    const start = Date.parse(r.started_at), end = Date.parse(r.decide_at), left = (end - Date.now()) / 1000;
+    const changed = [['detector', 'Detector'], ['classifier', 'Classifier']].filter(([k]) => r[`${k}_to`] && r[`${k}_to`] !== r[`${k}_from`]);
+    const vers = side => changed.map(([k, name]) => `${name} v${r[`${k}_${side}`] ?? '?'}`).join(' · ');
+    // 두 모델이 다 바뀌면 검사 수가 적은 쪽이 판단을 정하므로 적은 쪽을 보인다
+    const count = side => { const n = changed.map(([k]) => c.models?.[k]?.[side]?.samples).filter(x => x != null); return n.length ? Math.min(...n) : 0; };
+    // 반영 확인: 새 버전이 모델 서버에 올라왔는지. 조회 한 번에 서버 1대만 답하므로 대수는 적지 않는다
+    const seen = changed.map(([k]) => ms?.find(x => x.key === (k === 'detector' ? 'anomaly' : k))?.serving_version), age = done ? ageOf(r.finished_at) : 0;
+    const applied = seen.some(x => x == null) ? NO : changed.every(([k], i) => seen[i] === r[`${k}_to`]) ? '적용 확인' : age < 300 ? '적용 중' : '확인 필요';
+    // 지금 단계(0~3). 취소는 관리자가 결정에서 멈춘 것과 시험에서 기준 미달인 것을 나눈다
+    const at = r.status === 'promoted' ? 4 : passed ? 2 : 1;
+    const steps = h('ol', {className: 'ops-canary-steps'}, ...STEPS.map((name, i) => h('li', {'data-step': i < at ? 'done' : i === at ? (out ? 'stop' : 'now') : 'todo', textContent: name})));
+    const lane = (side, name, ver) => { const n = count(side), need = !passed && n < min;
+      return h('div', {className: 'ops-canary-lane', 'data-lane': side}, h('span', {}, h('b', {textContent: name}), h('small', {textContent: ver})),
+        h('span', {}, h('b', {textContent: `${num(n, 0)}건`}), h('small', {textContent: need ? `${num(min, 0)}건 필요` : '검사 수 충분'}))); };
+    const marks = [['detector', 'missed', '놓친 불량'], ['detector', 'false_alarms', '잘못 본 정상'], ['classifier', 'wrong_type', '틀린 유형']].filter(([k, f]) => held[k]?.canary?.[f] != null)
+      .map(([k, f, name]) => h('span', {}, h('small', {textContent: name}), h('b', {textContent: `${held[k].stable[f]} → ${held[k].canary[f]}장`})));
+    const moving = R.traffic_1m > 0, wire = (d, on) => svgEl('path', {d, class: 'ops-wire', 'data-on': String(on), style: `animation-delay:-${Date.now() % 900}ms`});   // 다시 그려도 흐름이 끊겨 보이지 않게 시각에 맞춘다
+    if (done) return h('li', {className: 'ops-canary', 'data-state': out || applied === '확인 필요' ? 'warn' : 'good'}, h('span', {textContent: '카나리 배포'}), h('b', {textContent: out ? '반영 안 함' : '운영 반영 완료'}),
+      h('small', {textContent: [since(r.finished_at), stale ? '이전 값' : ''].filter(Boolean).join(' · ')}), steps,
+      h('div', {className: 'ops-canary-map'}, h('small', {textContent: '라인 검사'}), svgEl('svg', {viewBox: '0 0 40 80', preserveAspectRatio: 'none', 'aria-hidden': 'true'}, wire('M0 40 H40', moving)),
+        h('div', {}, h('div', {className: 'ops-canary-lane', 'data-lane': 'all'}, h('span', {}, h('b', {textContent: '운영 서버'}), h('small', {textContent: vers(out ? 'from' : 'to')})),
+          h('span', {title: out ? '' : '모델 서버가 새 버전을 올렸는지 확인한 결과입니다. 한 번에 1대씩 확인합니다.'}, h('b', {textContent: out ? '그대로' : applied}), h('small', {textContent: out ? '변경 없음' : `이전 ${changed.map(([k]) => `v${r[`${k}_from`] ?? '?'}`).join(' · ')}`}))))),
+      out && r.reason ? h('small', {className: 'ops-canary-why', textContent: r.reason, title: r.reason}) : '');
+    return h('li', {className: 'ops-canary', 'data-state': forced ? 'warn' : passed ? 'good' : 'model'}, h('span', {textContent: '카나리 배포'}), h('b', {textContent: passed ? '운영 반영 대기' : left > 0 ? '시험 중' : '판단 중'}),
+      h('small', {textContent: [forced ? '강제 시험' : '', passed ? '관리자 결정' : left > 0 ? `판단까지 ${span(left)}` : '', stale ? '이전 값' : ''].filter(Boolean).join(' · ')}), steps,
+      marks.length ? h('div', {className: 'ops-canary-marks', title: '학습에 쓰지 않은, 정답을 아는 사진을 두 모델이 똑같이 판정한 결과 (운영 → 새 모델)'}, h('small', {textContent: '검증 사진 (운영 → 새 모델)'}), ...marks) : '',
+      h('div', {className: 'ops-canary-map'}, h('small', {textContent: '라인 검사'}), svgEl('svg', {viewBox: '0 0 40 80', preserveAspectRatio: 'none', 'aria-hidden': 'true'}, wire('M0 40 C22 40 14 20 40 20', moving), wire('M0 40 C22 40 14 60 40 60', moving && !passed)),
+        h('div', {}, lane('stable', '운영 서버', vers('from')), lane('canary', '카나리 1대', passed ? '시험 끝' : vers('to')))),
+      passed ? '' : meter('canary', (Date.now() - start) / (end - start)));
+  }
+
   P.register('ops.ml', {title: '모델 · 운영 상태', needs: ['training', 'trainingJobs', 'retrain', 'automation', 'k8s'],
     draw(root, d, o) {
       if (k8sOn(d.k8s) && !o.k8s) queueMicrotask(() => o._set({k8s: true}));
       const ms = d.training?.models?.status === 'ok' ? d.training.models.models || [] : null, gap = k => o._states?.[k] === 'loading' ? '확인 중' : NO;
       const cell = (name, text, sub, state) => h('li', {'data-state': state || null}, h('span', {textContent: name}), h('b', {textContent: text}), sub ? h('small', {textContent: sub}) : '');
-      const model = (name, key) => { const m = ms?.find(x => x.key === key), v = m?.aliases?.champion?.version ?? m?.serving_version, off = m?.serving_in_sync === false;
+      const model = (name, key) => { const m = ms?.find(x => x.key === key), v = m?.aliases?.champion?.version ?? m?.serving_version, trial = roll?.status === 'canary' && m?.serving_version === roll[`${key === 'anomaly' ? 'detector' : key}_to`], off = m?.serving_in_sync === false && !trial;   // 시험 중에는 카나리 서버가 답한 새 버전을 불일치로 적지 않는다
         return m ? cell(name, v != null ? `v${v}` : '운영 모델 없음', off ? `서버에 적재된 버전 v${m.serving_version ?? '?'}` : v != null ? '운영 모델' : '', off ? 'warn' : v != null ? 'model' : '') : cell(name, gap('training')); };
       const jobs = Array.isArray(d.trainingJobs) ? [...d.trainingJobs].sort((a, b) => Date.parse(b.finished_at || b.started_at) - Date.parse(a.finished_at || a.started_at)) : null, job = jobs?.[0];
       const roll = d.retrain?.rollouts && [...d.retrain.rollouts].sort((a, b) => Date.parse(b.finished_at || b.started_at) - Date.parse(a.finished_at || a.started_at))[0];
       const A = d.automation, hist = A?.history || [], fails = hist.filter(x => /fail|error/i.test(x.state || x.status || '')).length;
       return h('ul', {className: 'ops-ml'}, model('Detector', 'anomaly'), model('Classifier', 'classifier'),
         job ? cell('재학습 작업', RUN[job.status] || job.status, `${MODEL[job.model] || job.model} · ${since(job.finished_at || job.started_at)}`, job.status === 'failed' ? 'warn' : job.status === 'succeeded' ? 'good' : '') : cell('재학습 작업', jobs ? '기록 없음' : gap('trainingJobs')),
-        roll ? cell('승격 · 롤백', ROLL[roll.status] || roll.status, since(roll.finished_at || roll.started_at), roll.status === 'aborted' ? 'warn' : '') : cell('승격 · 롤백', d.retrain?.rollouts ? '기록 없음' : d.retrain ? '이 환경에 없음' : gap('retrain')),
+        roll && (roll.status === 'canary' || (['promoted', 'aborted'].includes(roll.status) && ageOf(roll.finished_at) < DONE_SHOW)) ? canary(roll, d.retrain, old(o, 'retrain'), ms) : roll ? cell('승격 · 롤백', ROLL[roll.status] || roll.status, since(roll.finished_at || roll.started_at), roll.status === 'aborted' ? 'warn' : '') : cell('승격 · 롤백', d.retrain?.rollouts ? '기록 없음' : d.retrain ? '이 환경에 없음' : gap('retrain')),
         A ? cell('자동화 실패', `${fails}건`, `최근 실행 ${hist.length}건 중`, fails ? 'warn' : '') : cell('자동화 실패', k8sOn(d.k8s) ? gap('automation') : '이 환경에 없음'));
     }});
 })();
