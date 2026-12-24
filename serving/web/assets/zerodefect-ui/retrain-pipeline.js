@@ -397,7 +397,7 @@
       run?.message && !directJob ? el('p', {className: 'hint', textContent: run.message}) : '',
       history());
     const hint = panel.querySelector('.tr-head .hint');
-    if (hint) hint.textContent = '바로 학습하려면 [재학습 시작] 을, 정해진 시각에 저절로 하려면 아래 [자동 학습] 탭을 쓰세요.';
+    if (hint) hint.textContent = '바로 학습시키려면 [재학습 시작]을, 정해진 시각에 학습시키려면 [자동 학습] 탭을 사용하세요.';
     const modelHint = panel.querySelector('#training-models + .hint');
     if (modelHint) modelHint.textContent = '등록 → @challenger(후보) · 운영 반영은 [모델 배포] 화면의 버튼(시험 → @champion) · 모델 서버는 30초마다 운영 모델 확인·교체';
   }
