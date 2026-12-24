@@ -1,3 +1,4 @@
+import dataclasses
 import hashlib
 import json
 from functools import lru_cache
@@ -115,7 +116,8 @@ def load_defect_items(config: Config) -> pd.DataFrame:
 def assign_defect_splits(df: pd.DataFrame, config: Config) -> pd.DataFrame:
     """결함: 라벨 비율을 유지(층화)하며 test 를 떼고, 나머지를 fold 로 나눈다."""
     from sklearn.model_selection import StratifiedKFold, train_test_split   # 추론 서버에는 필요 없어서 여기서 불러온다
-    rest, test = train_test_split(df.index, test_size=config.test_ratio, stratify=df["label"], random_state=config.random_seed)
+    rest, test = (train_test_split(df.index, test_size=config.test_ratio, stratify=df["label"], random_state=config.random_seed)
+                  if config.test_ratio else (df.index, df.index[:0]))
     df["split"] = ""
     df.loc[test, "split"] = "test"
     folds = StratifiedKFold(config.n_folds, shuffle=True, random_state=config.random_seed)
@@ -130,7 +132,8 @@ def load_normal_split(config: Config) -> pd.DataFrame:
     paths = list_image_paths(config.dataset_dir / config.normal_dir_name)
     df = pd.DataFrame({"id": [path.stem for path in paths], "label": config.normal_dir_name,
                        "image": [str(path) for path in paths], "mask": "", "also": "", "split": ""})
-    rest, test = train_test_split(df.index, test_size=config.test_ratio, random_state=config.random_seed)
+    rest, test = (train_test_split(df.index, test_size=config.test_ratio, random_state=config.random_seed)
+                  if config.test_ratio else (df.index, df.index[:0]))
     df.loc[test, "split"] = "test"
     for fold, (_, validation) in enumerate(KFold(config.n_folds, shuffle=True, random_state=config.random_seed).split(rest)):
         df.loc[rest[validation], "split"] = f"fold{fold}"
@@ -143,6 +146,16 @@ def split_dataset(config: Config) -> pd.DataFrame:
     if config.normal_dir_name:
         df = pd.concat([df, load_normal_split(config)], ignore_index=True)
     return df
+
+
+def load_holdout(config: Config) -> pd.DataFrame | None:
+    """운영 모델과 새 모델을 비교할 때만 쓰는 검증셋 (build_dataset.py 가 떼어 둔 holdout 폴더). 결함이 없으면 None."""
+    config = dataclasses.replace(config, data_dir=config.dataset_dir / "holdout")
+    if not any(list_image_paths(config.dataset_dir / label) for label in config.label_dir_names):
+        return None
+    normal = [{"id": path.stem, "label": config.normal_dir_name, "image": str(path), "mask": "", "also": ""}
+              for path in list_image_paths(config.dataset_dir / config.normal_dir_name)] if config.normal_dir_name else []
+    return pd.concat([load_defect_items(config), pd.DataFrame(normal)], ignore_index=True)
 
 
 def split_hash(df: pd.DataFrame) -> str:

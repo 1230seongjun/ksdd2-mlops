@@ -157,22 +157,22 @@
     return picture(svg, `모델 배포 흐름: 시험 ${sub.test}, 비교 ${sub.cmp}, 운영 반영 ${sub.prod}`);
   }
 
-  // 비교 점검: 서버의 판단 기준(retrain_canary.check_pair)과 같은 항목을 화면용으로 계산한다. 최종 판단은 서버가 한다
+  // 라인 시험 점검: 서버(retrain_canary.check_pair)와 같은 항목을 화면용으로 계산한다. 정답이 없어 검사 수만 판단에 쓰고 불량 판정 비율은 참고로 보인다
   // 재검토 요청 · 놓친 불량 · 검사 시간은 작업자나 서버 상태에 따라 달라져 넣지 않는다
   function checks(c, s) {
     const models = Object.values(c?.models || {}), d = c?.models?.detector;
     if (!models.length) return [];
     const least = Math.min(...models.flatMap(m => [m.stable.samples || 0, m.canary.samples || 0])), enough = least >= s.min_samples;
-    const pp = x => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%p`, limit = x => Math.round((x ?? 0) * 100);
+    const pp = x => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%p`;
     const list = [{label: '검사 수', value: `${least}건`, note: '운영과 시험 중 적은 쪽', ok: enough || null, limit: `${s.min_samples}건 이상`}];
     if (d) {
       const rise = d.canary.defect_rate - d.stable.defect_rate;
-      list.push({label: '불량 판정 비율', value: d.canary.defect_rate == null || d.stable.defect_rate == null ? '—' : pp(rise), note: `운영 ${pct(d.stable.defect_rate)} · 시험 ${pct(d.canary.defect_rate)}`, ok: enough ? rise <= s.max_defect_rise && -rise <= s.max_defect_drop : null, limit: `-${limit(s.max_defect_drop)} ~ +${limit(s.max_defect_rise)}%p`});
+      list.push({label: '불량 판정 비율', value: d.canary.defect_rate == null || d.stable.defect_rate == null ? '—' : pp(rise), note: `운영 ${pct(d.stable.defect_rate)} · 시험 ${pct(d.canary.defect_rate)}`, ok: null, tail: '참고용 (판단에 쓰지 않음)'});
     }
     return list;
   }
   const checkRow = list => el('div', {className: 'rt-checks'}, ...list.map(c => {
-    const node = el('div', {className: 'rt-check-card'}, el('small', {textContent: c.label}), el('strong', {textContent: c.value}), el('span', {textContent: c.note}), c.limit ? el('span', {className: 'rt-limit', textContent: `기준 ${c.limit}`}) : '');
+    const node = el('div', {className: 'rt-check-card'}, el('small', {textContent: c.label}), el('strong', {textContent: c.value}), el('span', {textContent: c.note}), c.limit || c.tail ? el('span', {className: 'rt-limit', textContent: c.tail || `기준 ${c.limit}`}) : '');
     node.dataset.tone = c.ok == null ? '' : c.ok ? 'ok' : 'bad';
     return node;
   }));
@@ -183,6 +183,31 @@
     detector: ['anomaly', [['불량을 찾은 비율 (재현율)', 'val_recall', 'champion_val_recall'], ['불량 판정이 맞은 비율 (정밀도)', 'val_precision', 'champion_val_precision'], ['종합 점수 (AP)', 'val_average_precision', 'champion_val_average_precision']]],
     classifier: ['classifier', [['전체 정확도 (정상 포함)', 'best_all_acc', 'champion_val_all_acc'], ['결함 색을 맞힌 비율', 'best_color_acc', 'champion_val_color_acc']]],
   };
+  // 검증셋 비교: 라벨이 있고 학습에 쓰지 않은 사진으로 두 모델을 잰 장 수. 시험을 시작한 뒤에는 서버가 저장한 값, 그 전에는 학습 기록의 점수를 쓴다
+  // 통과 기준은 서버(retrain_canary.check_holdout)와 같다. 최종 판단은 서버가 한다
+  function holdoutOf(targets, saved) {
+    const out = {};
+    for (const [key, version] of Object.entries(targets)) {
+      if (saved?.[key]) { out[key] = saved[key]; continue; }
+      const m = data.runs.map(r => r.jobs?.[SCORES[key][0]]).find(j => j?.metrics && Number(j.registered_model_version) === Number(version))?.metrics || {};
+      if (!m.holdout_defect || m.champion_holdout_version == null) continue;
+      const side = p => key === 'detector' ? {missed: m[`${p}false_negatives`], false_alarms: m[`${p}false_positives`]} : {wrong_type: Math.round((1 - m[`${p}color_acc`]) * m.holdout_defect)};
+      out[key] = {normal: m.holdout_normal, defect: m.holdout_defect, stable: side('champion_holdout_'), canary: side('holdout_')};
+    }
+    return out;
+  }
+  function holdoutChecks(found) {
+    const s = data.settings, d = found.detector, c = found.classifier;
+    const row = (label, h, field, total, unit, ok, limit) => ({label, value: `${h.stable[field]}장 → ${h.canary[field]}장`, note: `운영 → 새 모델 · ${unit} ${total}장 중`, ok, limit});
+    return [
+      ...(d ? [row('놓친 불량', d, 'missed', d.defect, '불량', d.canary.missed - d.stable.missed <= s.max_missed_rise, s.max_missed_rise ? `운영보다 ${s.max_missed_rise}장까지` : '운영보다 많지 않게'),
+        row('불량으로 잘못 본 정상', d, 'false_alarms', d.normal, '정상', (d.canary.false_alarms - d.stable.false_alarms) / d.normal <= s.max_false_rise, `운영보다 ${Math.floor(d.normal * s.max_false_rise)}장까지`)] : []),
+      ...(c ? [row('유형을 틀린 불량', c, 'wrong_type', c.defect, '불량', (c.canary.wrong_type - c.stable.wrong_type) / c.defect <= s.max_type_drop, `운영보다 ${Math.floor(c.defect * s.max_type_drop)}장까지`)] : []),
+    ];
+  }
+  const holdoutBlock = found => block('정답을 아는 사진으로 비교', '학습에 쓰지 않은 검증 사진을 두 모델이 똑같이 판정한 결과입니다. 더 나은 모델인지는 이 결과로 정합니다.', checkRow(holdoutChecks(found)));
+  const compareBlock = (targets, saved) => { const found = holdoutOf(targets, saved); return Object.keys(found).length ? holdoutBlock(found) : scoreBlock(targets); };
+
   function scoreBlock(targets) {
     const parts = Object.entries(targets).filter(([, version]) => version).map(([key, version]) => {
       const [job, items] = SCORES[key], m = data.runs.map(r => r.jobs?.[job]).find(j => j?.metrics && Number(j.registered_model_version) === Number(version))?.metrics || {};
@@ -204,7 +229,7 @@
   }
   const targetsOf = r => Object.fromEntries(changed(r).map(k => [k, r[k + '_to']]));
   const candidates = v => Object.fromEntries([['detector', v.det], ['classifier', v.cls]].filter(([, m]) => m.challenger && m.challenger !== m.champion).map(([k, m]) => [k, m.challenger]));
-  const trialBlock = list => block('실제 라인 시험', '라인 사진으로 돌려도 문제가 없는지 봅니다. 통과는 크게 나빠지지 않았다는 뜻입니다.', checkRow(list));
+  const trialBlock = list => block('실제 라인 시험', '실제 라인에서도 문제없이 검사하는지 봅니다. 라인 사진에는 정답이 없어 누가 더 정확한지는 위 비교로 정합니다.', checkRow(list));
 
   function card(tone, word, small, main, note, ...buttons) {
     const node = el('div', {className: 'rt-verdict'}, el('span', {className: 'rt-verdict-word', textContent: word}), el('div', {}, el('small', {textContent: small}), el('strong', {textContent: main}), el('p', {textContent: note})),
@@ -226,7 +251,7 @@
     const [text] = badgeOf(r), list = checks(r.status === 'canary' && data.canary_live ? data.canary_live : r.result, data.settings);
     kit.dialog('rt-rollout', `모델 배포 #${r.id}`, when(r.started_at),
       card(r.status === 'promoted' ? 'ok' : r.status === 'aborted' ? 'bad' : '', text, '새 모델', versions(r, 'to'), r.reason || '진행 중'),
-      r.status === 'rolled_back' ? '' : scoreBlock(targetsOf(r)), list.length ? trialBlock(list) : el('p', {className: 'rt-note', textContent: '비교 기록이 없습니다.'}));
+      r.status === 'rolled_back' ? '' : compareBlock(targetsOf(r), r.result?.holdout), list.length ? trialBlock(list) : el('p', {className: 'rt-note', textContent: '비교 기록이 없습니다.'}));
   }
 
   function render(next) {
@@ -235,7 +260,9 @@
     const v = state(), minutes = data.settings.canary_minutes;
     const button = (className, textContent, text, url, body, done) => el('button', {type: 'button', className, textContent, onclick: ask(text, () => send(url, 'POST', body, done, message))});
     const start = button('primary', v.hasCand && !v.fresh ? '다시 시험' : '시험 시작', `새 후보를 시험할까요?\n모델 서버 1대만 새 모델로 검사하고, ${minutes}분 뒤 운영 서버와 비교합니다. 기준을 통과해도 운영 반영은 따로 눌러야 합니다.`, '/api/retrain/rollouts', null, '시험을 시작했습니다. 시험 서버가 30초 안에 새 모델로 바뀝니다.');
-    start.disabled = !v.hasCand; start.title = v.hasCand ? '' : '시험할 새 후보가 없습니다. 재학습에서 학습하면 생깁니다.';
+    const worse = v.live ? [] : holdoutChecks(holdoutOf(candidates(v))).filter(c => !c.ok);
+    start.disabled = !v.hasCand || worse.length > 0;
+    start.title = !v.hasCand ? '시험할 새 후보가 없습니다. 재학습에서 학습하면 생깁니다.' : worse.length ? `운영 모델보다 나빠 시험하지 않습니다: ${worse.map(c => c.label).join(' · ')}` : '';
     const cancel = text => button('secondary', text, '시험을 멈추고 운영 모델만 쓰게 할까요?', '/api/retrain/rollouts/current', {action: 'abort'}, '시험을 끝냈습니다. 운영 모델은 그대로입니다.');
     const confirm = button('primary', '운영 반영', '기준을 통과한 새 모델을 운영에 반영할까요? 모든 모델 서버가 30초 안에 바뀝니다.', '/api/retrain/rollouts/current', {action: 'promote'}, '운영 모델을 바꿨습니다.');
     const canBack = !v.live && [v.det, v.cls].some(m => m.previous && m.previous !== m.champion);
@@ -250,10 +277,11 @@
       result.append(bar);
     } else if (v.done?.status === 'aborted') result = card('bad', '반영 안 함', '마지막 시험', `운영 모델 ${pair(v.det.champion, v.cls.champion)} 유지`, v.done.reason || '');
     else if (v.done?.status === 'promoted') result = card('ok', '반영됨', '마지막 배포', `${versions(v.done, 'to')} 사용 중`, v.done.reason || '');
+    if (worse.length) result = card('bad', '시험 안 함', '새 후보', `운영 모델 ${pair(v.det.champion, v.cls.champion)} 유지`, `새 후보가 운영 모델보다 나쁩니다: ${worse.map(c => `${c.label} ${c.value}`).join(' · ')}. 데이터를 더해 다시 학습하세요.`);
     root.replaceChildren(el('section', {className: 'card rt-pipe'},
       el('div', {className: 'ii-bar'}, el('h3', {ariaLevel: '2', textContent: '모델 배포'}), el('span', {className: 'rt-auto-badge'}, live ? badge(v.waiting ? '반영 대기' : '시험 중', v.waiting ? 'normal' : 'review') : badge(v.fresh ? '새 후보 있음' : v.hasCand ? '시험해 본 후보' : '새 후보 없음', v.fresh ? 'normal' : '')),
         kit.explain('새 모델 운영에 반영해도 돼?'), live ? '' : start),
-      facts(v), stepFlow(v), result, scoreBlock(live ? targetsOf(live) : candidates(v)), live && list.length ? trialBlock(list) : '', message, history(back)));
+      facts(v), stepFlow(v), result, compareBlock(live ? targetsOf(live) : candidates(v), live?.result?.holdout), live && list.length ? trialBlock(list) : '', message, history(back)));
   }
 
   kit.deploy = {root, render};

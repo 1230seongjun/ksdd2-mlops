@@ -258,7 +258,8 @@ def test_training_facts_during_a_trial():
                "started_at": NOW, "decide_at": NOW + timedelta(minutes=9), "finished_at": None, "result": {}, "reason": None}
     rules = {"min_samples": 200, "max_defect_rise": .15, "max_defect_drop": .05}   # 검사 시간은 판단 기준이 아니다
     side = lambda n, rate, ms: {"samples": n, "defect_rate": rate, "latency_ms": ms}   # noqa: E731
-    live = ({"rules": rules, "compared_by": "detector", "models": {"detector": {"canary": side(142, .065, 156), "stable": side(400, .05, 148)}}}, ["검사 수 부족"])
+    live = ({"rules": rules, "compared_by": "detector", "models": {"detector": {"canary": side(142, .065, 156), "stable": side(400, .05, 148)}},
+             "holdout": {"detector": {"champion_version": 7, "normal": 614, "defect": 44, "stable": {"missed": 2, "false_alarms": 9}, "canary": {"missed": 1, "false_alarms": 7}}}}, ["검사 수 부족"])
     facts, notes, title = llm_focus.training_facts([], [rollout], live, [], NOW)
     values = {f[0]: f[1:3] for f in facts}
     assert title == "새 모델 시험 중"
@@ -266,9 +267,25 @@ def test_training_facts_during_a_trial():
     assert values["시험 비교"][0] == "판단까지 약 9분"
     assert values["시험 서버 검사 수"] == ("142건 (운영 서버 400건)", "warn")
     assert values["불량 판정 비율 차이"] == ("+1.5%p (시험 6.5% · 운영 5.0%)", "ok")
+    assert values["검증셋에서 놓친 불량"] == ("새 모델 1장 · 운영 모델 2장 (불량 44장 중)", "ok")
+    assert [(r["label"], r["test"], r["stable"], r["unit"]) for r in llm_focus.trial_visual([rollout], live, NOW)["rows"]][:1] == [("놓친 불량", 1, 2, "장")]
     assert "아직 기준에 못 미친 점: 검사 수 부족" in notes
     done = {**rollout, "status": "promoted", "finished_at": NOW}
     assert dict(f[:2] for f in llm_focus.training_facts([], [done], None, [], NOW)[0])["운영 모델"] == "이상 탐지 v8 · 결함 분류 v5"
+
+
+def test_new_model_must_not_miss_more_defects_than_the_current_one():
+    """모델 시험은 정답이 있는 검증셋으로 정한다 (retrain_canary). 라인의 불량 판정 비율은 참고만 한다."""
+    import retrain_canary as canary
+    scores = lambda missed, wrong: canary.read_holdout("detector", {   # noqa: E731
+        "holdout_normal": 614, "holdout_defect": 44, "holdout_false_negatives": missed, "holdout_false_positives": wrong,
+        "champion_holdout_version": 7, "champion_holdout_false_negatives": 2, "champion_holdout_false_positives": 9})
+    blocked = lambda missed, wrong: len(canary.check_holdout("이상 탐지", "detector", scores(missed, wrong)))   # noqa: E731
+    assert [blocked(2, 9), blocked(1, 21), blocked(3, 0), blocked(2, 22)] == [0, 0, 1, 1]
+    assert canary.read_holdout("detector", {"val_recall": 1.0}) is None and canary.check_holdout("이상 탐지", "detector", None)
+    side = lambda rate: {"samples": 200, "defect_rate": rate}   # noqa: E731
+    reasons, notes = canary.check_pair("이상 탐지", side(.01), side(.30), True)
+    assert not reasons and notes
 
 
 def test_training_map():

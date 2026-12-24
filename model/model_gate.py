@@ -116,6 +116,8 @@ def evaluate_champion_anomaly(
             "val_average_precision": float(average_precision_score(val_labels, scores_arr)),
             "val_recall": float(recall_score(val_labels, preds_arr, zero_division=0)),
             "val_precision": float(precision_score(val_labels, preds_arr, zero_division=0)),
+            "val_false_negatives": int(((preds_arr == 0) & (val_labels == 1)).sum()),
+            "val_false_positives": int(((preds_arr == 1) & (val_labels == 0)).sum()),
         }
         print(
             f"[champion 비교] v{version}: AP={result['val_average_precision']:.3f} "
