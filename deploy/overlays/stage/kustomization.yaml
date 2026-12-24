@@ -8,6 +8,7 @@ resources:
   - ingress.yaml
   - ksdd2-secret.sealed.yaml
   - cluster-read.yaml
+  - ../../features/observability/node-exporter.yaml
 components:
   - ../../features/security
   - ../../features/async

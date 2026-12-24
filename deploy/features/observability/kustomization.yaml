@@ -29,4 +29,4 @@ patches:
   # Prometheus 는 설정 파일이 바뀌어도 다시 읽지 않는다: 이 값을 바꾸면 Pod 가 새로 떠서 수집 대상 · 경보 규칙을 읽는다
   - target: {kind: StatefulSet, name: ^prometheus$}
     patch: |-
-      - {op: add, path: /spec/template/metadata/annotations, value: {zerodefect/prometheus-config: observability-2}}
+      - {op: add, path: /spec/template/metadata/annotations, value: {zerodefect/prometheus-config: observability-3}}

@@ -188,7 +188,7 @@ spec:
     - toEndpoints: [{matchLabels: {cnpg.io/cluster: zd-pg}}]
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
 ---
-# 12) prometheus: 추론 · 비동기 검사 · RabbitMQ · 로그 수집기 지표 (api-pods 이름이 모델 서버를 켜면 model-server, 끄면 api 를 가리킨다)
+# 12) prometheus: 추론 · 비동기 검사 · RabbitMQ · 로그 수집기 · 노드 지표 (api-pods 이름이 모델 서버를 켜면 model-server, 끄면 api 를 가리킨다)
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -212,6 +212,8 @@ spec:
       toPorts: [{ports: [{port: "12345", protocol: TCP}]}]
     - toEndpoints: [{matchLabels: {app: alertmanager}}]
       toPorts: [{ports: [{port: "9093", protocol: TCP}]}]
+    - toEntities: [host, remote-node]   # node-exporter 는 노드 주소를 쓴다 (host = 같은 노드, remote-node = 다른 노드)
+      toPorts: [{ports: [{port: "9100", protocol: TCP}]}]
 ---
 # 13) 보존 기간 정리 CronJob: DB 만
 apiVersion: cilium.io/v2
