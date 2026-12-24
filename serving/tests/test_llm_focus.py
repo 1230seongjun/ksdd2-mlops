@@ -248,7 +248,7 @@ def test_next_schedule():
 def test_training_facts_after_a_weekly_run():
     facts, _, title = llm_focus.training_facts([run()], [], None, SCHEDULES, NOW)
     values = {f[0]: f[1] for f in facts}
-    assert title == "주별 학습 #31 완료"
+    assert title == "주별 학습 완료"
     assert values["학습 데이터"] == "작업자 확정 86장 추가"
     assert values["품질 검사"] == "통과"
     assert values["모델 배포"] == "기록 없음"
@@ -319,6 +319,23 @@ def test_new_model_must_not_miss_more_defects_than_the_current_one(monkeypatch):
     assert "검사 수 부족" in trial(forced=True)[1][0]
 
 
+def test_one_model_passed_and_the_other_failed():
+    """실제 stage 기록: 이상 탐지 v4 는 등록, 결함 분류는 기준 미달. 합쳐서 '기준 미달' 이라고 하지 않는다."""
+    mixed = run(register="이상 탐지: v4 후보 등록 · 결함 분류: 기준 미달 (all_acc 0.919 < champion 0.984)")
+    mixed["jobs"] = {"batch_id": "b", "anomaly": {"metrics": {"x": 1}}}
+    read, check = lambda key, metrics: {"n": 1} if metrics else None, lambda *_: ["불량으로 잘못 본 정상이 18장 → 69장으로 늘어남"]
+    steps = lambda rollouts, check: [(s["label"], s["state"], s["note"]) for s in llm_focus.training_map([mixed], [], NOW, rollouts, read, check)["steps"]][2:]   # noqa: E731
+    assert steps([], check) == [("품질 검사", "hit", "탐지 통과 · 분류 미달"), ("새 후보", "done", "탐지 v4"), ("운영 반영", "hit", "검증에서 막힘")]
+    assert steps([], lambda *_: [])[2] == ("운영 반영", "wait", "사람이 결정")
+    rollout = {"status": "promoted", "detector_from": 1, "detector_to": 4, "classifier_from": 1, "classifier_to": 1}
+    assert steps([rollout], check)[2] == ("운영 반영", "done", "반영함")
+    assert steps([{**rollout, "status": "rolled_back", "detector_from": 4, "detector_to": 1}], check)[2][2] == "되돌림"
+    facts, notes, _ = llm_focus.training_facts([mixed], [], None, [], NOW, read, check)
+    values = {f[0]: f[1] for f in facts}
+    assert (values["품질 검사"], values["새 후보"]) == ("이상 탐지 통과 · 결함 분류 기준 미달", "이상 탐지 v4")
+    assert "막힘" in values["새 후보 검증 비교"] and llm_focus.BLOCKED in notes and any("69장" in n for n in notes) and any("0.919" in n for n in notes)
+
+
 def test_training_map():
     picture = lambda *runs: llm_focus.training_map(list(runs), SCHEDULES, NOW)   # noqa: E731
     states = lambda r: [(x["label"], x["state"], x["note"]) for x in picture(r)["steps"]]   # noqa: E731
@@ -344,7 +361,7 @@ def test_manual_run_is_named_like_the_training_tab():
     for trigger, name in (("manual", "직접 실행 (일별)"), ("schedule", "일별")):
         runs = [{**run("daily"), "trigger": trigger}]
         facts, _, title = llm_focus.training_facts(runs, [], None, [], now)
-        assert title.startswith(f"{name} 학습 #") and facts[0][1].startswith(f"{name} 학습 #")
+        assert title.startswith(f"{name} 학습 ") and facts[0][1].startswith(f"{name} 학습 ")
         assert llm_focus.training_map(runs, [], now)["title"] == f"{name} 학습 완료"
 
 
@@ -383,7 +400,7 @@ def test_question_opens_the_matching_window():
     # 화면의 '자주 하는 질문' 버튼이 보내는 글 그대로
     ui = (Path(__file__).resolve().parents[1] / "web/assets/zerodefect-ui/llm/llm-tab.js").read_text(encoding="utf-8")
     asked = re.findall(r"\['[^']+', '([^']+)'\]", re.search(r"const FAQ = \[(.*?)\];", ui).group(1))
-    assert [view(q)["kind"] for q in asked] == ["training", "deploy", "pods", "pvcs", "lines"]
+    assert [(view(q) or {}).get("kind") for q in asked] == [None, "deploy", "pods", "pvcs", None]
     assert view("노드1번 파드 상황보여줘") == {"kind": "node", "node": "zd-worker-01"}
     for q in ("1번 라인 어때?", "api 파드 어때", "worker-01 메모리", "안녕", "메모리 사용량"):
         assert view(q) is None, q

@@ -364,7 +364,39 @@ def next_schedule(schedules: list[dict], now: datetime) -> tuple[datetime, str] 
     return min(found) if found else None
 
 
+GATE = re.compile(r"(이상 탐지|결함 분류): (?:v(\d+) 후보 등록|(기준 미달))")   # 등록 단계 글 (retrain_schedule 이 모델마다 하나씩 적는다)
+
+
+def _gate(run: dict) -> list[tuple[str, int | None]]:
+    """품질 검사 결과를 모델마다 따로: [(이름, 후보 버전 또는 None=기준 미달)]. 하나만 떨어졌는데 전체가 떨어진 것처럼 말하지 않게 한다."""
+    detail = next((s.get("detail") for s in run["steps"] if s["key"] == "register"), None)
+    return [(name, int(version) if version else None) for name, version, _ in GATE.findall(str(detail or ""))]
+
+
+def _gate_text(gate: list[tuple[str, int | None]]) -> str:
+    passed = {version is not None for _, version in gate}
+    if len(passed) < 2:
+        return "" if not gate else "통과" if True in passed else "기준 미달"
+    return " · ".join(f"{name} {'기준 미달' if version is None else '통과'}" for name, version in gate)
+
+
+def _after_gate(run: dict, rollouts: list[dict], read, check) -> tuple[str, str, list[str]]:
+    """새 후보가 그 뒤 어떻게 됐는지 (단계 상태, 짧은 글, 막힌 이유). read · check = retrain_canary.read_holdout · check_holdout."""
+    made = {("detector" if name == "이상 탐지" else "classifier"): version for name, version in _gate(run) if version is not None}
+    if not made:
+        return "wait", "후보 없음" if _gate(run) else "사람이 결정", []
+    last = rollouts[0] if rollouts else None
+    if last and any(last[f"{key}_{'from' if last['status'] == 'rolled_back' else 'to'}"] == version for key, version in made.items()):
+        return {"canary": ("now", "시험 중"), "promoted": ("done", "반영함"), "aborted": ("wait", "반영 안 함"), "rolled_back": ("wait", "되돌림")}[last["status"]] + ([],)
+    reasons = []
+    for key, job, name in (("detector", "anomaly", "이상 탐지"), ("classifier", "classifier", "결함 분류")):
+        holdout = read(key, ((run.get("jobs") or {}).get(job) or {}).get("metrics") or {}) if key in made else None
+        reasons += [f"{name} v{made[key]}: {r}" for r in check(name, key, holdout)] if holdout else []
+    return ("hit", "검증에서 막힘", reasons) if reasons else ("wait", "사람이 결정", [])
+
+
 NO_TRIAL = "지금 시험 중인 모델이 없어 운영 반영을 판단할 비교 결과가 없다."
+BLOCKED = "시험 중인 모델은 없다. 새 후보가 학습에 쓰지 않은 사진 비교에서 운영 모델보다 나빠 시험 시작이 막혔다."
 
 
 def _holdout_rows(result: dict) -> list[tuple]:
@@ -380,16 +412,16 @@ def _holdout_rows(result: dict) -> list[tuple]:
 
 
 def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, list[str]] | None, schedules: list[dict],
-                   now: datetime) -> tuple[list[tuple], list[str], str]:
+                   now: datetime, read=lambda *_: None, check=lambda *_: []) -> tuple[list[tuple], list[str], str]:
     """재학습 · 모델 배포의 지금 상태 ([(이름, 값, 수준, 자리 후보, 뜻)], [참고], 제목).
     live: 시험(카나리) 중일 때 (비교 결과, 아직 기준에 못 미친 이유), retrain_canary.compare 결과 그대로."""
-    facts, notes, title = [], [], "재학습 기록 없음"
+    facts, notes, blocked, title = [], [], [], "재학습 기록 없음"
     add = lambda label, value, level="ok", anchors=(), hint="": facts.append((label, value, level, list(anchors), hint))   # noqa: E731
 
     run = next((r for r in runs if r["status"] in ("queued", "running")), None) or (runs[0] if runs else None)
     if run:
         steps = {s["key"]: s for s in run["steps"]}
-        name, state = f"{_run_name(run)} 학습 #{run['id']}", RUN_LABEL[run["status"]]
+        name, state = f"{_run_name(run)} 학습", RUN_LABEL[run["status"]]
         title = f"{name} {state}"
         busy = run["status"] in ("queued", "running")
         add("진행 중인 학습" if busy else "마지막 학습", f"{name} {state} · {_when(run['started_at'] if busy else run['finished_at'] or run['created_at'])}",
@@ -401,10 +433,15 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
         parts = [("이상 탐지", "anomaly"), *([("결함 분류", "classifier")] if run["kind"] == "weekly" else [])]
         add("모델 학습", " · ".join(f"{label} {step(key)}" for label, key in parts), bad(*(k for _, k in parts)), ["train.train"], "GPU 학습 서버에서 실행")
         if run["kind"] == "weekly":
-            result = (steps.get("register") or {}).get("detail") or ""
-            missed = "기준 미달" in result
-            add("품질 검사", "기준 미달" if missed else "통과" if "후보 등록" in result else step("register"), "warn" if missed else "ok", ["train.quality"], "운영 모델과 점수를 비교")
-            add("새 후보", result or "아직 없음", "ok", ["train.cand"], "등록만 됨. 운영 반영은 사람이 결정")
+            gate = _gate(run)
+            add("품질 검사", _gate_text(gate) or step("register"), "warn" if any(v is None for _, v in gate) else "ok", ["train.quality"], "모델마다 운영 모델과 점수를 비교")
+            add("새 후보", " · ".join(f"{name} v{v}" for name, v in gate if v is not None) or ("없음" if gate else "아직 없음"), "ok", ["train.cand"], "등록만 됨. 운영 반영은 사람이 결정")
+            *_, blocked = _after_gate(run, rollouts, read, check)
+            if blocked:
+                add("새 후보 검증 비교", "운영 모델보다 나빠서 시험이 막힘", "warn", ["train.deploy"], "학습에 쓰지 않은 사진으로 비교")
+                notes += blocked
+            if any(v is None for _, v in gate):
+                notes.append(f"품질 검사 결과: {str((steps.get('register') or {}).get('detail'))[:300]}")
         else:
             notes.append("일별 학습은 새 후보를 만들지 않는다.")
         if run.get("message"):
@@ -417,7 +454,7 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
     last = rollouts[0] if rollouts else None
     if last is None:
         add("모델 배포", "기록 없음", "ok", ["deploy.trial"])
-        notes.append(NO_TRIAL)
+        notes.append(BLOCKED if blocked else NO_TRIAL)
         return facts, notes, title
     new = "from" if last["status"] in ("canary", "aborted") else "to"
     add("운영 모델", _pair(last[f"detector_{new}"], last[f"classifier_{new}"]), "ok", ["deploy.trial"], "마지막 배포 기록 기준")
@@ -426,7 +463,7 @@ def training_facts(runs: list[dict], rollouts: list[dict], live: tuple[dict, lis
         add("마지막 모델 배포", f"{label} · {_when(last['finished_at'] or last['started_at'])}", "ok", ["deploy.trial"])
         if last.get("reason"):
             notes.append(f"배포 사유: {last['reason'][:160]}")
-        notes.append(NO_TRIAL)
+        notes.append(BLOCKED if blocked else NO_TRIAL)
         return facts, notes, title
 
     waiting = (last.get("result") or {}).get("verdict") == "passed"
@@ -470,7 +507,7 @@ def _run_at(run: dict) -> datetime | None:
     return run["started_at"] if run["status"] in ("queued", "running") else run["finished_at"] or run["created_at"]
 
 
-def training_map(runs: list[dict], schedules: list[dict], now: datetime) -> dict:
+def training_map(runs: list[dict], schedules: list[dict], now: datetime, rollouts: list[dict] = (), read=lambda *_: None, check=lambda *_: []) -> dict:
     """한 장 그림의 재학습 칸: 마지막(진행 중이면 그) 학습의 단계 + 일별 · 주별 · 직접 실행의 마지막 상태. runs 는 최근 것부터."""
     run = next((r for r in runs if r["status"] in ("queued", "running")), None) or (runs[0] if runs else None)
     kinds = [("일별", lambda r: r["trigger"] != "manual" and r["kind"] == "daily"), ("주별", lambda r: r["trigger"] != "manual" and r["kind"] == "weekly"), ("직접 실행", lambda r: r["trigger"] == "manual")]
@@ -493,11 +530,12 @@ def training_map(runs: list[dict], schedules: list[dict], now: datetime) -> dict
     out["steps"] = [("train.data", "데이터", STEP_STATE.get(status("data"), "wait"), f"{added}장 추가" if added else ""),
                     ("train.train", "학습", STEP_STATE.get(train, "wait"), "")]
     if weekly:
-        result = str((steps.get("register") or {}).get("detail") or "")
-        missed, made = "기준 미달" in result, "후보 등록" in result
-        out["steps"] += [("train.quality", "품질 검사", "hit" if missed else "done" if made else STEP_STATE.get(status("register"), "wait"), "기준 미달" if missed else "통과" if made else ""),
-                         ("train.cand", "새 후보", "done" if made else "wait", " · ".join(re.findall(r"v\d+(?= 후보 등록)", result))),
-                         ("train.deploy", "운영 반영", "wait", "사람이 결정")]
+        gate = _gate(run)
+        made, missed = [g for g in gate if g[1] is not None], any(v is None for _, v in gate)
+        short = lambda text: text.replace("이상 탐지", "탐지").replace("결함 분류", "분류").replace("기준 미달", "미달") if made and missed else text   # noqa: E731
+        out["steps"] += [("train.quality", "품질 검사", "hit" if missed else "done" if made else STEP_STATE.get(status("register"), "wait"), short(_gate_text(gate))),
+                         ("train.cand", "새 후보", "done" if made else "wait", " · ".join(short(f"{name} v{v}") if missed else f"v{v}" for name, v in made)),
+                         ("train.deploy", "운영 반영", *_after_gate(run, rollouts, read, check)[:2])]
     out["steps"] = [dict(zip(("anchor", "label", "state", "note"), s)) for s in out["steps"]]
     return out | {"title": f"{_run_name(run)} 학습 {RUN_LABEL[run['status']]}", "when": _when(_run_at(run)), "level": LEVEL_OF_RUN.get(run["status"], "ok")}
 
@@ -554,9 +592,7 @@ def view_of(question: str, found: dict) -> dict | None:
         if re.search(r"저장|스토리지|디스크|disk|pvc?(?![a-z])|볼륨", q):
             return {"kind": "pvcs"}
         return {"kind": "pods"} if re.search(PODS, q) else None
-    if topics == ["lines"]:
-        return None if found["lines"] else {"kind": "lines"}
-    return {"kind": "training"} if topics == ["training"] else None
+    return None   # 라인 · 재학습은 그림에 값이 모두 있어 창 없이 말풍선으로 짚는다
 
 
 def pod_facts(nodes: list[dict], name: str) -> list[tuple]:

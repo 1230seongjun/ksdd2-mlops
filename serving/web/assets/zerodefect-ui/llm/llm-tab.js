@@ -101,7 +101,7 @@
   const numberButton = n => { const b = el('button', {type: 'button', className: 'lv-num', textContent: String(n)}); b.dataset.n = n; b.setAttribute('aria-label', `${n}번 위치 보기`); return b; };
   function fillDetail(scene) {
     $('lv-zoom').hidden = !auto(scene);
-    detail.classList.toggle('wide', ['diagnose', 'pods', 'pvcs', 'lines'].includes(scene.visual?.kind));
+    detail.classList.toggle('wide', ['diagnose', 'pods', 'pvcs'].includes(scene.visual?.kind));
     const picture = auto(scene) && ZeroDefectVisual.draw(scene.visual);
     if (!picture) { $('lv-dbody').replaceChildren(); return; }
     $('lv-dtitle').textContent = scene.at ? `${clock(scene.at)} 실제 값` : '';
@@ -109,7 +109,7 @@
   }
 
   // 저절로 뜨는 창 → 아래쪽 [자세히 보기] 버튼이 갈 곳 (null 이면 첫 근거의 자리를 따른다)
-  const WINDOW = {diagnose: () => null, trial: () => ['deploy'], deploy: () => ['deploy'], training: () => ['train'], lines: () => ['line'], pods: () => ['infra'], pvcs: () => ['infra', {type: 'storage'}]};
+  const WINDOW = {diagnose: () => null, trial: () => ['deploy'], deploy: () => ['deploy'], pods: () => ['infra'], pvcs: () => ['infra', {type: 'storage'}]};
   const auto = scene => (scene?.visual?.kind || '') in WINDOW;
   const rowOf = n => cur.rows.find(r => r.n === n), spotOf = n => cur.marks.filter(m => m.n.includes(n)).map(spot).find(Boolean);
   function tellFirst() {
