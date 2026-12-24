@@ -5,7 +5,7 @@
 (() => {
   const P = window.ZeroDefectMonitorPanels, V = window.ZeroDefectInfraView, S = window.ZeroDefectOpsState;
   if (!P?.register || !V || !S) return;
-  const {h, k8sOn, firingAlerts, STATE_TEXT, bps} = P.kit, {issues, num, secs, since} = V, NO = '확인 불가', M = window.ZeroDefectMotion;
+  const {h, k8sOn, firingAlerts, STATE_TEXT} = P.kit, {issues, num, secs, since} = V, NO = '확인 불가', M = window.ZeroDefectMotion;
   const clock = (t, sec = true) => new Date(t).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit', ...(sec ? {second: '2-digit'} : {})});
   const span = s => s == null ? NO : s < 60 ? `${Math.round(s)}초` : s < 3600 ? `${Math.floor(s / 60)}분` : s < 86400 ? `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분` : `${Math.floor(s / 86400)}일 ${Math.floor(s % 86400 / 3600)}시간`;
   const ageOf = iso => (Date.now() - Date.parse(iso)) / 1000;
@@ -98,7 +98,7 @@
         one('큐 대기', '건', pts, [{field: 'queue', label: '큐 대기', cls: 's-queue', area: true}], none), one(`검사 소요 시간${t?.goal_seconds == null ? '' : ` · 목표 ${secs(t.goal_seconds)}`}`, '초', pts, [{field: 'e2e', label: '검사 소요 시간', cls: 's-time', area: true}], none));
     }});
 
-  // ---------------------------------------------------------------- 인프라 요약 5항목. 기준은 infra-hub.js 카드와 같다 (상세 수치는 인프라 모니터링에만)
+  // ---------------------------------------------------------------- 인프라 요약 4항목. 기준은 infra-hub.js 카드와 같다 (상세 수치는 인프라 모니터링에만)
   P.register('ops.infra', {title: '인프라 운영 상태', needs: ['overview', 'k8s', 'resources'],
     draw(root, d, o) {
       const dev = d.overview?.environment === 'dev-podman', K = d.k8s, gap = k => o._states?.[k] === 'failed' ? '조회 실패' : d[k] ? '미수집' : '확인 중', late = (k, text) => [text, old(o, k) ? '이전 값' : ''].filter(Boolean).join(' · ');
@@ -107,14 +107,12 @@
       const nodes = K?.nodes || [], ready = nodes.filter(n => n.ready).length, ws = (K?.workloads || []).filter(w => w.desired), want = ws.reduce((n, w) => n + w.desired, 0), have = ws.reduce((n, w) => n + Math.min(w.ready ?? 0, w.desired), 0), dead = ws.filter(w => !w.ready);
       const s = d.resources?.storage, pvc = s?.pvc?.status === 'ok' ? s.pvc.pvcs || [] : [], fs = s?.filesystem?.status === 'ok' ? s.filesystem.filesystems || [] : [];
       const vol = (pvc.length ? pvc.map(x => ({name: `볼륨 ${x.name}`, used: x.used_bytes, all: x.capacity_bytes})) : fs.map(x => ({name: 'API 파일시스템', used: x.used_bytes, all: x.total_bytes}))).filter(x => x.used != null && x.all).sort((a, b) => b.used / b.all - a.used / a.all)[0], q = vol && vol.used / vol.all;
-      const r = d.resources, nets = [...Object.values(r?.traffic?.nodes || {}), ...(r?.traffic?.nodes ? [] : (r?.pod_network?.interfaces || []).filter(i => i.scope === 'external'))].filter(x => x.rx_bps != null && x.tx_bps != null), sum = f => nets.reduce((n, x) => n + x[f], 0);
       const kube = (name, value, sub, state, ratio) => dev ? cell(name, '해당 없음', '', 'none') : k8sOn(K) ? cell(name, value, late('k8s', sub), state, ratio) : cell(name, K ? '조회 실패' : gap('k8s'), K?.reason || 'Kubernetes', 'unknown');
       return h('ul', {className: 'ops-infra'},
         core.length ? cell('핵심 검사 서비스', `${up} / ${core.length} 응답`, late('overview', down.length ? `응답 없음: ${[...new Set(down.map(t => t.job))].join(', ')}` : up < core.length ? '일부 확인 전' : ''), down.length ? 'warn' : up < core.length ? 'unknown' : 'good', up / core.length) : cell('핵심 검사 서비스', gap('overview'), '', 'unknown'),
         kube('Kubernetes 노드', `${ready} / ${nodes.length} Ready`, ready < nodes.length ? `응답 없음: ${nodes.filter(n => !n.ready).map(n => n.name.split('.')[0]).join(', ')}` : '', ready < nodes.length ? 'warn' : 'good', ready / nodes.length),
         kube('서비스 · 파드', `${have} / ${want} Ready`, have < want ? `미준비: ${ws.filter(w => (w.ready ?? 0) < w.desired).map(w => w.name).join(', ')}` : `서비스 ${ws.length}개`, dead.length || have < want ? 'warn' : 'good', have / want),
-        vol ? cell('저장소', `${(q * 100).toFixed(q < .1 ? 1 : 0)}% 사용`, late('resources', vol.name), q > .9 ? 'fault' : q > .8 ? 'warn' : 'good', q) : cell('저장소', gap('resources'), '사용량', 'unknown'),
-        nets.length ? cell('네트워크', `↓ ${bps(sum('rx_bps'))}`, late('resources', `↑ ${bps(sum('tx_bps'))}`), 'net') : cell('네트워크', gap('resources'), '트래픽', 'unknown'));
+        vol ? cell('저장소', `${(q * 100).toFixed(q < .1 ? 1 : 0)}% 사용`, late('resources', vol.name), q > .9 ? 'fault' : q > .8 ? 'warn' : 'good', q) : cell('저장소', gap('resources'), '사용량', 'unknown'));
     }});
 
   const RUN = {queued: '대기', running: '진행 중', stopping: '중지 중', succeeded: '성공', failed: '실패', skipped: '건너뜀', cancelled: '중지', busy: '서버 사용 중'}, MODEL = {anomaly: '이상 탐지', classifier: '결함 분류'};
