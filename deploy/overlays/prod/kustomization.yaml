@@ -19,9 +19,9 @@ components:
   - ../../features/chaos   # 발표용: 발표가 끝나면 이 줄을 지운다 (장애 주입 버튼과 서비스가 사라짐)
 images:
   - name: registry.zerodefect.internal:5000/ksdd2/app
-    newTag: "cd4d47b04680"
+    newTag: "d2ec9e30f410"
   - name: registry.zerodefect.internal:5000/ksdd2/web
-    newTag: "cd4d47b04680"
+    newTag: "d2ec9e30f410"
 replicas:
   - {name: trainer, count: 0}   # GPU 서버가 prod 에 붙을 때까지 학습 서버를 끈다
 
