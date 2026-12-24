@@ -27,6 +27,10 @@ images:
   - name: registry.zerodefect.internal:5000/ksdd2/trainer
     newTag: "d2ec9e30f410"
 
+replicas:   # GPU 1대를 prod 가 쓰는 동안 stage 의 LLM · 학습 서버를 끈다
+  - {name: llm, count: 0}
+  - {name: trainer, count: 0}
+
 patches:
   # Grafana Live 는 접속 주소와 ROOT_URL 이 다르면 403 으로 거절한다 (base 값은 DEV 주소)
   - patch: |-
