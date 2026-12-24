@@ -987,10 +987,27 @@
     // 장애 표시선: 실제 시작 · 해소 시각을 같은 시간축에 놓는다 (범위 밖이면 그리지 않는다, 고정 좌표 없음)
     if (pts.length >= 2) {
       const t0 = pts[0].at, tN = pts[pts.length - 1].at, X = t => x0 + (t - t0) / Math.max(1, tN - t0) * (x1 - x0);
+      const seen = new Set(), marks = [], groups = [], time = t => new Date(t).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false});
       for (const i of [...openIncidents(), ...(data.recent?.incidents || [])]) for (const [at, kind] of [[i.started_at, '시작'], [i.resolved_at, '해소']]) {
-        const t = at && Date.parse(at); if (!t || t < t0 || t > tN) continue;
-        const g = sv('g', {class: `inc-mark ${kind === '해소' ? 'ok' : 'fault'}`}, sv('path', {d: `M${X(t).toFixed(1)} ${y0}V${y1}`}), sv('text', {x: (X(t) + 3).toFixed(1), y: y0 + 8}, document.createTextNode(`#${i.id} ${kind}`)));
-        g.append(sv('title', {}, document.createTextNode(`장애 #${i.id} ${i.title} · ${kind} ${new Date(t).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false})}`))); svgC.append(g);
+        const t = at && Date.parse(at), key = `${i.id} ${kind}`; if (!t || t < t0 || t > tN || seen.has(key)) continue;   // 진행 중 장애는 두 목록에 모두 있다
+        seen.add(key); marks.push({t, x: X(t), kind, id: i.id, title: i.title});
+      }
+      // 이름표가 서로 닿으면 한 표시로 묶는다: 글자는 건수 하나, 선은 제 시각에 긋되 3px 안에 몰린 것은 하나로. 번호 · 제목 · 시각은 마우스를 올리면 나온다
+      const place = ms => {
+        const ids = new Set(ms.map(m => m.id)), kinds = new Set(ms.map(m => m.kind)), text = ids.size > 1 ? `${kinds.has('시작') ? '장애' : '해소'} ${ids.size}건` : kinds.size > 1 ? `#${ms[0].id}` : `#${ms[0].id} ${ms[0].kind}`;
+        const wide = [...text].reduce((n, c) => n + (c > '\u00ff' ? 9.5 : 6), 0);   // 글자 9px 기준 어림폭
+        return {ms, text, kinds, wide, left: Math.max(0, Math.min(ms[0].x + 3, W - wide))};
+      };
+      for (const m of marks.sort((a, b) => a.t - b.t)) {
+        let g = place([m]);
+        while (groups.length && groups.at(-1).left + groups.at(-1).wide + 6 > g.left) g = place([...groups.pop().ms, ...g.ms]);
+        groups.push(g);
+      }
+      for (const {ms, text, kinds, left} of groups) {
+        const at = ms.reduce((xs, m) => xs.length && m.x - xs.at(-1) < 3 ? xs : [...xs, m.x], []), g = sv('g', {class: `inc-mark ${kinds.has('시작') ? 'fault' : 'ok'}`});
+        g.append(sv('path', {d: at.map(x => `M${x.toFixed(1)} ${y0}V${y1}`).join('')}), sv('text', {x: left.toFixed(1), y: y0 - 4}, document.createTextNode(text)),
+          sv('title', {}, document.createTextNode(ms.map(m => `장애 #${m.id} ${m.title} · ${m.kind} ${time(m.t)}`).join('\n'))));
+        svgC.append(g);
       }
     }
     if (!usable.length) {
