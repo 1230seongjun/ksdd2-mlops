@@ -6,8 +6,8 @@
 
 NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.25
 
-**이 브랜치(`3tier/main`)는 운영이 끝난 뒤 누구나 노트북 한 대에서 실행해 볼 수 있게 다시 구성한 버전입니다.**<br>
-운영 당시 상태는 [`main`](https://github.com/1230seongjun/ksdd2-mlops/tree/main) · 태그 [`v1.0-operated`](https://github.com/1230seongjun/ksdd2-mlops/tree/v1.0-operated)에 있습니다.
+**이 브랜치(`phase1-local`)는 운영이 끝난 뒤 누구나 노트북 한 대에서 실행해 볼 수 있게 다시 구성한 버전입니다.**<br>
+운영 당시 상태는 [`phase1`](https://github.com/1230seongjun/ksdd2-mlops/tree/phase1) · 태그 [`v1.0-operated`](https://github.com/1230seongjun/ksdd2-mlops/tree/v1.0-operated)에 있습니다.
 
 <br>
 
