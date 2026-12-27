@@ -1,0 +1,25 @@
+# 경보 무음 · 억제 (DEV · STAGE 공용). 결과는 화면(관리 > 알림 관리)이 api 를 거쳐 읽는다.
+# 이메일 · 메신저 · 외부 웹훅으로는 보내지 않는다. Alertmanager 에는 로그인이 없으므로 밖으로 열지 않는다.
+route:
+  receiver: screen
+  group_by: [team, stage, line]
+receivers:
+  - name: screen
+inhibit_rules:
+  # 1) 같은 단계에 심각 경보가 있으면 경고는 가린다
+  - source_matchers: ['team="infra"', 'severity="critical"']
+    target_matchers: ['team="infra"', 'severity="warning"']
+    equal: [stage]
+  - source_matchers: ['team="factory"', 'severity="critical"']
+    target_matchers: ['team="factory"', 'severity="warning"']
+    equal: [line]
+  # 2) 원인이 분명한 결과 경보: 앞 단계가 멈추면 뒤따르는 적체 · 지연은 가린다
+  - source_matchers: ['alertname="ConsumerAbsent"']
+    target_matchers: ['alertname=~"QueueBacklog|PipelineWaitTooLong"']
+  - source_matchers: ['alertname="PublisherAbsent"']
+    target_matchers: ['alertname=~"OutboxBacklog|PipelineWaitTooLong"']
+  - source_matchers: ['alertname="ModelServerAbsent"']
+    target_matchers: ['alertname=~"ConsumerWaitingModel|QueueBacklog|PipelineWaitTooLong|PipelineFailureRateHigh"']
+  # 3) 시스템 원인 보류: 검사 시스템이 멈추면 그 영향을 받는 업무 경보는 공장 쪽에 알리지 않는다 (불량률은 sys_dep=false 라 그대로)
+  - source_matchers: ['alertname=~"ConsumerAbsent|ModelServerAbsent|PublisherAbsent|ApiAbsent"']
+    target_matchers: ['team="factory"', 'sys_dep="true"']

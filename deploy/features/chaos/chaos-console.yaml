@@ -1,0 +1,77 @@
+# 장애 주입 서비스. 쿠버네티스 쓰기 권한은 이 계정만 갖는다 (api 의 api-monitor 는 읽기 전용 그대로)
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: chaos-console}
+---
+# 네임스페이스 한정. pods 삭제는 라벨로 좁힐 수 없어 대상 제한은 chaos_engine.py 의 고정 목록(FAULTS)이 한다
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: chaos-console}
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [list, delete]}
+  - {apiGroups: [apps], resources: [statefulsets/scale], resourceNames: [line], verbs: [get, patch]}
+  # 워커 4번 kubelet 중지 요청을 zd-control 의 실행기에 남긴다 (stage 에만 있음)
+  - {apiGroups: [""], resources: [configmaps], resourceNames: [zd-worker04-session], verbs: [get, patch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: chaos-console}
+subjects: [{kind: ServiceAccount, name: chaos-console}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: chaos-console}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: chaos-console}
+spec:
+  selector: {app: chaos-console}
+  ports: [{port: 8200, targetPort: 8200}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chaos-console
+  labels: {app: chaos-console}
+  annotations:
+    zerodefect.io/description: "장애 대응을 시험하려고 일부러 장애를 일으키는 도구. 멈추면 장애 주입만 안 된다."
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy: {type: Recreate}   # 두 개가 동시에 주입 · 원복하지 않게
+  selector:
+    matchLabels: {app: chaos-console}
+  template:
+    metadata:
+      labels: {app: chaos-console}
+    spec:
+      serviceAccountName: chaos-console
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: chaos-console
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/api
+          command: [uvicorn, "chaos_console:app", --host, 0.0.0.0, --port, "8200"]
+          ports: [{containerPort: 8200}]
+          env:
+            - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
+            - {name: INFERENCE_DB_PORT, value: "5432"}
+            - {name: INFERENCE_DB_NAME, value: inference}
+            - name: INFERENCE_DB_USER
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
+            - name: INFERENCE_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
+          readinessProbe:
+            httpGet: {path: /health, port: 8200}
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}

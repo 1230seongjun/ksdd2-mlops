@@ -1,0 +1,72 @@
+# Alloy: 로그 수집 · 전송. Pod 목록과 로그만 읽는다 (Role: pods get/list/watch, pods/log get)
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: alloy}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: alloy}
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get, list, watch]}
+  - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: alloy}
+subjects: [{kind: ServiceAccount, name: alloy}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: alloy}
+---
+# 수집기 상태 지표(12345)를 Prometheus 가 읽는 주소
+apiVersion: v1
+kind: Service
+metadata: {name: alloy}
+spec:
+  selector: {app: alloy}
+  ports: [{name: http, port: 12345}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alloy
+  labels: {app: alloy}
+  annotations:
+    zerodefect.io/description: "파드 로그를 읽어 loki로 보낸다. 멈추면 새 로그가 저장되지 않는다."
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: alloy}
+  template:
+    metadata:
+      labels: {app: alloy}
+    spec:
+      serviceAccountName: alloy
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: alloy
+          image: docker.io/grafana/alloy:v1.23.0
+          imagePullPolicy: IfNotPresent
+          args: [run, /etc/alloy/config.alloy, --server.http.listen-addr=0.0.0.0:12345, --storage.path=/var/lib/alloy, --disable-reporting]
+          ports: [{containerPort: 12345}]
+          readinessProbe:
+            httpGet: {path: /-/ready, port: 12345}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/alloy}
+            - {name: data, mountPath: /var/lib/alloy}
+      volumes:
+        - {name: config, configMap: {name: alloy-config}}
+        - {name: data, emptyDir: {}}

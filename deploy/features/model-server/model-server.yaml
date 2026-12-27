@@ -1,0 +1,102 @@
+# 모델 서버: API 와 같은 이미지로 모델만 올린다. 처리량은 HPA 로 조절 (2~3개)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-server
+  labels: {app: model-server, track: stable}
+  annotations:
+    zerodefect.io/description: "inspection-consumer가 보낸 사진의 결함을 판정하는 운영 모델 서버. 멈추면 판정이 안 되고 처리 대기가 쌓인다."
+    zerodefect.io/aliases: "모델 서버"
+    argocd.argoproj.io/sync-wave: "-1"   # 모델 서버가 준비된 뒤에 API · Consumer 를 바꾼다 (검사가 끊기지 않게)
+spec:
+  revisionHistoryLimit: 3
+  # track: stable = 운영 서버. 카나리 서버(features/retrain)는 track: canary 라 이 Deployment · HPA · PDB 에 섞이지 않는다.
+  # Service · 방화벽은 app: model-server 만 보므로 둘 다 받는다 (쿠버네티스 문서의 카나리 방식).
+  # selector 는 바꿀 수 없는 칸: track 을 처음 넣을 때 stage 에서 한 번 Deployment 를 다시 만들었다 (--cascade=orphan).
+  selector:
+    matchLabels: {app: model-server, track: stable}
+  template:
+    metadata:
+      labels: {app: model-server, track: stable}
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels: {app: model-server, track: stable}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: model-server
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          command: [sh, /app/local/start-model.sh]
+          ports:
+            - containerPort: 8000
+          env:
+            - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
+            - {name: OMP_NUM_THREADS, value: "6"}
+            - {name: MKL_NUM_THREADS, value: "6"}
+            - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
+            - {name: INFERENCE_DB_PORT, value: "5432"}
+            - {name: INFERENCE_DB_NAME, value: inference}
+            - name: INFERENCE_DB_USER
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
+            - name: INFERENCE_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
+            - {name: INFERENCE_IMAGE_STORE, value: local}
+            - {name: INFERENCE_IMAGE_DIR, value: /data/inference}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: "2", memory: 2Gi}
+            limits: {cpu: "6", memory: 4Gi}
+          readinessProbe:
+            httpGet: {path: /ready, port: 8000}
+            periodSeconds: 5
+            failureThreshold: 3
+          lifecycle:
+            preStop:   # 새 요청이 다른 파드로 돌아간 뒤에 끈다
+              exec: {command: [sleep, "5"]}
+          volumeMounts:
+            - {name: inference-images, mountPath: /data/inference}
+            - {name: mlartifacts, mountPath: /mlartifacts}
+            - {name: assets, mountPath: /opt/ksdd2, readOnly: true}
+      volumes:
+        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images-shared}}
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts-shared}}
+        - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets-shared}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: model-server}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: model-server}
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies: [{type: Pods, value: 1, periodSeconds: 60}]
+    scaleDown: {stabilizationWindowSeconds: 120}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: model-server}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: model-server, track: stable}

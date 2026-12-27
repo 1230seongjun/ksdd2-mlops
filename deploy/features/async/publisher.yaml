@@ -1,0 +1,108 @@
+# Publisher: DB 에 쌓인 작업을 RabbitMQ 로 보내고, 멈춘 작업을 되살리고, 오래된 것을 정리한다 (2개를 서로 다른 노드에 띄워 하나가 죽어도 계속 보낸다)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inspection-publisher
+  labels: {app: inspection-publisher}
+  annotations:
+    zerodefect.io/description: "DB에 쌓인 검사 작업을 rabbitmq로 보내고 멈춘 작업을 되살린다. 멈추면 새 작업이 검사로 넘어가지 않고 DB에 쌓인다."
+spec:
+  revisionHistoryLimit: 3
+  replicas: 2
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 0, maxUnavailable: 1}}   # 바꿀 때도 하나는 계속 돈다
+  selector:
+    matchLabels: {app: inspection-publisher}
+  template:
+    metadata:
+      labels: {app: inspection-publisher}
+    spec:
+      enableServiceLinks: false
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {app: inspection-publisher}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        # 이미 떠 있는 DB 에는 새 SQL 이 저절로 들어가지 않아서 여기서 넣는다 (있으면 그대로 두므로 여러 번 돌아도 된다)
+        # 기존 DB 전환 전용 (020~027, 030, 031, 033). 신규 클러스터는 postgres.yaml 의 schema.sql 로 이미 같은 결과라 바뀌는 것이 없다
+        - name: schema
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/api
+          command:
+            - python
+            - -c
+            - |
+              from pathlib import Path
+              import db
+              with db.connect_db() as conn:
+                  conn.autocommit = True
+                  for path in sorted(Path("/sql").glob("*.sql")):
+                      conn.execute(path.read_text(encoding="utf-8"))
+                      print("적용:", path.name, flush=True)
+          env:
+            - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
+            - {name: INFERENCE_DB_PORT, value: "5432"}
+            - {name: INFERENCE_DB_NAME, value: inference}
+            - name: INFERENCE_DB_USER
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
+            - name: INFERENCE_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: schema, mountPath: /sql, readOnly: true}
+      containers:
+        - name: publisher
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          workingDir: /app/api
+          command: [python, -u, outbox_publisher.py]
+          env:
+            - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
+            - {name: INFERENCE_DB_PORT, value: "5432"}
+            - {name: INFERENCE_DB_NAME, value: inference}
+            - name: INFERENCE_DB_USER
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
+            - name: INFERENCE_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
+            - {name: INSPECTION_STORAGE_DIR, value: /data/inference/jobs}
+            - name: RABBITMQ_URL
+              valueFrom: {secretKeyRef: {name: rabbitmq, key: url}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: inference-images, mountPath: /data/inference}
+      volumes:
+        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images-shared}}
+        - name: schema
+          configMap:
+            name: inference-schema
+            items:
+              - {key: 020_inspection_jobs.sql, path: 020_inspection_jobs.sql}
+              - {key: 021_inspection_outbox.sql, path: 021_inspection_outbox.sql}
+              - {key: 022_account_management.sql, path: 022_account_management.sql}
+              - {key: 023_line_access.sql, path: 023_line_access.sql}
+              - {key: 024_review_changes.sql, path: 024_review_changes.sql}
+              - {key: 025_account_activity.sql, path: 025_account_activity.sql}
+              - {key: 026_incidents.sql, path: 026_incidents.sql}
+              - {key: 027_chaos_incidents.sql, path: 027_chaos_incidents.sql}
+              - {key: 030_line_heartbeats.sql, path: 030_line_heartbeats.sql}
+              - {key: 031_alarms.sql, path: 031_alarms.sql}
+              - {key: 033_password_policy.sql, path: 033_password_policy.sql}

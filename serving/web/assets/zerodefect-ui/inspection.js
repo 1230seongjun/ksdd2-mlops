@@ -1,4 +1,3 @@
-
   function formatInspectionBox(box) {
     const values = Array.isArray(box) ? box : [box?.x, box?.y, box?.w, box?.h];
     if (values.length !== 4 || !values.every(Number.isFinite)) return "—";
@@ -68,8 +67,6 @@
 
     const bucketLabel = (id) => id === "review" ? "재검토" : BUCKETS.find((b) => b.id === id)?.label ?? "유형 없음";
 
-    // ---------- 그리기 ----------
-    // 결함 박스 색상 설정
     const BOX_COLOR = "#F59E0B";
     const BOX_OUTLINE = "#171717";
 
@@ -132,7 +129,6 @@
       item.badge.textContent = item.state === "done" ? bucketLabel(item.bucket) : text;
     }
 
-    // ---------- 상세 보기 ----------
     function verdictMessage(item) {
       if (!item) return items.length ? "선택 이미지 없음" : "검사 이미지 없음";
       if (item.state === "ready") return "검사 대기";
@@ -504,7 +500,6 @@
       return renderViewer();
     }
 
-    // ---------- 리스트와 필터 ----------
     function matches(item, filter) {
       if (item.reviewDismissed) return false;
       if (filter === "review") return inReview(item);
@@ -575,7 +570,7 @@
         ["불량 의심 · 유형 확인", defect, "#be3e36", "known-defect"],
         ["재검토", review, "#ad6800", "review"],
         ["검사 실패", failed, "#7041a1", "error"],
-        ["처리 전·진행 중", total - processed, "#e5e9ef", "incomplete"],
+        ["처리 전·진행 중", total - processed, "var(--input-line)", "incomplete"],
       ]) {
         const segment = document.createElement("span");
         const entry = document.createElement("span");
@@ -586,6 +581,7 @@
         gauge.append(segment);
         const swatch = document.createElement("i");
         swatch.style.backgroundColor = color;
+        entry.hidden = count === 0;
         entry.title = caption;
         entry.setAttribute("aria-label", caption);
         const shortLabels = {normal: "정상", "known-defect": "불량", review: "재검토", error: "실패", incomplete: "대기"};
@@ -624,6 +620,12 @@
     }
 
     function syncControls() {
+      const layout = $("manual-inspection-layout"), empty = !items.length;
+      if (layout.dataset.empty !== String(empty)) {
+        const opened = layout.dataset.empty === "true";
+        layout.dataset.empty = String(empty);
+        if (opened) window.ZeroDefectMotion?.stagger(layout.children, {step: 60});
+      }
       const choice = selectedModelChoice();
       const pending = items.some((item) => item.state !== "error" && needsInspection(item, choice));
       const reinspect = !inspectionBatch && !pending && items.some(canReinspect);
@@ -645,6 +647,7 @@
       $("clear-button").hidden = !action.hidden;
       $("clear-button").disabled = adding || !items.length;
       renderReview(selected);
+      renderModelSummary();
       for (const role of modelDropdowns) {
         const dropdown = $(`${role}-dropdown`);
         const locked = running || adding;
@@ -654,7 +657,6 @@
       }
     }
 
-    // ---------- 파일 추가 ----------
     function makeItem(file, key) {
       const item = { key, file, state: "ready", reason: "", data: null, bucket: null };
 
@@ -680,7 +682,9 @@
     }
 
     async function checkImage(item) {
-      if (item.file.size > MAX_BYTES) throw new Error("5MB 초과");
+      // 전처리하면 크기 제한은 변환된 파일에 적용한다 (카메라 사진은 원본이 5MB 를 넘기 쉽다)
+      const fitMode = document.getElementById("manual-fit")?.value || "strict";
+      if (item.file.size > (fitMode === "strict" ? MAX_BYTES : 40 * 1024 * 1024)) throw new Error("5MB 초과");
 
       let bitmap;
       try {
@@ -690,8 +694,20 @@
       }
 
       try {
+        // 크기가 다르면 선택한 방식으로 184×597 전처리 (#manual-fit, 기본 중앙 자르기). "원본 크기만"이면 기존 크기 오류 처리
+        const fit = fitMode;
+        if ((bitmap.width !== WIDTH || bitmap.height !== HEIGHT) && fit !== "strict") {
+          item.file = await fitImage(bitmap, fit, item.file);
+          if (item.file.size > MAX_BYTES) throw new Error("5MB 초과");
+          item.preprocessed = `원본 ${bitmap.width}×${bitmap.height} → ${WIDTH}×${HEIGHT} · ${fit === "contain" ? "여백 채우기" : "중앙 자르기"}`;
+          const fitted = await createImageBitmap(item.file);
+          try { paint(item.canvas, fitted, THUMB_SCALE, []); } finally { fitted.close(); }
+          item.btn.title = item.preprocessed;
+          return;
+        }
         if (bitmap.width !== WIDTH || bitmap.height !== HEIGHT) {
           item.state = "size-error";
+          item.actual = {width: bitmap.width, height: bitmap.height};
           item.reason = `현재 ${bitmap.width}×${bitmap.height}px · 필요 ${WIDTH}×${HEIGHT}px`;
           updateBadge(item);
           paint(item.canvas, bitmap, 180 / Math.max(bitmap.width, bitmap.height), []);
@@ -702,6 +718,21 @@
         bitmap.close();
       }
     }
+
+    async function fitImage(bitmap, fit, original) {
+      const canvas = document.createElement("canvas");
+      canvas.width = WIDTH; canvas.height = HEIGHT;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#000"; context.fillRect(0, 0, WIDTH, HEIGHT);
+      const scale = (fit === "contain" ? Math.min : Math.max)(WIDTH / bitmap.width, HEIGHT / bitmap.height);
+      const w = bitmap.width * scale, h = bitmap.height * scale;
+      context.drawImage(bitmap, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("전처리 실패");
+      return new File([blob], original.name.replace(/\.[^.]+$/, "") + ".png", {type: "image/png", lastModified: original.lastModified});
+    }
+
+    window.addEventListener("manual-files", event => addFiles(event.detail));
 
     function isImageFile(file) {
       return IMAGE_TYPES.includes(file.type) || (!file.type && /\.(png|jpe?g)$/i.test(file.name));
@@ -777,6 +808,15 @@
       addedCount.replaceChildren(...lines, listCount);
       addedCount.hidden = false;
       const sizeErrors = fresh.some(({item}) => item.state === "size-error");
+      const sizeErrorItems = fresh.map(({item}) => item).filter(item => item.state === "size-error");
+      if (sizeErrorItems.length) {
+        const first = sizeErrorItems[0];
+        document.dispatchEvent(new CustomEvent("zerodefect:local-alert", {detail: {
+          kind: "size_error", level: "warning",
+          data: {count: sizeErrorItems.length, width: WIDTH, height: HEIGHT,
+                 example: {name: first.key, width: first.actual.width, height: first.actual.height}},
+        }}));
+      }
       items.sort((a, b) => a.key.localeCompare(b.key));
       $("list").replaceChildren(...items.map((i) => i.row));
 
@@ -787,6 +827,7 @@
       applyFilter();
       syncControls();
 
+      if (!selected && items.length) select(items[0]);
       if (items.length) {
         setStatus("");
       } else {
@@ -892,7 +933,6 @@
       setStatus(`${count}장 삭제됨`);
     }
 
-    // ---------- 검사 ----------
     function normalize(data) {
       if (
         typeof data.is_anomaly !== "boolean" ||
@@ -945,8 +985,9 @@
         }
         if (request !== healthRequest) return;
         setInspectionServiceState(selectedModelChoice() || inspectionBatch?.choice
-          ? "검사 서버 연결됨 · 시작 시 모델 확인"
-          : "검사 서버 연결됨 · 모델 버전 선택");
+          ? "검사 서버 연결됨"
+          : "검사 서버 연결됨 · 고급 설정의 모델 버전 확인");
+        loadChampionSummary();
       } catch {
         if (request === healthRequest) {
           setInspectionServiceState("검사 서버 상태 확인 실패", "connection");
@@ -972,7 +1013,9 @@
       const body = await response.text();
 
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${body.slice(0, 200)}`);
+        let detail = "";
+        try { detail = JSON.parse(body).detail; } catch { /* JSON 이 아니면 아래에서 원문을 보여 준다 */ }
+        throw new Error(typeof detail === "string" && detail ? detail : `HTTP ${response.status}: ${body.slice(0, 200)}`);
       }
       return normalize(JSON.parse(body));
     }
@@ -1155,11 +1198,48 @@
       }
     }
 
-    // ---------- 모델 정보 ----------
+    // 기본은 운영 모델(@champion, 모델 서버가 별칭 변경을 따라 교체). 고급 설정에서 두 버전을 모두 고르면 그 버전으로 검사
     function selectedModelChoice() {
       const { detector, classifier } = chosenVersions;
-      return detector && classifier ? `registry-d${detector}-c${classifier}` : "";
+      if (detector && classifier) return `registry-d${detector}-c${classifier}`;
+      return !detector && !classifier ? "champion" : "";
     }
+
+    let championSummary = "운영 모델(@champion)";
+    async function loadChampionSummary() {
+      try {
+        const response = await fetch("/api/models", {cache: "no-store", signal: AbortSignal.timeout(8000)});
+        if (!response.ok) throw new Error(String(response.status));
+        const champion = (await response.json()).models.find(model => model.id === "champion");
+        const version = uri => uri?.match(/\/(\d+)$/)?.[1];
+        championSummary = champion
+          ? `운영 모델(@champion) · 탐지 v${version(champion.model_name) ?? "?"} · 분류 v${version(champion.classifier_name) ?? "?"}${champion.status === "ready" ? "" : " · 불러오는 중"}`
+          : "운영 모델(@champion) 정보 없음";
+      } catch {
+        championSummary = "운영 모델(@champion) · 버전 조회 실패";
+      }
+      renderModelSummary();
+    }
+
+    function renderModelSummary() {
+      const { detector, classifier } = chosenVersions;
+      $("manual-model").textContent = detector && classifier
+        ? `선택 버전 · 탐지 v${detector} · 분류 v${classifier} (고급 설정)`
+        : detector || classifier ? "고급 설정에서 두 모델 버전을 모두 선택하거나 운영 모델로 되돌리세요." : championSummary;
+      $("mi-use-champion").disabled = !detector && !classifier;
+    }
+
+    $("mi-use-champion").addEventListener("click", () => {
+      chosenVersions.detector = chosenVersions.classifier = "";
+      for (const role of ["detector", "classifier"]) {
+        $(`${role}-label`).textContent = "버전 선택";
+        for (const input of $(`${role}-options`).querySelectorAll("input")) input.checked = false;
+      }
+      modelPreparation?.controller.abort();
+      modelPreparation = null;
+      syncControls();
+      checkInspectionService();
+    });
 
     function needsInspection(item, choice) {
       return !item.reviewDismissed && !item.reviewPending && (
@@ -1204,6 +1284,7 @@
     }
 
     async function loadModelInfo() {
+      if (document.hidden || !$("panel-inspect").offsetParent) return;
       if (modelRefreshPending) return;
       modelRefreshPending = true;
       const message = $("model-info");
@@ -1236,17 +1317,20 @@
       }
     }
 
+    function syncModelRefresh() {
+      clearInterval(modelRefreshTimer);
+      modelRefreshTimer = null;
+      if (!document.hidden && $("panel-inspect").offsetParent &&
+          modelDropdowns.some((name) => $(`${name}-dropdown`).open)) {
+        loadModelInfo();
+        modelRefreshTimer = setInterval(loadModelInfo, 10000);
+      }
+    }
+    new MutationObserver(syncModelRefresh).observe($("panel-inspect"), { attributes: true, attributeFilter: ["hidden"] });
+    document.addEventListener("visibilitychange", syncModelRefresh);
     for (const role of modelDropdowns) {
       const dropdown = $(`${role}-dropdown`);
-      dropdown.addEventListener("toggle", () => {
-        if (dropdown.open) {
-          loadModelInfo();
-          if (modelRefreshTimer === null) modelRefreshTimer = setInterval(loadModelInfo, 10000);
-        } else if (!modelDropdowns.some((name) => $(`${name}-dropdown`).open)) {
-          clearInterval(modelRefreshTimer);
-          modelRefreshTimer = null;
-        }
-      });
+      dropdown.addEventListener("toggle", syncModelRefresh);
     }
 
     $("inspection-action").addEventListener("click", () => {
@@ -1381,7 +1465,6 @@
         syncControls();
       }
     });
-    // ---------- 시작 ----------
     $("pick-files").addEventListener("click", () => $("files").click());
 
     async function handlePickedImages(event) {

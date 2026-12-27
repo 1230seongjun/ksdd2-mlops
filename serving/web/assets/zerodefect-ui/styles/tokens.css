@@ -1,0 +1,141 @@
+:root {
+  --box-ai: #ff3b30; --box-ai-tag: #e5281d; --box-mine: #2f7bff; --box-mine-tag: #1f5fd6;
+  color-scheme: light;
+  --motion-press: 100ms;
+  --motion-focus: 160ms;
+  --motion-component: 240ms;
+  --ease-enter: cubic-bezier(0, 0, .2, 1);
+  --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  --ease-change: cubic-bezier(.4, 0, .2, 1);
+  /* 감속형(등장) · 스프링(위치 이동: 약 4% 넘침 후 정착, 감쇠비 0.72). 스프링은 표시자 · 스위치 · FLIP 이동에만 쓴다 */
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-spring: linear(0, 0.041, 0.139, 0.268, 0.406, 0.539, 0.66, 0.763, 0.848, 0.913, 0.962, 0.996, 1.018, 1.031, 1.037, 1.038, 1.036, 1.032, 1.027, 1.021, 1.016, 1.012, 1.008, 1.005, 1.003, 1.001, 1, 0.999, 1);
+  --motion-spring: 420ms;
+  --motion-fast: 100ms;
+  --motion-interaction: 160ms;
+  --motion-overlay: 180ms;
+  --motion-dialog: 280ms;
+  /* 층위: 머리말 < 사이드바 < 팝오버 < 토스트. 대화상자는 브라우저 top layer 를 쓴다 */
+  --z-sidebar: 15;
+  --z-header: 20;
+  --z-popover: 30;
+  --z-toast: 60;
+  /* 표면: 화면 틀 · 카드 · 컨트롤은 일반 · 야간 모두 불투명. 유리(--glass-strong + blur)는 떠 있는 층(팝오버 · 프로필 · 알림 · 토스트)에만 쓴다 */
+  --glass-strong: rgb(236 235 232 / .97);
+  --glass-border: var(--line);
+  --glass-blur: 14px;
+  --scrim: rgb(15 23 42 / .38);
+  --shadow-overlay: 0 0 0 1px rgb(16 24 40 / .04), 0 4px 8px -2px rgb(16 24 40 / .06), 0 18px 40px -8px rgb(30 50 110 / .18);
+  --nav-indicator: var(--blue-soft);
+  /* 배경: 단색. 색 번짐을 없애 카드 · 표의 바탕색이 화면 위치에 따라 달라 보이지 않게 한다 */
+  --app-bg: var(--bg);
+  /* 카드: 불투명 표면 + 테두리 1px + 얕은 그림자 1단. 야간은 그림자 대신 테두리와 표면 밝기로 층을 구분한다 */
+  --card-surface: var(--surface);
+  --card-border: var(--line);
+  --card-highlight: 0 0 0 0 transparent;
+  --primary-fill: #2a5bd7;
+  --primary-hover: #234fc0;
+  --primary-press: #1d43a6;
+  --primary-shadow: 0 1px 2px rgb(23 50 130 / .22), inset 0 1px 0 rgb(255 255 255 / .16);
+  --table-head: #deddda;
+  --chip-surface: var(--surface-subtle);
+  --fs-display: calc(26px * var(--text-scale, 1));
+  --fs-heading: calc(22px * var(--text-scale, 1));
+  --fs-title: calc(17px * var(--text-scale, 1));
+  --fs-section: calc(15px * var(--text-scale, 1));
+  --fs-body: calc(14px * var(--text-scale, 1));
+  --fs-label: calc(12.5px * var(--text-scale, 1));
+  --fs-caption: calc(12px * var(--text-scale, 1));
+  --tracking-tight: -.018em;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-badge: 999px;
+  --control-height: 36px;
+  --font-ui: system-ui, -apple-system, "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --font-text: "Noto Sans KR", "Apple SD Gothic Neo", var(--font-ui);
+  --font-num: Bahnschrift, "DIN Alternate", var(--font-text);
+  --primary: #2454c5;
+  --on-primary: #ffffff;
+  --focus: #2454c5;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / .06);
+  --shadow-control: 0 1px 2px rgb(16 24 40 / .05);
+  --shadow-panel: var(--shadow-card);
+  --sidebar-expanded-width: 236px;
+  --console-header-height: 60px;
+  --normal-ink: #115a3f;
+  --normal-bg: #d5e5d9;
+  --defect-ink: #9b2720;
+  --defect-bg: #f0d8d2;
+  --untyped-ink: #7c3d00;
+  --untyped-bg: #efdebf;
+  --error-ink: #643398;
+  --error-bg: #e1d6ec;
+  --blue: #2454c5;
+  --blue-soft: #d6dff0;
+  --blue-border: #a3baea;
+  --blue-ink: #18449d;
+  --ink: #202b3c;
+  --muted: #48525f;
+  --line: #c7c6c3;
+  --input-line: #74797f;
+  /* 일반 모드 바탕은 순백을 쓰지 않는다: 밝은 모니터에서 눈부심을 줄이려고 배경 · 카드 밝기를 낮추고 글자는 그만큼 진하게 했다 (본문 · 상태 글자 대비 4.5:1 이상) */
+  --bg: #d8d7d4;
+  --surface: #eae9e6;
+  --surface-subtle: #e2e1de;
+  --track: #cbcac7;
+  --shadow-hub: 0 1px 2px rgb(16 24 40 / .04), 0 6px 22px rgb(37 47 64 / .06);
+  --shadow-hub-hover: 0 1px 2px rgb(16 24 40 / .05), 0 10px 28px rgb(37 47 64 / .11);
+  --surface-hover: #dcdbd8;
+  --viewer-bg: #d2d1ce;
+}
+
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --primary: #315fcb;
+  --focus: #a6c4ff;
+  --shadow-panel: var(--shadow-card);
+  --normal-ink: #6ee7b7;
+  --normal-bg: #0f2e24;
+  --defect-ink: #fca5a5;
+  --defect-bg: #3b1818;
+  --untyped-ink: #fcd34d;
+  --untyped-bg: #36260d;
+  --error-ink: #d8b4fe;
+  --error-bg: #2b1940;
+  --blue: #93b4ff;
+  --blue-soft: #172747;
+  --blue-border: #2a457a;
+  --blue-ink: #93c5fd;
+  --ink: #eceef1;
+  --muted: #a9b0bb;
+  --line: #30343c;
+  --input-line: #7b838f;
+  --bg: #111316;
+  --surface: #1a1d22;
+  --surface-subtle: #202329;
+  --surface-hover: #272c33;
+  --viewer-bg: #0c0e11;
+  --glass-strong: rgb(29 32 38 / .96);
+  --track: #303640;
+  --shadow-hub: 0 8px 28px rgb(0 0 0 / .13);
+  --shadow-hub-hover: 0 10px 30px rgb(0 0 0 / .22);
+  --scrim: rgb(2 6 14 / .58);
+  --shadow-overlay: 0 0 0 1px rgb(255 255 255 / .06), 0 4px 10px -2px rgb(0 0 0 / .4), 0 22px 48px -10px rgb(0 0 0 / .6);
+  --shadow-card: 0 0 0 0 transparent;
+  --shadow-control: 0 0 0 0 transparent;
+  --primary-fill: #3563d6;
+  --primary-hover: #3d6ce0;
+  --primary-press: #2b55bd;
+  --primary-shadow: 0 1px 2px rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .12);
+  --table-head: #1e2126;
+}
+
+:root { --surface-2: var(--surface-subtle); --soft: var(--blue-soft); }

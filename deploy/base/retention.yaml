@@ -1,0 +1,41 @@
+# 검사 원본 이미지 보관 정리: 재검토 대상은 남기고 RETENTION_MINUTES 지난 이미지 삭제
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: inference-retention}
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 600   # 끝난 Job(성공 · 실패)은 10분뒤, 자동 삭제: 지난 실패 기록이 계속 남아 경고로 보이지 않게
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: retention
+              image: registry.zerodefect.internal:5000/ksdd2/app
+              imagePullPolicy: IfNotPresent
+              command: [python, -u, /etc/retention/retention.py]
+              env:
+                - {name: RETENTION_MINUTES, value: "10"}
+                - {name: DEFECT_RETENTION_MINUTES, value: "120"}
+                - {name: RETENTION_DRY_RUN, value: "true"}
+                - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
+                - {name: INFERENCE_DB_PORT, value: "5432"}
+                - {name: INFERENCE_DB_NAME, value: inference}
+                - name: INFERENCE_DB_USER
+                  valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
+                - name: INFERENCE_DB_PASSWORD
+                  valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+              volumeMounts:
+                - {name: inference-images, mountPath: /data/inference}
+                - {name: config, mountPath: /etc/retention, readOnly: true}
+          volumes:
+            - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images-shared}}
+            - name: config
+              configMap: {name: inference-retention}

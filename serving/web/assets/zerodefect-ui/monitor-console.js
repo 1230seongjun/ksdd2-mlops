@@ -1,0 +1,268 @@
+// 작업자: 배정 라인 현황 (/api/lines — 서버가 배정 라인만 돌려준다). 보이는 보기의 조회만 돈다.
+// 조회 주기 = 실제 갱신 주기: 파이프라인 10초(overview 캐시 5초), 로그 15초, 장애 15초, Grafana 30초. 보기가 숨겨지거나 탭이 비활성이면 멈춘다.
+(() => {
+  if (!window.ZeroDefectQuery || !window.ZeroDefectUI) return;
+  const {NA, $, el, badge, kv, num, bytes, cores, secs, pct, time, when, failed, unavailable, table, whenVisible, metric} = ZeroDefectUI;
+  const nav = target => window.ZeroDefectNav?.go(target);
+  const take = types => window.ZeroDefectNav?.take(types);
+  const STATUS = {normal: ['정상', 'normal'], delayed: ['지연', 'untyped'], failed: ['장애', 'defect'], unavailable: ['미수집', ''], disconnected: ['미연결', '']};
+  const refreshers = {};
+  const poll = (url, interval, success, status) => ZeroDefectQuery.poll({read: s => ZeroDefectQuery.json(url(), {signal: s}), interval,
+    success, failure(e) { if (status) $(status).textContent = failed(e); }});
+  for (const button of document.querySelectorAll('#panel-monitor [data-refresh]')) button.addEventListener('click', () => refreshers[button.dataset.refresh]?.());
+  const linkButton = (text, onclick) => el('button', {type: 'button', className: 'secondary', textContent: text, onclick});
+
+  const METRIC = {
+    intake_per_min: ['접수 (건/분)', num], rejected_per_min: ['거절 (건/분)', num], window_submitted: ['접수 (최근 5분, DB)', v => num(v, 0)],
+    outbox_unpublished: ['Outbox 미전송', v => num(v, 0)], outbox_oldest_seconds: ['Outbox 최장 미전송', v => v === 0 ? '없음' : secs(v)],
+    db_snapshot_up: ['DB 상태 조회 (Publisher)', v => v == null ? NA : v ? '성공' : '실패'], published_per_min: ['발행 (건/분)', num],
+    rabbitmq_ready: ['대기 메시지', v => num(v, 0)], rabbitmq_unacked: ['처리 중 메시지', v => num(v, 0)],
+    throughput_per_min: ['처리 완료 (건/분)', num], consumer_errors_per_min: ['처리 오류 (건/분)', num], process_p95_seconds: ['처리 시간 p95', v => secs(v, '처리 없음')],
+    consumer_states: ['Consumer 상태', v => v ? `처리 중 ${v.busy || 0} · 대기 ${v.idle || 0} · 모델 대기 ${v.waiting_model || 0}` : '상태 지표 없음'],
+    consumer_targets_up: ['수집 중 Consumer', v => num(v, 0)],
+    predict_per_min: ['추론 요청 (건/분)', num], predict_p95_seconds: ['추론 시간 p95', v => secs(v, '최근 요청 없음')], predict_5xx_per_min: ['5xx (건/분)', num],
+    window_completed: ['완료 (최근 5분)', v => num(v, 0)], window_failed: ['실패 (최근 5분)', v => num(v, 0)], failure_rate: ['실패율 (최근 5분)', v => pct(v, 1, '처리 없음')],
+    e2e_p95_seconds: ['E2E 지연 p95', v => secs(v, '완료 없음')], oldest_wait_seconds: ['최장 대기', v => v === 0 ? '대기 없음' : secs(v)],
+  };
+  const KEY_METRIC = {intake: 'intake_per_min', outbox: 'outbox_unpublished', publisher: 'published_per_min', queue: 'rabbitmq_ready',
+                      consumer: 'throughput_per_min', model: 'predict_p95_seconds', result: 'failure_rate'};
+  const pl = {body: null, selected: null, related: new Map()};
+
+  function renderPipeline() {
+    const body = pl.body, p = body.pipeline, prom = body.prometheus;
+    $('pl-updated').textContent = `${body.environment === 'kubernetes' ? 'K8s' : 'DEV (Podman)'} · ${time(body.generated_at)} 수집${body.cached ? ' (캐시)' : ''} · 10초`;
+    const active = (prom.alerts || []).filter(a => a.state === 'firing' || a.state === 'pending');
+    const stageOf = name => (p.stages || []).find(s => s.alerts.includes(name));
+    $('pl-alerts').replaceChildren(prom.source?.status !== 'ok' ? unavailable(prom.source, 'Prometheus 미연결')
+      : prom.alerts == null ? el('p', {className: 'hint', textContent: `경보 상태 ${NA}`})
+      : !active.length ? el('p', {className: 'sm-ok'}, badge('경보 없음', 'normal'), ` 감시 규칙 ${prom.alert_rules ?? NA}개`)
+      : el('ul', {className: 'sm-alert-list'}, ...active.map(a => el('li', {}, badge(a.state === 'firing' ? (a.severity === 'critical' ? '심각' : '경고') : '확인 중', a.state === 'firing' ? 'defect' : 'untyped'),
+          ' ', el('b', {textContent: a.summary || a.name}), el('small', {className: 'hint', textContent: ` ${a.name}${stageOf(a.name) ? ' · ' + stageOf(a.name).label : ''} · ${time(a.active_at)}부터`})))));
+    if (p.status !== 'ok') { $('pl-kpis').replaceChildren(unavailable(p)); $('pl-flow').replaceChildren(); return; }
+    const k = p.kpis;
+    $('pl-kpis').replaceChildren(
+      metric(`접수량 (${k.window_minutes}분)`, num(k.submitted, 0), `${num(k.intake_per_min)}건/분`),
+      metric(`처리 완료 (${k.window_minutes}분)`, num(k.completed, 0), `${num(k.throughput_per_min)}건/분`),
+      metric('큐 대기', num(k.queue_ready, 0), `처리 중 ${num(k.queue_unacked, 0)}`, k.queue_ready > 100 ? 'untyped' : undefined),
+      metric('최장 대기', k.oldest_wait_seconds === 0 ? '대기 없음' : secs(k.oldest_wait_seconds), '아직 끝나지 않은 작업', k.oldest_wait_seconds > 60 ? 'defect' : undefined),
+      metric(`실패율 (${k.window_minutes}분)`, pct(k.failure_rate, 1, '처리 없음'), `실패 ${num(k.failed, 0)}건`, k.failure_rate == null ? '' : k.failure_rate > 0.2 ? 'defect' : undefined),
+      metric('E2E 지연 p95', secs(k.e2e_p95_seconds, '완료 없음'), `p50 ${secs(k.e2e_p50_seconds, '—')}`, k.e2e_p95_seconds == null ? '' : undefined));
+    $('pl-flow').replaceChildren(...p.stages.map(s => {
+      const [label, tone] = STATUS[s.status], key = KEY_METRIC[s.id], [name, fmt] = METRIC[key];
+      const button = el('button', {type: 'button', className: 'pl-stage'},
+        el('span', {className: 'pl-stage-head'}, el('b', {textContent: s.label}), badge(label, tone)),
+        el('small', {textContent: `${name} ${fmt(s.metrics[key])}`}),
+        s.suspect ? badge('병목 의심 (추정)', 'defect') : s.impacted ? el('small', {className: 'pl-impact', textContent: '영향 범위 (앞 단계 문제)'}) : '');
+      button.dataset.status = s.status;
+      button.dataset.stage = s.id;
+      if (s.impacted && !s.suspect) button.dataset.impacted = 'true';
+      button.setAttribute('aria-pressed', String(pl.selected === s.id));
+      button.setAttribute('aria-label', `${s.label}: ${label}${s.suspect ? ', 병목 의심' : s.impacted ? ', 영향 범위' : ''}`);
+      button.onclick = () => selectStage(s.id);
+      return el('li', {}, button);
+    }));
+    renderStage();
+  }
+
+  function selectStage(id) {
+    pl.selected = id;
+    for (const b of $('pl-flow').querySelectorAll('.pl-stage')) b.setAttribute('aria-pressed', String(b.dataset.stage === id));
+    renderStage();
+    loadStageRelated(id);
+  }
+
+  function renderStage() {
+    const box = $('pl-detail'), id = pl.selected;
+    if (!id || !pl.body) return;
+    const s = pl.body.pipeline.stages?.find(x => x.id === id);
+    if (!s) { box.replaceChildren(el('h4', {textContent: '단계 상세'}), el('p', {className: 'hint', textContent: `알 수 없는 단계입니다 (${id}).`})); return; }
+    const [label, tone] = STATUS[s.status];
+    const vectors = pl.body.prometheus.vectors || {}, mine = x => s.targets.some(t => t.instance === x.labels.instance);
+    const cpu = Object.fromEntries((vectors.process_cpu_cores || []).filter(mine).map(x => [x.labels.instance, x.value]));
+    const mem = Object.fromEntries((vectors.process_memory_bytes || []).filter(mine).map(x => [x.labels.instance, x.value]));
+    const rel = pl.related.get(id), logs = rel?.logs, incidents = rel?.incidents;
+    box.replaceChildren(
+      el('h4', {}, `${s.label} `, badge(label, tone), s.suspect ? badge('병목 의심 (추정)', 'defect') : ''),
+      s.reasons.length ? el('ul', {className: 'sm-alert-list'}, ...s.reasons.map(r => el('li', {textContent: r})))
+        : el('p', {className: 'hint', textContent: s.status === 'normal' ? '이상 징후 없음 (아래 지표 근거)' : '근거 지표 없음'}),
+      el('div', {className: 'row'},
+        linkButton('관련 로그', () => nav({tab: 'monitor', view: 'logs', type: 'log', id: logs?.service || s.logs.join(',')})),
+        linkButton(`리소스 (${s.app})`, () => nav({tab: 'monitor', view: 'infra', type: 'topology', id: s.app})),
+        ...(incidents || []).map(i => linkButton(`장애 #${i.id} ${i.title}`, () => nav({tab: 'monitor', view: 'incidents', type: 'incident', id: i.id})))),
+      !incidents ? '' : incidents.length ? '' : el('p', {className: 'hint', textContent: '이 단계의 진행 중 장애 없음'}),
+      table(['지표', '값'], Object.entries(s.metrics).map(([k, v]) => [METRIC[k]?.[0] ?? k, (METRIC[k]?.[1] ?? num)(v)])),
+      el('h4', {textContent: '최근 오류 로그 (1시간)'}),
+      !logs ? el('p', {className: 'hint', textContent: '불러오는 중'}) : logs.status !== 'ok' ? unavailable(logs)
+        : logs.entries.length ? el('ul', {className: 'sm-alert-list'}, ...logs.entries.map(e => el('li', {}, el('small', {className: 'hint', textContent: `${time(e.ts)} ${e.service} `}), e.line.trimEnd().slice(0, 300))))
+        : el('p', {className: 'hint', textContent: logs.service ? `오류 로그 없음 (${logs.service})` : '이 단계의 서비스 로그가 수집되지 않습니다.'}),
+      el('details', {className: 'hr-more'}, el('summary', {textContent: `수집 대상 · 프로세스 자원 (${s.targets.length})`}),
+        s.targets.length ? table(['인스턴스', '상태', 'CPU', '메모리(RSS)', '오류'], s.targets.map(t => ({problem: t.health !== 'up', cells: [
+          t.instance, badge(t.health === 'up' ? '수집 중' : '수집 실패', t.health === 'up' ? 'normal' : 'defect'), cores(cpu[t.instance]), bytes(mem[t.instance]), t.last_error || '—']})))
+          : el('p', {className: 'hint', textContent: '전용 수집 대상 없음: 공유 DB 지표(Publisher 가 수집)로 판단합니다.'}),
+        el('p', {className: 'hint', textContent: `발생 중 경보: ${s.alerts.join(', ') || '없음'}`})));
+  }
+
+  async function stageLogs(s) {   // Loki 서비스 이름은 환경마다 다르다 (DEV 컨테이너 · K8s 앱): 후보 중 실제 있는 것
+    try {
+      const query = service => ZeroDefectQuery.json(`/api/monitoring/logs?${new URLSearchParams({service, level: 'error', minutes: '60', limit: '20'})}`);
+      let body = await query(s.logs[0]);
+      const found = body.services?.find(x => s.logs.includes(x));
+      if (found && found !== s.logs[0]) body = await query(found);
+      return {...body, service: found};
+    } catch (e) { return {status: 'unavailable', reason: failed(e)}; }
+  }
+  async function loadStageRelated(id) {
+    const s = pl.body?.pipeline?.stages?.find(x => x.id === id);
+    if (!s) return;
+    pl.related.delete(id);
+    const [logs, open] = await Promise.all([stageLogs(s), ZeroDefectQuery.json('/api/monitoring/incidents?status=open').catch(() => null)]);
+    pl.related.set(id, {logs, incidents: open ? open.incidents.filter(i => i.stage === id) : null});
+    if (pl.selected === id) renderStage();
+  }
+
+  function applyStageSelection() {
+    const want = take(['stage']);
+    if (!want) return;
+    selectStage(want.id);
+    $('pl-detail').scrollIntoView({block: 'nearest'});
+    $('pl-detail').focus({preventScroll: true});
+  }
+  const plPoll = poll(() => '/api/monitoring/overview', () => 10000, body => { pl.body = body; renderPipeline(); applyStageSelection(); }, 'pl-updated');
+  refreshers.pipeline = () => plPoll.refresh();
+  whenVisible($('pipeline-monitor'), [plPoll]);
+
+  let wantService = null;
+  function logUrl() {
+    const p = new URLSearchParams({minutes: $('lg-minutes').value, limit: '200'});
+    for (const [k, id] of [['service', 'lg-service'], ['level', 'lg-level'], ['q', 'lg-text']]) if ($(id).value.trim()) p.set(k, $(id).value.trim());
+    return `/api/monitoring/logs?${p}`;
+  }
+  function renderLogs(body) {
+    if (body.status !== 'ok') { $('lg-body').replaceChildren(unavailable(body)); $('lg-counts').replaceChildren(); return; }
+    const select = $('lg-service'), current = select.value;
+    if ([...select.options].slice(1).map(o => o.value).join() !== body.services.join()) {
+      select.replaceChildren(new Option('전체', ''), ...body.services.map(s => new Option(s, s)));
+      select.value = body.services.includes(current) ? current : '';
+    }
+    if (wantService) {
+      const found = wantService.split(',').find(w => body.services.includes(w));
+      $('lg-updated').textContent = found ? `${found} 로그` : `${wantService}: 수집된 로그 서비스 없음 (전체 표시)`;
+      wantService = null;
+      if (found && select.value !== found) { select.value = found; reload(); return; }
+    }
+    const per = {};
+    for (const c of body.counts) (per[c.service] ??= {})[c.level] = c.count;
+    $('lg-counts').replaceChildren(el('p', {className: 'hint'}, `출처: ${body.source} · 최근 ${body.window_minutes}분 `,
+      ...Object.entries(per).filter(([, v]) => v.error || v.critical || v.warning).map(([s, v]) =>
+        el('span', {className: 'lg-count'}, badge(`${s} 오류 ${(v.error || 0) + (v.critical || 0)} · 경고 ${v.warning || 0}`, v.error || v.critical ? 'defect' : 'untyped')))));
+    const tone = {error: 'defect', critical: 'defect', fatal: 'defect', warning: 'untyped'};
+    $('lg-body').replaceChildren(body.entries.length ? el('div', {className: 'sm-scroll lg-scroll'}, el('table', {className: 'sm-table lg-table'},
+      el('thead', {}, el('tr', {}, ...['시각', '서비스', '수준', '메시지'].map(h => el('th', {scope: 'col', textContent: h})))),
+      el('tbody', {}, ...body.entries.map(e => el('tr', {}, el('td', {textContent: new Date(e.ts).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false})}),
+        el('td', {textContent: e.service}), el('td', {}, badge(e.level, tone[e.level] || '')), el('td', {className: 'lg-line', textContent: e.line.trimEnd()}))))))
+      : el('p', {className: 'hint', textContent: '조건에 맞는 로그가 없습니다.'}),
+      body.truncated ? el('p', {className: 'hint', textContent: '최근 200줄까지만 표시합니다. 조건을 좁혀 보세요.'}) : '');
+  }
+  const lg = poll(logUrl, () => $('lg-auto').checked ? 15000 : 0, body => { if (!wantService) $('lg-updated').textContent = `${time(Date.now())} 조회`; renderLogs(body); }, 'lg-updated');
+  // 조건이 바뀌면 진행 중인 요청을 버리고 새 조건으로 다시 조회 (refresh 는 요청 중이면 무시되므로 stop → start)
+  const reload = () => { const sec = $('log-monitor'); if (!sec.hidden && !sec.closest('[hidden]')) { lg.stop(); lg.start(); } };
+  let typing;
+  for (const id of ['lg-service', 'lg-level', 'lg-minutes', 'lg-auto']) $(id).addEventListener('change', reload);
+  $('lg-text').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(reload, 400); });
+  $('lg-filter').addEventListener('submit', e => { e.preventDefault(); reload(); });
+  function applyLogSelection() {
+    const want = take(['log']);
+    if (!want) return;
+    wantService = want.id;
+    for (const id of ['lg-level', 'lg-text']) $(id).value = '';
+    $('lg-minutes').value = '360';   // 서비스 목록은 조회 기간 안에 로그가 있는 것만 → 최근 6시간으로 넓혀 찾는다
+    reload();
+  }
+  whenVisible($('log-monitor'), [lg]);
+  applyLogSelection();
+
+  const frame = $('monitor-dashboard');
+  $('grafana-dashboard').addEventListener('change', e => { frame.dataset.src = e.target.value; frame.src = e.target.value; });
+
+  const SEV = {critical: ['심각', 'defect'], warning: ['경고', 'untyped']};
+  const IC_STATUS = {open: ['진행 중', 'defect'], acknowledged: ['확인함', 'untyped'], resolved: ['해결', 'normal']};
+  const IC_EVENT = {opened: '발생 기록', repeated: '관련 경보 추가', escalated: '심각도 상승', acknowledged: '확인 처리', resolved: '해결', reopened: '재발 (다시 열림)', change: '변화'};
+  const ic = {list: null, selected: null, detail: null, request: 0};   // request: 마지막으로 연 상세의 순번 (늦게 온 이전 응답을 버린다)
+  const stageName = id => pl.body?.pipeline?.stages?.find(s => s.id === id)?.label || id || '—';
+  const span = (a, b) => secs((Date.parse(b || new Date().toISOString()) - Date.parse(a)) / 1000);
+  function renderIncidents() {
+    const body = ic.list, rows = body.incidents;
+    $('ic-updated').textContent = `${time(Date.now())} 조회 · 동기화 ${body.sync_seconds ? `${body.sync_seconds}초마다` : '조회 시'}${body.sync.last_error ? ` · 동기화 실패 (${body.sync.last_error})` : ''}`;
+    $('ic-list').replaceChildren(rows.length ? table(['상태', '심각도', '장애', '단계', '발생', '해결', '지속', '반복'], rows.map(i => ({
+      item: i, key: `incident/${i.id}`, selected: String(i.id) === ic.selected, problem: i.status === 'open', cells: [
+        badge(...IC_STATUS[i.status]), badge(...SEV[i.severity]), i.title, i.stage_label || '—', when(i.started_at),
+        i.resolved_at ? when(i.resolved_at) : '—', span(i.started_at, i.resolved_at), `${i.occurrences}회`]})), r => selectIncident(String(r.item.id)))
+      : el('p', {className: 'hint', textContent: $('ic-status').value === 'open' ? '진행 중인 장애 없음' : '기록된 장애 없음'}));
+  }
+  async function selectIncident(id) {
+    const request = ++ic.request;
+    ic.selected = id;
+    if (ic.list) renderIncidents();
+    const box = $('ic-detail');
+    box.replaceChildren(el('h4', {textContent: '장애 상세'}), el('p', {className: 'hint', textContent: '불러오는 중'}));
+    try {
+      const detail = await ZeroDefectQuery.json(`/api/monitoring/incidents/${encodeURIComponent(id)}`);
+      if (request !== ic.request) return;
+      ic.detail = detail; renderIncident();
+    } catch (e) { if (request === ic.request) box.replaceChildren(el('h4', {textContent: '장애 상세'}), el('p', {className: 'hint', textContent: e.status === 404 ? `장애 #${id} 기록을 찾을 수 없습니다 (잘못된 링크이거나 삭제됨).` : failed(e)})); }
+  }
+  const items = (title, list, note) => el('section', {className: 'ic-col'}, el('h5', {textContent: title}),
+    list.length ? el('ul', {className: 'sm-alert-list'}, ...list.map(x => el('li', {textContent: x}))) : el('p', {className: 'hint', textContent: '없음'}),
+    note ? el('small', {className: 'hint', textContent: note}) : '');
+  const eventText = e => e.kind === 'change' ? `${e.detail.kind} ${e.detail.object}: ${e.detail.from ?? '—'} → ${e.detail.to}`
+    : e.detail.rules ? e.detail.rules.join(', ') : e.detail.severity || e.detail.reason || '';
+  async function acknowledge(button) {
+    const id = String(ic.detail.id);   // 처리하는 동안 다른 장애를 골라도 누른 장애에만 적용
+    button.disabled = true;
+    try {
+      const res = await fetch(`/api/monitoring/incidents/${encodeURIComponent(id)}/acknowledge`, {method: 'POST'});
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `확인 처리 실패 (${res.status})`);
+      if (ic.selected === id) await selectIncident(id);
+      icPoll.refresh();
+    } catch (e) { button.disabled = false; button.textContent = e.message; }
+  }
+
+  function renderIncident() {
+    const d = ic.detail, rel = d.related, imp = rel.impact || {}, logs = rel.logs || {};
+    const actions = [linkButton('관련 화면 열기', ev => nav(d.target) || (ev.target.textContent = '열 수 없는 대상'))];
+    if (d.status === 'open') { const ack = linkButton('확인 처리', () => acknowledge(ack)); actions.push(ack); }
+    const impact = [...(d.impact.stages || []).map(stageName), ...(d.impact.pods || []), ...(d.impact.mounts || [])].join(', ') || '—';
+    const kpiRow = (label, k) => [label, num(k?.throughput_per_min), num(k?.rabbitmq_ready, 0), secs(k?.oldest_wait_seconds, '—'), num(k?.window_failed, 0), secs(k?.e2e_p95_seconds, '—')];
+    $('ic-detail').replaceChildren(
+      el('h4', {textContent: `#${d.id} ${d.title}`}),
+      el('div', {className: 'row'}, badge(...IC_STATUS[d.status]), badge(...SEV[d.severity]), ...actions),
+      el('div', {className: 'ii-keyval'}, kv('발생', when(d.started_at)), kv('탐지', when(d.detected_at)), kv('확인', when(d.acknowledged_at)),
+        kv('해결', when(d.resolved_at)), kv('지속', span(d.started_at, d.resolved_at)), kv('반복', `${d.occurrences}회`),
+        kv('규칙', d.rules.join(', ')), kv('영향', impact)),
+      el('div', {className: 'ic-cols'}, items('관측 사실', d.facts), items('추정 원인', d.suspected, '규칙 기반 추정입니다. 사실로 확인되지 않았습니다.'), items('미확인', d.unverified)),
+      el('h5', {textContent: '타임라인'}), table(['시각', '기록', '내용'], d.events.map(e => [when(e.at), IC_EVENT[e.kind] || e.kind, eventText(e)])),
+      el('h5', {textContent: '장애 전후 지표 (Prometheus)'}),
+      table(['시점', '처리 (건/분)', '큐', '최장 대기', '실패 (5분)', 'E2E p95'], [kpiRow('직전 (-60초)', imp.before),
+        ['장애 중 최대', '—', num(imp.peak?.rabbitmq_ready, 0), secs(imp.peak?.oldest_wait_seconds, '—'), '—', '—'],
+        imp.after ? kpiRow('회복 120초 뒤', imp.after) : ['회복 후', imp.after_note || '—', '', '', '', '']]),
+      el('h5', {textContent: `관련 로그${logs.service ? ` · ${logs.service}` : ''}${logs.window_minutes ? ` · 발생 2분 전부터 ${logs.window_minutes}분` : ''}`}),
+      logs.status !== 'ok' ? unavailable(logs, 'Loki') : logs.entries.length
+        ? table(['시각', '수준', '내용'], logs.entries.slice(0, 30).map(x => [time(x.ts), x.level || '—', x.line.slice(0, 300)]))
+        : el('p', {className: 'hint', textContent: '이 기간의 로그 없음'}));
+  }
+  const icPoll = poll(() => `/api/monitoring/incidents?status=${$('ic-status').value}`, () => 15000, body => { ic.list = body; renderIncidents(); applyIncidentSelection(); }, 'ic-updated');
+  function applyIncidentSelection() {
+    const want = take(['incident']);
+    if (!want) return;
+    selectIncident(want.id).then(() => { $('ic-detail').scrollIntoView({block: 'nearest'}); $('ic-detail').focus({preventScroll: true}); });
+  }
+  $('ic-status').addEventListener('change', () => icPoll.refresh());
+  refreshers.incidents = () => icPoll.refresh();
+  whenVisible($('incident-monitor'), [icPoll]);
+
+  document.addEventListener('zerodefect:select', () => {
+    if (ic.list) applyIncidentSelection();
+    if (pl.body) applyStageSelection();
+    applyLogSelection();
+  });
+})();

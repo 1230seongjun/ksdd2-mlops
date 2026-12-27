@@ -1,0 +1,42 @@
+/* 장애 주입 콘솔 (noc-chaos.js). 화면 오른쪽에 고정된 비모달 팝업: 기존 배치를 밀지 않는다. 위치(top)는 JS 가 제목 줄 아래로 맞춘다 */
+.noc-head-tools .noc-chaos-open { padding: 4px 12px; border-color: var(--defect-ink); background: var(--defect-bg); color: var(--defect-ink); }
+.noc-chaos { position: fixed; right: 16px; bottom: 92px; z-index: var(--z-popover); display: flex; flex-direction: column; width: min(430px, calc(100vw - 24px)); /* 아래 92px = LLM 도우미 버튼 자리 */
+  border: 1px solid var(--input-line); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-overlay); overflow: hidden; }
+.noc-chaos[hidden], body > .noc-chaos-tab[hidden], .noc-head-tools .noc-chaos-open[hidden], .noc-chaos [hidden] { display: none; }
+.noc-chaos-head { display: flex; align-items: center; gap: var(--space-2); padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.noc-chaos-head > b { margin-right: auto; font-size: var(--fs-section); }
+.noc-chaos-head button { padding: 4px 10px; font-size: var(--fs-caption); }
+.noc-chaos-flag { padding: 2px 9px; border-radius: 999px; background: var(--defect-bg); color: var(--defect-ink); font-size: var(--fs-caption); font-weight: 700; white-space: nowrap; }
+.noc-chaos-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding: 12px 14px; }
+.noc-chaos-body h5, .noc-chaos-two label, .noc-chaos-body label[for] { margin: 0 0 5px; color: var(--muted); font-size: var(--fs-label); font-weight: 600; }
+.noc-chaos-body p { margin: 0; }
+.noc-chaos small { display: block; color: var(--muted); font-size: calc(11.5px * var(--text-scale, 1)); font-weight: 400; }
+.noc-chaos-bundles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.noc-chaos-bundles button { display: block; padding: 7px 9px; text-align: left; font-size: var(--fs-label); }
+.noc-chaos-bundles button[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-soft); color: var(--blue-ink); }
+.noc-chaos-list { border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.noc-chaos-fault { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; margin: 0; padding: 6px 9px; cursor: pointer; font-size: var(--fs-label); font-weight: 400; }
+.noc-chaos-fault + .noc-chaos-fault { border-top: 1px solid var(--line); }
+.noc-chaos-fault:has(:checked) { background: var(--blue-soft); }
+.noc-chaos-fault:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.noc-chaos-fault input { margin: 3px 0 0; }
+.noc-chaos-fault small { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.noc-chaos-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.noc-chaos-two:not(:has(> :not([hidden]))) { display: none; }
+.noc-chaos-body :is(select, input[type="text"]) { width: 100%; }
+.noc-chaos-rate { display: grid; grid-template-columns: 1fr auto; align-items: baseline; }
+.noc-chaos-rate output { font-size: var(--fs-label); font-weight: 700; font-variant-numeric: tabular-nums; }
+.noc-chaos-rate input { grid-column: 1 / -1; width: 100%; margin: 2px 0; padding: 0; accent-color: var(--blue); }
+.noc-chaos-rate input ~ small:nth-of-type(2) { text-align: right; }
+.noc-chaos-rate small:last-child { grid-column: 1 / -1; margin-top: 4px; }
+.noc-chaos-go { border-color: var(--defect-ink); background: var(--defect-ink); color: var(--surface); }
+.noc-chaos-message { color: var(--untyped-ink); font-size: var(--fs-label); }
+.noc-chaos-message:empty { display: none; }
+.noc-chaos-history { overflow-x: auto; }
+.noc-chaos-history table { width: 100%; border-collapse: collapse; font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.noc-chaos-history :is(th, td) { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: normal; }
+.noc-chaos-history th { background: var(--table-head); color: var(--muted); font-weight: 600; }
+.noc-chaos-history [data-tone="ok"] { color: var(--normal-ink); }
+.noc-chaos-history [data-tone="warn"] { color: var(--untyped-ink); }
+body > .noc-chaos-tab { position: fixed; right: 0; z-index: var(--z-popover); padding: 14px 7px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); writing-mode: vertical-rl; color: var(--defect-ink); box-shadow: var(--shadow-overlay); }
+@media (max-width: 560px) { .noc-chaos { right: 12px; bottom: 78px; } }

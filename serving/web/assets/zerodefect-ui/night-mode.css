@@ -1,0 +1,34 @@
+/* 야간 모드 (3교대 야간 작업용 어두운 화면). night-mode.js 가 <html data-theme="night"> 를 붙이면 켜진다.
+   토큰은 styles/tokens.css에서 관리한다. 기존 검사 컴포넌트의 상태별 색만 보완한다. 검사 이미지(canvas)는 색을 바꾸지 않는다. */
+
+:root[data-theme="night"] :is(header:not(.console-header),dialog,#login-form,#register-form,.model-dropdown,
+  #inspection-center>.inspection-list-panel,#history-pagination,#history-period summary,#history-period-fields,
+  .history-detail-card,#history-detail-data){background:var(--surface);color:var(--ink)}
+:root[data-theme="night"] :is(input:not([type="range"],[type="checkbox"],[type="radio"]),select,.thumb,.categories button,.text-size-controls button,
+  button.secondary,#logout-button,#clear-button){background:var(--surface-2);color:var(--ink);border-color:var(--line)}
+:root[data-theme="night"] :is(pre,#status,#history-detail,#viewer-empty,th,.badge){background:var(--surface-2)}
+:root[data-theme="night"] .viewer{background:#0b0f14}
+:root[data-theme="night"] :is(.thumb.active,.categories button[aria-pressed="true"],.download-option:has(input:checked),
+  .model-options label:has(input:checked),.selection-tools label:has(input:checked),
+  #panel-training .training-table tbody tr[data-selected="true"],#history-rows tr:has(.history-view-button[aria-pressed="true"])){background:var(--soft)}
+:root[data-theme="night"] :is(tbody tr:hover,#history-rows tr:hover,#panel-training .training-table tbody tr:hover,
+  .model-options label:has(input:enabled):hover){background:var(--surface-hover)}
+:root[data-theme="night"] :is(#drop-zone,.side #swap-inspection-panels,#drop-zone #pick-files){background:var(--soft);border-color:#3f5f9c;color:#bcd0ff}
+:root[data-theme="night"] :is(#drop-zone.drag-over,#drop-zone #pick-files:not(:disabled):is(:hover,[aria-expanded="true"])){background:#26406e;color:#e2e8f0}
+:root[data-theme="night"] #drop-zone #added-image-count{color:#bcd0ff}
+:root[data-theme="night"] .history-view-button{color:#9dbcff}
+:root[data-theme="night"] .history-view-button[aria-pressed="true"]{color:#c8d9ff}
+:root[data-theme="night"] :is(.side #inspection-action,.side #clear-button){color:var(--defect-ink);border-color:#7a3a35}
+:root[data-theme="night"] :is(#inspection-service-label[data-tone="ready"],#history-pagination [aria-current="page"]){color:var(--normal-ink)}
+:root[data-theme="night"] :is(#inspection-service-label[data-tone="error"],#inspection-service-label[data-tone="connection"],.error){color:var(--defect-ink)!important}
+:root[data-theme="night"] .history-score-track::before{
+  background:linear-gradient(to right,var(--line) var(--range-start),var(--blue) var(--range-start),
+    var(--blue) var(--range-end),var(--line) var(--range-end))}
+:root[data-theme="night"] #verdict-message{background:var(--surface-2);color:var(--ink)}
+:root[data-theme="night"] :is(#verdict-message[data-tone="normal"],.thumb[data-tone="normal"] .badge,.categories button[data-category="normal"],.thumb[data-result="normal"] .badge){color:var(--normal-ink);background:var(--normal-bg)}
+:root[data-theme="night"] :is(#verdict-message,.thumb .badge,.categories button):is([data-tone="blue"],[data-tone="brown"],[data-tone="black"],[data-tone="surface"],[data-category="blue"],[data-category="brown"],[data-category="black"],[data-category="surface"]),
+:root[data-theme="night"] .thumb:is([data-tone="blue"],[data-tone="brown"],[data-tone="black"],[data-tone="surface"],[data-result="defect"]) .badge{color:var(--defect-ink);background:var(--defect-bg)}
+:root[data-theme="night"] :is(#verdict-message[data-tone="untyped"],.thumb[data-tone="untyped"] .badge,.categories button[data-category="untyped"]){color:var(--untyped-ink);background:var(--untyped-bg)}
+:root[data-theme="night"] :is(#verdict-message[data-tone="error"],.thumb[data-tone="error"] .badge,.categories button[data-category="error"]){color:var(--error-ink);background:var(--error-bg)}
+:root[data-theme="night"] .categories button[data-category="pending"]{color:var(--muted);background:var(--surface-2)}
+:root[data-theme="night"] .inspection-gauge{background:var(--line)}

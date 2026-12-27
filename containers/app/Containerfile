@@ -1,0 +1,52 @@
+# app 계층: 추론 API · MLflow · 학습 서버 (실행 명령만 다르게, infra/local/ksdd2.yaml)
+ARG BASE_IMAGE=localhost/ksdd2/zd-torch-base-cpu:v1
+FROM ${BASE_IMAGE}
+ARG LOCAL_RUNNER=0
+RUN if [ "$LOCAL_RUNNER" = 1 ]; then python -m venv /opt/zd-runner && /opt/zd-runner/bin/pip install --no-cache-dir ansible-core==2.19.5 ansible-runner==2.4.1; fi
+
+# 데이터셋 · 모델 · 사전학습 가중치: 이미지 밖 볼륨 ksdd2-assets 를 /opt/ksdd2 에 연결 (infra/local/up.sh 가 채움)
+# 폐쇄망: 인터넷에서 받지도, 인터넷으로 보내지도 않는다 (Hugging Face 오프라인, MLflow 사용 통계 끔)
+ENV TORCH_HOME=/opt/ksdd2/cache/torch \
+    HF_HOME=/opt/ksdd2/cache/huggingface \
+    HF_HUB_OFFLINE=1 \
+    MLFLOW_DISABLE_TELEMETRY=true \
+    DO_NOT_TRACK=true
+
+# 코드 · 실행 스크립트 · 모니터링 설정
+COPY serving/api/ /app/api/
+COPY model/ /app/model/
+COPY containers/app/runtime/ /app/local/
+COPY infra/service/monitoring/prometheus.yml infra/service/monitoring/alert-rules.yml infra/service/monitoring/alertmanager.yml /app/local/
+COPY infra/service/monitoring/grafana/ /app/local/grafana/
+
+# CPU 학습 설정 (파인튜닝 끔, coreset 후보 축소; GPU trainer 빌드 시 CPU_ONLY=0)
+ARG CPU_ONLY=1
+RUN if [ "$CPU_ONLY" = "1" ]; then \
+      sed -i \
+        -e 's#^FINE_TUNE_STAGE:.*#FINE_TUNE_STAGE: 0#' \
+        -e 's#^CORESET_POOL_SIZE:.*#CORESET_POOL_SIZE: 100000#' \
+        /app/model/anomaly/config.yaml; \
+    fi
+
+ENV GPU_TRAINING_PYTHON=/usr/local/bin/python \
+    PYTHONIOENCODING=utf-8
+
+# APP 서비스 실행용 non-root 사용자 생성
+RUN groupadd --gid 10001 appuser \
+    && useradd --uid 10001 --gid 10001 \
+       --create-home --shell /bin/sh appuser \
+    && mkdir -p /work /opt/ksdd2 /mlartifacts /data/inference \
+       /app/model/runs/api \
+    && chown -R appuser:appuser \
+       /work /opt/ksdd2 /mlartifacts /data/inference \
+       /app/model/runs \
+    && chown appuser:appuser \
+       /app/model/anomaly /app/model/classifier
+ENV HOME=/home/appuser \
+    PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /app
+
+USER 10001:10001
+
+CMD ["/app/local/start-api.sh"]

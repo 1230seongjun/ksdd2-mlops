@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm
+  labels: {app: llm}
+  # 사람이 적는 설명 (작성 규칙: docs/monitoring-panel-contract.md 7장)
+  annotations:
+    zerodefect.io/description: "현장 분석 질문에 답하는 언어 모델 서버. llm-api 의 요청을 받아 답변 글을 만든다. 멈추면 LLM 답변만 안 되고 검사 · 판정은 계속된다."
+    zerodefect.io/aliases: "LLM 서버"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: llm}
+  template:
+    metadata:
+      labels: {app: llm}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        zerodefect/gpu: "true"
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: llm
+          # server-cuda b13449 (2026-12-22 stage 에서 돌던 이미지로 고정)
+          image: ghcr.io/ggml-org/llama.cpp@sha256:f332d5c5c4e4372fdd5c9fa44e8de2f8fc26a238e0ac6129c4d1080a8cfeccc4
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-m"
+            - "/models/Qwen2.5-14B-Instruct-Q4_K_M.gguf"
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - "8090"
+            - "-ngl"
+            - "99"
+            - "-c"
+            - "4096"
+            - "--alias"
+            - "qwen"
+          ports:
+            - name: http
+              containerPort: 8090
+          # 모델(약 9GB) 로딩은 재부팅 직후 몇 분 걸린다. 성공 전까지 liveness 가 Pod 를 죽이지 않게 최대 10분 기다린다.
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "3"
+              memory: 8Gi
+              nvidia.com/gpu: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+      volumes:
+        - name: models
+          hostPath:
+            path: /opt/llm-models
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm
+  labels: {app: llm}
+spec:
+  selector: {app: llm}
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http

@@ -1,0 +1,319 @@
+# 파드 방화벽 (들어오는 쪽): 기본은 들어오는 통신을 모두 막고, 실제로 쓰는 길만 연다 (나가는 쪽은 egress-policy.yaml)
+# 근거: Hubble 로 stage 통신을 10분 동안 기록한 결과. kubelet 헬스체크는 Cilium 이 따로 허용한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# 바깥 입구: Traefik 만 web 에 들어온다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: web}
+spec:
+  podSelector:
+    matchLabels: {app: web}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports: [{protocol: TCP, port: 8080}]
+---
+# api: 화면(web), 라인 시뮬레이터, 지표 수집(prometheus)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: api}
+spec:
+  podSelector:
+    matchLabels: {app: api}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [web, line, prometheus]}
+      ports: [{protocol: TCP, port: 8000}]
+---
+# llm-api (LLM 전용 API): 화면(web)의 /api/llm/ 만
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: llm-api}
+spec:
+  podSelector:
+    matchLabels: {app: llm-api}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: web}
+      ports: [{protocol: TCP, port: 8000}]
+---
+# grafana: web 만. grafana 는 X-WEBAUTH-USER 헤더를 믿고 로그인시키므로 web(api 인증을 거친 요청) 말고는 막아야 한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: grafana}
+spec:
+  podSelector:
+    matchLabels: {app: grafana}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: web}
+      ports: [{protocol: TCP, port: 3000}]
+---
+# prometheus: grafana 와 api(모니터링 화면)가 조회한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus}
+spec:
+  podSelector:
+    matchLabels: {app: prometheus}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [grafana, api, llm-api]}
+      ports: [{protocol: TCP, port: 9090}]
+---
+# alertmanager: prometheus 와 api 가 경보 · 무음을 보내고, 2대가 서로 무음을 복제한다(9094)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: alertmanager}
+spec:
+  podSelector:
+    matchLabels: {app: alertmanager}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [prometheus, api]}
+      ports: [{protocol: TCP, port: 9093}]
+    - from:
+        - podSelector:
+            matchLabels: {app: alertmanager}
+      ports: [{protocol: TCP, port: 9094}, {protocol: UDP, port: 9094}]
+---
+# mlflow: 모델을 읽고 쓰는 곳
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: mlflow}
+spec:
+  podSelector:
+    matchLabels: {app: mlflow}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [api, inspection-consumer, trainer]}
+      ports: [{protocol: TCP, port: 5000}]
+---
+# trainer: api 가 재학습을 요청한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: trainer}
+spec:
+  podSelector:
+    matchLabels: {app: trainer}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: api}
+      ports: [{protocol: TCP, port: 8100}]
+---
+# DB(CNPG zd-pg): DB 를 쓰는 파드, DB 끼리(복제), CNPG 운영자(상태 확인 8000)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: zd-pg}
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: zd-pg}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [api, llm-api, grafana, mlflow, trainer, inspection-consumer, inspection-publisher, inference-retention]
+      ports: [{protocol: TCP, port: 5432}]
+    - from:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: zd-pg}
+      ports: [{protocol: TCP, port: 5432}, {protocol: TCP, port: 8000}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: cnpg-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: cloudnative-pg}
+      ports: [{protocol: TCP, port: 8000}]
+---
+# 모델 서버(features/model-server): web · api · consumer · prometheus 가 들어오고, 모델 서버는 mlflow 와 DB 로 나간다
+# sync-wave -1: 모델 서버와 같은 순서로 적용해야 한다. 늦으면 모델 서버가 DB 에 못 붙어 배포가 멈춘다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: model-server, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {app: model-server}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [web, api, inspection-consumer, prometheus]}
+      ports: [{protocol: TCP, port: 8000}]
+---
+# 모델 서버 → mlflow: 모델 받기
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: mlflow-from-model-server, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {app: mlflow}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: model-server}
+      ports: [{protocol: TCP, port: 5000}]
+---
+# 모델 서버 → DB: 로그인 확인, 화면 검사 결과 저장
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: zd-pg-from-model-server, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: zd-pg}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: model-server}
+      ports: [{protocol: TCP, port: 5432}]
+---
+# llm: api · llm-api 가 현장 분석 및 대응 방안을 요청한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: llm, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {app: llm}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [api, llm-api]}
+      ports: [{protocol: TCP, port: 8090}]
+---
+# loki: alloy 가 로그를 넣고, api 가 조회하고, prometheus 가 지표를 수집한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: loki}
+spec:
+  podSelector:
+    matchLabels: {app: loki}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [alloy, api, llm-api, prometheus]}
+      ports: [{protocol: TCP, port: 3100}]
+---
+# alloy · consumer · publisher · rabbitmq: prometheus 의 지표 수집만
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: alloy-metrics}
+spec:
+  podSelector:
+    matchLabels: {app: alloy}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [prometheus]}
+      ports: [{protocol: TCP, port: 12345}]
+---
+# 검사 Consumer 지표
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: inspection-consumer-metrics}
+spec:
+  podSelector:
+    matchLabels: {app: inspection-consumer}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [prometheus]}
+      ports: [{protocol: TCP, port: 9101}]
+---
+# 검사 Publisher 지표
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: inspection-publisher-metrics}
+spec:
+  podSelector:
+    matchLabels: {app: inspection-publisher}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [prometheus]}
+      ports: [{protocol: TCP, port: 9102}]
+---
+# RabbitMQ 지표 (메시지 5672 는 features/async/rabbitmq.yaml 에서 연다)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rabbitmq-metrics}
+spec:
+  podSelector:
+    matchLabels: {app: rabbitmq}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [prometheus]}
+      ports: [{protocol: TCP, port: 15692}]
+---
+# chaos-console(장애 주입): api 만 요청한다
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: chaos-console, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {app: chaos-console}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: api}
+      ports: [{protocol: TCP, port: 8200}]
+---
+# chaos-console → DB: 로그인 확인, 장애 이력 기록
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: zd-pg-from-chaos-console, annotations: {argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: zd-pg}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: chaos-console}
+      ports: [{protocol: TCP, port: 5432}]

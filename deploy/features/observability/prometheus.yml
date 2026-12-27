@@ -1,0 +1,33 @@
+# STAGE(K8s) Prometheus 설정. job 이름은 DEV(infra/service/monitoring/prometheus.yml) · 경보 규칙 · 화면과 같다.
+# 공유 DB 상태 지표(zerodefect_pipeline_*)는 Publisher 한 곳에서만 나온다 → 규칙 · 화면은 max() 로 읽는다.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+rule_files:
+  - /etc/prometheus/config/alert-rules.yml
+  - /etc/prometheus/config/alert-rules-stage.yml
+alerting:
+  alertmanagers:                     # 2대 모두에게 보낸다 (Service 가 headless 라 파드 주소가 다 나온다)
+    - dns_sd_configs: [{names: [alertmanager], type: A, port: 9093}]
+scrape_configs:
+  - job_name: prometheus               # 자기 자신: 경보 규칙 계산 · Alertmanager 전송 실패 감시
+    static_configs: [{targets: ["127.0.0.1:9090"]}]
+  - job_name: defectcatch-api          # 로그인 · 이력 · 비동기 접수
+    dns_sd_configs: [{names: [api-metrics], type: A, port: 8000}]
+  - job_name: model-server             # /predict 지표 (features/model-server 를 켜면 api-pods = 모델 서버)
+    dns_sd_configs: [{names: [api-pods], type: A, port: 8000}]
+  - job_name: inspection-consumer
+    dns_sd_configs: [{names: [consumer-metrics], type: A, port: 9101}]
+  - job_name: inspection-publisher
+    dns_sd_configs: [{names: [publisher-metrics], type: A, port: 9102}]
+  - job_name: rabbitmq                 # rabbitmq_prometheus 플러그인 (management 이미지 기본 활성), 큐 단위 지표
+    metrics_path: /metrics/per-object
+    dns_sd_configs: [{names: [rabbitmq-metrics], type: A, port: 15692}]
+  - job_name: alertmanager             # 경보 무음 · 억제
+    dns_sd_configs: [{names: [alertmanager], type: A, port: 9093}]
+  - job_name: loki                     # features/logging 을 켠 경우만 대상이 생긴다
+    dns_sd_configs: [{names: [loki], type: A, port: 3100}]
+  - job_name: alloy
+    dns_sd_configs: [{names: [alloy], type: A, port: 12345}]
+  - job_name: node-exporter            # 노드의 네트워크 · 메모리 · 디스크. node-exporter.yaml 을 띄운 환경만 대상이 생긴다
+    dns_sd_configs: [{names: [node-exporter], type: A, port: 9100}]

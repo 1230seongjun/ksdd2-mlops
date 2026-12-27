@@ -1,0 +1,117 @@
+/* 표면 · 모션 층 (skin.css 바로 앞에 로드). 색 · 간격은 tokens.css, 화면 배치는 각 화면 CSS 가 소유한다.
+   기법 선택 (상호작용마다 하나씩, 측정 근거는 serving/web/DESIGN.md):
+   - CSS 전환: 호버 · 누름 · 스위치 · 팝오버 · 대화상자 (상태가 속성 하나로 결정되는 것)
+   - JS(motion.js, WAAPI): 사이드바 접기(FLIP) · 화면 전환 순차 등장 · 목록 삽입(FLIP) · 상세 내용 교체 · 값 변화 강조
+   - 유리 효과는 떠 있는 층(프로필 메뉴 · 알림 · 라인 팝오버 · 토스트)에만. 화면 틀 · 카드 · 컨트롤은 불투명
+   - 움직임은 transform · opacity · clip-path 만 (레이아웃 속성 애니메이션 없음)
+   - prefers-reduced-motion 에서는 모든 전환을 끄고, prefers-reduced-transparency 에서는 불투명 표면 */
+
+body { background: var(--app-bg); }
+.console-header { z-index: var(--z-header); background: var(--surface); border-bottom-color: var(--line); }
+.console-sidebar { z-index: var(--z-sidebar); background: var(--surface); border-right-color: var(--line); }
+
+.console-nav .nav-text { transition: opacity var(--motion-interaction) var(--ease-change); }
+
+.console-nav.tabs { position: relative; isolation: isolate; }
+.nav-indicator {
+  position: absolute; z-index: -1; top: 0; left: 0; width: 0; height: 0;
+  border-radius: var(--radius-sm); background: var(--nav-indicator); pointer-events: none; opacity: 0;
+  transition: transform var(--motion-spring) var(--ease-spring), width var(--motion-component) var(--ease-out),
+    height var(--motion-component) var(--ease-out), opacity var(--motion-interaction) var(--ease-change);
+}
+.nav-indicator[data-ready] { opacity: 1; }
+.nav-indicator:not([data-animate]) { transition: none; }
+.console-nav.has-indicator button[aria-pressed="true"] { background: transparent; border-color: transparent; }
+.console-nav.tabs button { transition: background-color var(--motion-interaction) var(--ease-change), color var(--motion-interaction) var(--ease-change), transform var(--motion-fast) var(--ease-change); }
+.console-nav.tabs button .nav-icon { transition: color var(--motion-interaction) var(--ease-change), transform var(--motion-component) var(--ease-spring); }
+.console-nav.tabs button:hover:not([aria-pressed="true"]) .nav-icon { transform: translateX(1px) scale(1.06); }
+
+:is(.console-nav.tabs button, .header-actions button, button.primary, button.secondary, .ii-thumb, .ii-queue-item):active:not(:disabled) { transform: scale(.97); }
+:is(button.primary, button.secondary, .ii-queue-item) {
+  transition: background-color var(--motion-interaction) var(--ease-change), border-color var(--motion-interaction) var(--ease-change),
+    color var(--motion-interaction) var(--ease-change), box-shadow var(--motion-interaction) var(--ease-change), transform var(--motion-fast) var(--ease-change);
+}
+.ii-thumb { transition: background-color var(--motion-interaction) var(--ease-change), border-color var(--motion-interaction) var(--ease-change), box-shadow var(--motion-interaction) var(--ease-change), transform var(--motion-fast) var(--ease-change); }
+.ii-thumb:hover { background: var(--surface-hover); }
+.ii-thumb-img img { transition: transform var(--motion-component) var(--ease-out); }
+.ii-thumb:hover .ii-thumb-img img { transform: scale(1.04); }
+
+#theme-toggle.theme-switch { gap: 8px; padding: 4px 10px; }
+.theme-switch-option { color: var(--muted); font-size: var(--fs-caption); transition: color var(--motion-interaction) var(--ease-change); }
+#theme-toggle[aria-checked="false"] .theme-switch-option[data-mode="day"],
+#theme-toggle[aria-checked="true"] .theme-switch-option[data-mode="night"] { color: var(--ink); font-weight: 600; }
+.theme-switch-track { position: relative; width: 34px; height: 20px; flex: none; border-radius: var(--radius-badge); background: var(--line); box-shadow: inset 0 1px 2px rgb(16 24 40 / .12); transition: background-color var(--motion-component) var(--ease-change); }
+.theme-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .1); transition: transform var(--motion-spring) var(--ease-spring), width var(--motion-fast) var(--ease-change); }
+#theme-toggle:active .theme-switch-track::after { width: 19px; }
+#theme-toggle[aria-checked="true"] .theme-switch-track { background: var(--primary-fill); }
+#theme-toggle[aria-checked="true"] .theme-switch-track::after { transform: translateX(14px); }
+#theme-toggle[aria-checked="true"]:active .theme-switch-track::after { transform: translateX(11px); }
+@media (max-width: 560px) { .theme-switch-option { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 2; }
+
+:is(#profile-menu, .alert-panel, .ii-pop) {
+  z-index: var(--z-popover); background: var(--glass-strong); border-color: var(--glass-border); box-shadow: var(--shadow-overlay);
+  transform-origin: top right; clip-path: inset(-24px -24px -48px -24px round 16px);
+  transition: opacity var(--motion-overlay) var(--ease-out), transform 260ms var(--ease-out), clip-path 300ms var(--ease-out), display 300ms allow-discrete;
+}
+.ii-pop { transform-origin: top left; }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :is(#profile-menu, .alert-panel, .ii-pop) { -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.3); backdrop-filter: blur(var(--glass-blur)) saturate(1.3); }
+}
+:is(#profile-menu, .alert-panel)[hidden] { opacity: 0; transform: translateY(-6px) scale(.97); clip-path: inset(0 0 72% 38% round 16px); transition-duration: 140ms; transition-timing-function: var(--ease-exit); }
+.ii-pop[hidden] { opacity: 0; transform: translateY(-6px) scale(.97); clip-path: inset(0 38% 72% 0 round 16px); transition-duration: 140ms; transition-timing-function: var(--ease-exit); }
+@starting-style {
+  :is(#profile-menu, .alert-panel):not([hidden]) { opacity: 0; transform: translateY(-6px) scale(.97); clip-path: inset(0 0 72% 38% round 16px); }
+  .ii-pop:not([hidden]) { opacity: 0; transform: translateY(-6px) scale(.97); clip-path: inset(0 38% 72% 0 round 16px); }
+}
+:root[data-theme="night"] :is(#profile-menu, .alert-panel, .ii-pop) { background: var(--glass-strong); }
+.ii-pop { animation: none; }
+:is(#profile-menu, .alert-panel):not([hidden]) > * { transition: opacity 180ms var(--ease-out), translate 280ms var(--ease-out); }
+@starting-style { :is(#profile-menu, .alert-panel):not([hidden]) > * { opacity: .2; translate: 0 -3px; } }
+
+dialog {
+  transition: opacity 240ms var(--ease-out), transform 320ms var(--ease-out),
+    overlay 320ms allow-discrete, display 320ms allow-discrete;
+}
+dialog:not([open]) { opacity: 0; transform: translateY(10px) scale(.96); transition-duration: 150ms; transition-timing-function: var(--ease-exit); }
+@starting-style { dialog[open] { opacity: 0; transform: translateY(10px) scale(.96); } }
+dialog::backdrop {
+  background: var(--scrim); -webkit-backdrop-filter: none; backdrop-filter: none;
+  transition: opacity 240ms var(--ease-change), overlay 240ms allow-discrete, display 240ms allow-discrete;
+}
+:is(.acc-dialog, .manual-dialog)::backdrop { background: var(--scrim); }
+/* 대화상자 위에 겹친 확인창은 배경막을 옅게 (아래 대화상자 내용이 읽히도록) */
+.zd-confirm::backdrop { background: rgb(8 15 24 / .22); }
+dialog:not([open])::backdrop { opacity: 0; }
+@starting-style { dialog[open]::backdrop { opacity: 0; } }
+dialog[open] { box-shadow: var(--shadow-overlay); }
+.manual-dialog[open], .acc-dialog[open] { animation: none; }
+
+.zd-toast { background: var(--glass-strong); box-shadow: var(--shadow-overlay); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .zd-toast { -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); } }
+.zd-toast-host { z-index: var(--z-toast); }
+
+.ii-work > .ii-col { transition: opacity var(--motion-component) var(--ease-enter); }
+
+.zd-skeleton { position: relative; overflow: hidden; background: var(--surface-subtle); border-radius: var(--radius-sm); color: transparent !important; }
+.zd-skeleton::after { content: ""; position: absolute; inset: 0; translate: -100% 0; background: linear-gradient(90deg, transparent, rgb(255 255 255 / .55), transparent); animation: zd-shimmer 1.3s var(--ease-change) infinite; }
+:root[data-theme="night"] .zd-skeleton::after { background: linear-gradient(90deg, transparent, rgb(255 255 255 / .06), transparent); }
+@keyframes zd-shimmer { to { translate: 100% 0; } }
+.zd-skel-list { display: grid; gap: 10px; padding: 6px 0; }
+.zd-skel-list .zd-skeleton { height: 34px; }
+.zd-skel-list .zd-skeleton:nth-child(3n + 2) { width: 92%; }
+.zd-skel-list .zd-skeleton:nth-child(3n) { width: 84%; }
+.ii-thumb-img:has(img:not([data-loaded])) { background: linear-gradient(90deg, var(--viewer-bg), var(--surface-subtle), var(--viewer-bg)); background-size: 200% 100%; animation: zd-pan 1.4s linear infinite; }
+@keyframes zd-pan { to { background-position: -200% 0; } }
+#history-list #history-table-scroll { transition: opacity var(--motion-component) var(--ease-change); }
+#history-list[aria-busy="true"] #history-table-scroll { opacity: .55; transition-duration: var(--motion-interaction); }
+#history-rows .hr-thumb img { opacity: 0; transition: opacity var(--motion-component) var(--ease-change); }
+#history-rows .hr-thumb[data-phase="loaded"] img { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::backdrop { transition-duration: 1ms !important; transition-delay: 0s !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+  :is(.console-nav.tabs button, .header-actions button, button.primary, button.secondary, .ii-thumb, .ii-queue-item):active:not(:disabled) { transform: none; }
+  .console-nav.tabs button:hover .nav-icon, .ii-thumb:hover .ii-thumb-img img { transform: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

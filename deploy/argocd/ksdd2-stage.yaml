@@ -1,0 +1,15 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: ksdd2-stage, namespace: argocd}
+spec:
+  project: default
+  source:
+    repoURL: ssh://git@git.zerodefect.internal:2222/zerodefect/ksdd2-mlops.git
+    targetRevision: main
+    path: deploy/overlays/stage
+  destination: {server: https://kubernetes.default.svc, namespace: stage}
+  ignoreDifferences:
+    - {group: apps, kind: StatefulSet, name: line, jsonPointers: [/spec/replicas]}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [RespectIgnoreDifferences=true]

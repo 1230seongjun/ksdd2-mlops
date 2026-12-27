@@ -1,0 +1,15 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {namespace: stage, name: zd-worker04-session}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["zd-worker04-session", "zd-node-history"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {namespace: stage, name: zd-worker04-session}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: zd-worker04-session}
+subjects:
+  - {kind: ServiceAccount, name: api-monitor, namespace: stage}

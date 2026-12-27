@@ -1,0 +1,63 @@
+// STAGE Alloy: 같은 네임스페이스 Pod 의 컨테이너 로그를 Kubernetes API 로 읽어 Loki 로 보낸다.
+// 라벨은 저카디널리티만: service(app 라벨, CNPG 는 클러스터 이름) · container · level. DEV 는 journald 를 읽는다.
+discovery.kubernetes "pods" {
+  role = "pod"
+  namespaces {
+    own_namespace = true
+  }
+}
+
+discovery.relabel "pods" {
+  targets = discovery.kubernetes.pods.targets
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_cnpg_io_cluster"]
+    regex         = "(.+)"
+    target_label  = "service"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app"]
+    regex         = "(.+)"
+    target_label  = "service"
+  }
+  // 라벨이 없는 Pod(일회성 작업 등)는 수집하지 않는다
+  rule {
+    source_labels = ["service"]
+    regex         = ""
+    action        = "drop"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    target_label  = "container"
+  }
+}
+
+loki.source.kubernetes "pods" {
+  targets    = discovery.relabel.pods.output
+  forward_to = [loki.process.services.receiver]
+}
+
+loki.process "services" {
+  forward_to = [loki.write.loki.receiver]
+  // 로그 수준: 파이썬 logging · uvicorn · nginx 형식에서 첫 수준 단어를 고른다. 없으면 info (DEV 와 같은 규칙)
+  stage.regex {
+    expression = "(?i)\\b(?P<level>debug|info|warning|warn|error|critical|fatal)\\b"
+  }
+  stage.template {
+    source   = "level"
+    template = "{{ if .Value }}{{ ToLower .Value }}{{ else }}info{{ end }}"
+  }
+  stage.replace {
+    source     = "level"
+    expression = "^(warn)$"
+    replace    = "warning"
+  }
+  stage.labels {
+    values = {level = ""}
+  }
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

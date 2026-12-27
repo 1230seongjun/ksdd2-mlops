@@ -1,0 +1,46 @@
+# 공통 배포 묶음: 환경(stage·prod)별 값은 deploy/overlays 에서 덮어쓴다
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - quota.yaml
+  - storage.yaml
+  - postgres.yaml
+  - mlflow.yaml
+  - api.yaml
+  - model-service.yaml
+  - llm-api-service.yaml
+  - trainer.yaml
+  - web-config.yaml
+  - web.yaml
+  - prometheus-config.yaml
+  - grafana-datasources.yaml
+  - monitoring.yaml
+  - line-simulator.yaml
+  - retention.yaml
+configMapGenerator:
+  - name: line-simulator
+    files: [line-simulator/simulator.py, line-simulator/lines.json]
+    options: {disableNameSuffixHash: true}
+  - name: inference-retention
+    files: [retention/retention.py]
+  - name: inference-schema
+    files:
+      # 신규 구축: schema.sql → 003 → 900 (postgres.yaml) · 기존 DB 전환: 020~027 · 030 · 031 · 033 (async/publisher.yaml) · 028 · 032 (llm 피처의 api initContainer)
+      - ../../infra/mlops/db/schema.sql
+      - ../../infra/mlops/db/003_grafana_reader.sql
+      - ../../infra/mlops/db/020_inspection_jobs.sql
+      - ../../infra/mlops/db/021_inspection_outbox.sql
+      - ../../infra/mlops/db/022_account_management.sql
+      - ../../infra/mlops/db/023_line_access.sql
+      - ../../infra/mlops/db/024_review_changes.sql
+      - ../../infra/mlops/db/025_account_activity.sql
+      - ../../infra/mlops/db/026_incidents.sql
+      - ../../infra/mlops/db/027_chaos_incidents.sql
+      - ../../infra/mlops/db/028_llm_logs.sql
+      - ../../infra/mlops/db/029_retrain.sql
+      - ../../infra/mlops/db/030_line_heartbeats.sql
+      - ../../infra/mlops/db/031_alarms.sql
+      - ../../infra/mlops/db/032_runbook.sql
+      - ../../infra/mlops/db/033_password_policy.sql
+      - db/900_owner.sql
+    options: {disableNameSuffixHash: true}

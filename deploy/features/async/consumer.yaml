@@ -1,0 +1,70 @@
+# Consumer: 큐에서 사진을 하나씩 꺼내 검사하고 결과를 저장한다. 처리량은 replicas 로 조절 (나중에 HPA)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inspection-consumer
+  labels: {app: inspection-consumer}
+  annotations:
+    zerodefect.io/description: "rabbitmq에서 작업을 꺼내 검사를 진행하고 결과를 저장한다. 멈추면 작업이 큐에 쌓인다."
+spec:
+  revisionHistoryLimit: 3
+  replicas: 3
+  strategy:   # 새 버전으로 바꿀 때 하나씩 교체 (더 띄우면 네임스페이스 CPU 한도를 넘을 수 있음)
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels: {app: inspection-consumer}
+  template:
+    metadata:
+      labels: {app: inspection-consumer}
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60   # 꺼질 때 하던 검사를 끝낼 시간
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels: {app: inspection-consumer}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: consumer
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          command: [/app/local/start-consumer.sh]
+          env:
+            - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
+            - {name: OMP_NUM_THREADS, value: "2"}
+            - {name: MKL_NUM_THREADS, value: "2"}
+            - {name: INFERENCE_DB_HOST, value: zd-pg-rw}
+            - {name: INFERENCE_DB_PORT, value: "5432"}
+            - {name: INFERENCE_DB_NAME, value: inference}
+            - name: INFERENCE_DB_USER
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
+            - name: INFERENCE_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
+            - {name: INFERENCE_IMAGE_STORE, value: local}
+            - {name: INFERENCE_IMAGE_DIR, value: /data/inference}
+            - {name: INSPECTION_STORAGE_DIR, value: /data/inference/jobs}
+            - name: RABBITMQ_URL
+              valueFrom: {secretKeyRef: {name: rabbitmq, key: url}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: "1", memory: 1536Mi}
+            limits: {cpu: "2", memory: 1536Mi}
+          volumeMounts:
+            - {name: inference-images, mountPath: /data/inference}
+            - {name: mlartifacts, mountPath: /mlartifacts, readOnly: true}
+            - {name: assets, mountPath: /opt/ksdd2, readOnly: true}
+      volumes:
+        - {name: inference-images, persistentVolumeClaim: {claimName: ksdd2-inference-images-shared}}
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts-shared}}
+        - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets-shared}}

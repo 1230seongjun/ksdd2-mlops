@@ -1,0 +1,157 @@
+# 모니터링 계층: Prometheus(지표 수집) · Grafana(대시보드), 각각 2대를 서로 다른 노드에
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+spec:
+  sessionAffinity: ClientIP   # grafana 한 대는 같은 prometheus 에 계속 묻는다 (두 대 기록이 조금씩 달라서)
+  selector: {app: prometheus}
+  ports:
+    - {port: 9090, targetPort: 9090}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: prometheus
+  labels: {app: prometheus}
+  annotations:
+    zerodefect.io/description: "지표를 수집하고 저장한다. 멈추면 처리량 · 지연 같은 모니터링 값을 볼 수 없고 검사는 계속된다."
+spec:
+  revisionHistoryLimit: 3
+  serviceName: prometheus
+  replicas: 2                  # 2대가 같은 대상을 각자 수집한다: 한 대가 죽어도 기록이 남는다
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {app: prometheus}
+  template:
+    metadata:
+      labels: {app: prometheus}
+    spec:
+      affinity:
+        podAntiAffinity:       # 2대를 반드시 서로 다른 노드에
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: prometheus}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: prometheus
+          image: docker.io/prom/prometheus:v3.15.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config.file=/etc/prometheus/config/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.size=700MB   # 디스크(1Gi)가 차기 전에 오래된 기록부터 지운다
+            - --web.listen-address=0.0.0.0:9090
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          ports:
+            - containerPort: 9090
+          readinessProbe:
+            httpGet: {path: /-/ready, port: 9090}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: prometheus-config, mountPath: /etc/prometheus/config}
+            - {name: prometheus-data, mountPath: /prometheus}
+      volumes:
+        - {name: prometheus-config, configMap: {name: prometheus-config}}
+  volumeClaimTemplates:        # 파드마다 자기 디스크 (prometheus-data-prometheus-0, -1)
+    - metadata: {name: prometheus-data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+spec:
+  selector: {app: grafana}
+  ports:
+    - {port: 3000, targetPort: 3000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  labels: {app: grafana}
+  annotations:
+    zerodefect.io/description: "지표를 그래프로 보여 주는 대시보드. 멈추면 대시보드만 안 보인다."
+spec:
+  revisionHistoryLimit: 3
+  replicas: 2
+  selector:
+    matchLabels: {app: grafana}
+  template:
+    metadata:
+      labels: {app: grafana}
+    spec:
+      topologySpreadConstraints:   # 2대를 서로 다른 노드에
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels: {app: grafana}
+      initContainers:
+        - name: grafana-provisioning
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          command: [sh, -c, "cp -r /app/local/grafana/. /grafana-provisioning/"]
+          volumeMounts:
+            - {name: grafana-provisioning, mountPath: /grafana-provisioning}
+      containers:
+        - name: grafana
+          image: docker.io/grafana/grafana:13.3.0
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          ports:
+            - containerPort: 3000
+          env:
+            - {name: GF_SERVER_ROOT_URL, value: "http://localhost:8080/grafana/"}
+            - {name: GF_SERVER_SERVE_FROM_SUB_PATH, value: "true"}
+            - {name: GF_SECURITY_ALLOW_EMBEDDING, value: "true"}
+            - {name: GF_AUTH_PROXY_ENABLED, value: "true"}
+            - {name: GF_AUTH_PROXY_HEADER_NAME, value: X-WEBAUTH-USER}
+            - {name: GF_AUTH_PROXY_HEADER_PROPERTY, value: username}
+            - {name: GF_AUTH_PROXY_AUTO_SIGN_UP, value: "true"}
+            - {name: GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN, value: "false"}
+            - {name: GF_AUTH_PROXY_WHITELIST, value: 10.244.0.0/16}
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
+            - {name: GF_USERS_AUTO_ASSIGN_ORG_ROLE, value: Viewer}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false"}
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}   # 시작할 때 기본 플러그인(약 583MB)을 내려받지 않는다
+            - name: GRAFANA_READER_PASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: grafana-reader-password}}
+          readinessProbe:
+            httpGet: {path: /api/health, port: 3000}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: grafana-provisioning, mountPath: /etc/grafana/provisioning}
+            - {name: grafana-datasources, mountPath: /etc/grafana/provisioning/datasources}
+            - {name: grafana-data, mountPath: /var/lib/grafana}
+      volumes:
+        - {name: grafana-provisioning, emptyDir: {}}
+        - {name: grafana-datasources, configMap: {name: grafana-datasources}}
+        - {name: grafana-data, emptyDir: {sizeLimit: 1Gi}}
+---
+# 노드를 비울 때(drain) prometheus · grafana 가 한 대씩만 내려가게
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: prometheus}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: prometheus}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: grafana}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: grafana}

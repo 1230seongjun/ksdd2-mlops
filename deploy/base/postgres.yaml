@@ -1,0 +1,40 @@
+# DB 계층: CloudNativePG 2 인스턴스, 앱은 zd-pg-rw:5432, 처음 만들 때 스키마를 직접 적용
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: zd-pg
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  instances: 2
+  # primary 를 끌 때 연결이 끝나길 기다리지 않고 바로 정상 종료한다 (기본 180초: 연결 풀이 있으면 전환이 3분 걸림)
+  smartShutdownTimeout: 0
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.16-standard-trixie
+  storage: {storageClass: local-path, size: 5Gi}
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "2", memory: 1Gi}
+  affinity:
+    nodeSelector: {zerodefect/storage: "true"}
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+  managed:
+    roles:
+      - name: grafana_reader
+        ensure: present
+        login: true
+        passwordSecret: {name: zd-pg-grafana}
+  bootstrap:
+    initdb:
+      database: inference
+      owner: mlflow
+      secret: {name: zd-pg-app}
+      postInitSQL:
+        - CREATE DATABASE mlflow OWNER mlflow
+      postInitApplicationSQLRefs:
+        configMapRefs:
+          # 신규 클러스터 최초 1회: DEV db 이미지와 같은 최종 스키마 (infra/mlops/db/schema.sql)
+          - {name: inference-schema, key: schema.sql}
+          - {name: inference-schema, key: 003_grafana_reader.sql}
+          - {name: inference-schema, key: 900_owner.sql}

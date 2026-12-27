@@ -1,0 +1,104 @@
+# STAGE 전용 경보 규칙. 로컬(DEV)에는 이 서비스들이 없어서 넣으면 항상 울린다.
+# 라벨 · annotations 규칙은 alert-rules.yml 과 같다.
+groups:
+  - name: zerodefect-stage
+    rules:
+      - alert: ConsumerAbsent
+        expr: absent(up{job="inspection-consumer"} == 1) unless on() (max(zerodefect_alert_enabled{rule="ConsumerAbsent"}) == 0)
+        for: 1m
+        labels: {severity: critical, team: infra, stage: consumer}
+        annotations:
+          title: "Consumer 전부 중단"
+          summary: "검사 Consumer 가 하나도 수집되지 않음"
+          action: "consumer 파드 상태와 로그 확인 후 재시작"
+          steps: |
+            Consumer 파드가 떠 있는지 확인
+            $ kubectl -n NAMESPACE get pods -l app=inspection-consumer -o wide
+            뜨지 못하면 Events 에서 이유 확인 (이미지, 자원 부족, probe 실패)
+            $ kubectl -n NAMESPACE describe pods -l app=inspection-consumer
+            떠 있으면 로그에서 오류 확인
+            $ kubectl -n NAMESPACE logs -l app=inspection-consumer --tail=100
+            직전에 배포했다면 최근 변경부터 의심
+            $ kubectl -n NAMESPACE rollout history deployment/inspection-consumer
+      - alert: ModelServerAbsent
+        expr: absent(up{job="model-server"} == 1) unless on() (max(zerodefect_alert_enabled{rule="ModelServerAbsent"}) == 0)
+        for: 1m
+        labels: {severity: critical, team: infra, stage: model}
+        annotations:
+          title: "모델 서버 전부 중단"
+          summary: "모델 서버가 하나도 수집되지 않음"
+          action: "model-server 파드와 노드 상태 확인"
+          steps: |
+            모델 서버 파드가 떠 있는지 확인
+            $ kubectl -n NAMESPACE get pods -l app=model-server -o wide
+            뜨지 못하면 Events 에서 이유 확인 (이미지, 자원 부족, probe 실패)
+            $ kubectl -n NAMESPACE describe pods -l app=model-server
+            떠 있으면 로그에서 오류 확인
+            $ kubectl -n NAMESPACE logs -l app=model-server --tail=100
+            직전에 배포했다면 최근 변경부터 의심
+            $ kubectl -n NAMESPACE rollout history deployment/model-server
+      - alert: PublisherAbsent
+        expr: absent(up{job="inspection-publisher"} == 1) unless on() (max(zerodefect_alert_enabled{rule="PublisherAbsent"}) == 0)
+        for: 1m
+        labels: {severity: critical, team: infra, stage: publisher}
+        annotations:
+          title: "Publisher 전부 중단"
+          summary: "검사 Publisher 가 하나도 수집되지 않음"
+          action: "publisher 파드 상태와 로그 확인 후 재시작"
+          steps: |
+            Publisher 파드가 떠 있는지 확인
+            $ kubectl -n NAMESPACE get pods -l app=inspection-publisher -o wide
+            뜨지 못하면 Events 에서 이유 확인 (이미지, 자원 부족, probe 실패)
+            $ kubectl -n NAMESPACE describe pods -l app=inspection-publisher
+            떠 있으면 로그에서 오류 확인
+            $ kubectl -n NAMESPACE logs -l app=inspection-publisher --tail=100
+            직전에 배포했다면 최근 변경부터 의심
+            $ kubectl -n NAMESPACE rollout history deployment/inspection-publisher
+      - alert: RabbitMQQuorumAtRisk
+        expr: (count(up{job="rabbitmq"} == 1) or vector(0)) < 2 unless on() (max(zerodefect_alert_enabled{rule="RabbitMQQuorumAtRisk"}) == 0)
+        for: 1m
+        labels: {severity: critical, team: infra, stage: queue}
+        annotations:
+          title: "RabbitMQ 과반 위험"
+          summary: "RabbitMQ 3대 중 {{ $value }}대만 동작"
+          action: "RabbitMQ 파드와 노드 확인"
+          steps: |
+            남은 파드를 재시작하지 않음 (한 대 더 내려가면 대기열이 멈춤)
+            어느 파드가 내려갔는지 확인
+            $ kubectl -n NAMESPACE get pods -l app=rabbitmq -o wide
+            클러스터 구성원 상태 확인
+            $ kubectl -n NAMESPACE exec rabbitmq-0 -- rabbitmqctl cluster_status
+            내려간 파드의 Events 와 PVC 확인
+            $ kubectl -n NAMESPACE describe pods -l app=rabbitmq
+      - alert: AlertmanagerClusterDegraded
+        expr: (count(up{job="alertmanager"} == 1) or vector(0)) < 2 unless on() (max(zerodefect_alert_enabled{rule="AlertmanagerClusterDegraded"}) == 0)
+        for: 5m
+        labels: {severity: warning, team: infra, stage: platform}
+        annotations:
+          title: "Alertmanager 이중화 깨짐"
+          summary: "Alertmanager 2대 중 {{ $value }}대만 동작"
+          action: "alertmanager 파드 확인"
+          steps: |
+            내려간 파드 확인
+            $ kubectl -n NAMESPACE get pods -l app=alertmanager -o wide
+            Events 와 로그 확인
+            $ kubectl -n NAMESPACE describe pods -l app=alertmanager
+            남은 한 대까지 재시작하면 무음이 모두 풀리므로 주의
+      # 한 대만 죽은 경우. 전부 죽으면 위의 중단 경보가 심각으로 울리고 이 경보는 가려진다
+      - alert: ScrapeTargetDown
+        expr: up == 0 unless on() (max(zerodefect_alert_enabled{rule="ScrapeTargetDown"}) == 0)
+        for: 1m
+        labels:
+          severity: warning
+          team: infra
+          stage: '{{ if eq $labels.job "inspection-consumer" }}consumer{{ else if eq $labels.job "inspection-publisher" }}publisher{{ else if eq $labels.job "model-server" }}model{{ else if eq $labels.job "rabbitmq" }}queue{{ else if eq $labels.job "defectcatch-api" }}intake{{ else }}platform{{ end }}'
+        annotations:
+          title: "수집 대상 1대 응답 없음"
+          summary: "{{ $labels.job }} 수집 실패 ({{ $labels.instance }})"
+          action: "해당 파드 상태 확인 (배포 중이면 곧 사라짐)"
+          steps: |
+            주소가 {{ $labels.instance }} 인 파드 확인
+            $ kubectl -n NAMESPACE get pods -o wide
+            배포 중이면 새 파드가 뜰 때까지 기다림
+            파드는 정상인데 계속되면 수집 포트를 막는 네트워크 정책 확인
+            $ kubectl -n NAMESPACE get networkpolicy

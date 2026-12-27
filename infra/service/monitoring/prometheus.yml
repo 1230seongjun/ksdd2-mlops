@@ -1,0 +1,50 @@
+# 로컬(DEV · Podman Pod ksdd2) Prometheus 설정. 모든 컨테이너가 같은 Pod 네트워크라 127.0.0.1 로 수집한다.
+# K8s STAGE 설정은 deploy/base/prometheus-config.yaml (Service/DNS 기반).
+# 중복 집계 규칙: zerodefect_pipeline_* (공유 DB 상태)는 publisher 한 곳에서만 나온다 → max() 로 읽는다.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/config/alert-rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs: [{targets: ["127.0.0.1:9093"]}]
+
+scrape_configs:
+  - job_name: "prometheus"               # 경보 규칙 계산 · Alertmanager 전송 실패 감시
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+        labels: {component: prometheus}
+  - job_name: "defectcatch-api"          # 로그인 · 이력 · 비동기 접수(zerodefect_jobs_submitted_total)
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:8000"]
+        labels: {component: api}
+  - job_name: "model-server"             # 화면 검사 /predict 지표 (모델 서버 분리 후 여기서 나온다)
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:8001"]
+        labels: {component: model-server}
+  - job_name: "inspection-consumer"      # 프로세스별 처리 결과 · 처리 시간 · 상태
+    static_configs:
+      - targets: ["127.0.0.1:9101"]
+        labels: {component: consumer}
+  - job_name: "inspection-publisher"     # 전송 수 + 공유 DB 파이프라인 상태(단일 출처)
+    static_configs:
+      - targets: ["127.0.0.1:9102"]
+        labels: {component: publisher}
+  - job_name: "rabbitmq"                 # rabbitmq_prometheus 플러그인 (큐 단위 지표)
+    metrics_path: /metrics/per-object
+    static_configs:
+      - targets: ["127.0.0.1:15692"]
+        labels: {component: rabbitmq}
+  - job_name: "loki"                     # TX23 로그 저장소 상태
+    static_configs:
+      - targets: ["127.0.0.1:3100"]
+        labels: {component: loki}
+  - job_name: "alloy"                    # TX23 로그 수집기 상태 (journald 읽기 · Loki 전송)
+    static_configs:
+      - targets: ["127.0.0.1:12345"]
+        labels: {component: alloy}

@@ -1,0 +1,58 @@
+# Loki: 로그 저장 · 검색 (네임스페이스 내부 전용, 단일 Pod)
+apiVersion: v1
+kind: Service
+metadata: {name: loki}
+spec:
+  selector: {app: loki}
+  ports: [{name: http, port: 3100}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: loki
+  labels: {app: loki}
+  annotations:
+    zerodefect.io/description: "파드 로그를 저장하고 검색한다. 멈추면 로그 조회가 안 되고 검사는 계속된다."
+spec:
+  serviceName: loki
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {app: loki}
+  template:
+    metadata:
+      labels: {app: loki}
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: loki
+          image: docker.io/grafana/loki:3.7.11
+          imagePullPolicy: IfNotPresent
+          args: [-config.file=/etc/loki/loki-config.yaml]
+          ports: [{containerPort: 3100}]
+          readinessProbe:
+            httpGet: {path: /ready, port: 3100}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - {name: data, mountPath: /loki}
+            - {name: config, mountPath: /etc/loki}
+      volumes:
+        - {name: config, configMap: {name: loki-config}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 5Gi}}

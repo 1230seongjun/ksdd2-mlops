@@ -1,0 +1,11 @@
+# 장애 주입 콘솔: stage 용. prod 는 발표 때만 켠다 (chaos_engine.py 의 NAMESPACES 에 있는 환경에서만 시작한다).
+# 빼면 api 에 주소가 없어 모니터링 화면의 "장애 주입" 버튼도 사라진다. 통신 허용은 features/security 에 있다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - chaos-console.yaml
+patches:
+  - target: {kind: Deployment, name: ^api$}
+    patch: |-
+      - {op: test, path: /spec/template/spec/containers/0/name, value: api}
+      - {op: add, path: /spec/template/spec/containers/0/env/-, value: {name: CHAOS_CONSOLE_URL, value: "http://chaos-console:8200"}}

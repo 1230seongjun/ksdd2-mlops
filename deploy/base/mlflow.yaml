@@ -1,0 +1,80 @@
+# MLflow 계층: 실험 기록 · 모델 레지스트리 (Deployment 2개, 서로 다른 노드), 다른 티어는 http://mlflow:5000
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+spec:
+  selector:
+    app: mlflow
+  ports:
+    - port: 5000
+      targetPort: 5000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  labels: {app: mlflow}
+  annotations:
+    zerodefect.io/description: "학습 기록과 모델 버전을 관리한다. 멈추면 학습 기록과 모델 교체가 안 되고, 이미 올라온 모델의 검사는 계속된다."
+spec:
+  revisionHistoryLimit: 3
+  replicas: 2
+  selector:
+    matchLabels: {app: mlflow}
+  template:
+    metadata:
+      labels: {app: mlflow}
+    spec:
+      topologySpreadConstraints:   # 2대를 서로 다른 노드에
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels: {app: mlflow}
+      containers:
+        - name: mlflow
+          image: registry.zerodefect.internal:5000/ksdd2/app
+          imagePullPolicy: IfNotPresent
+          workingDir: /tmp   # 모델 등록 때 서버가 작업 폴더에 mlruns 를 만든다. 일반 사용자는 /app 에 쓸 수 없어 등록이 500 으로 실패한다
+          command:
+            - sh
+            - -c
+            - >-
+              until python -c "import socket; socket.create_connection(('zd-pg-rw', 5432), 2)" 2>/dev/null; do sleep 2; done;
+              exec mlflow server --host 0.0.0.0 --port 5000
+              --backend-store-uri "postgresql+psycopg2://$DB_USER:$DB_PASSWORD@zd-pg-rw:5432/mlflow"
+              --default-artifact-root /mlartifacts --no-serve-artifacts
+              --allowed-hosts "mlflow:5000,localhost:5000,127.0.0.1:5000,localhost:5001,127.0.0.1:5001"
+              --workers 1
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          ports:
+            - containerPort: 5000
+          env:
+            - name: DB_USER
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-user}}
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: ksdd2-secret, key: db-password}}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+              httpHeaders:
+                - {name: Host, value: "localhost:5000"}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: mlartifacts, mountPath: /mlartifacts}
+      volumes:
+        - {name: mlartifacts, persistentVolumeClaim: {claimName: ksdd2-mlartifacts-shared}}
+---
+# 노드를 비울 때(drain) 한 대씩만 내려가게
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: mlflow}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: mlflow}
