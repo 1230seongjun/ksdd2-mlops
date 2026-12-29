@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 418" width="1280" height="418" role="img" aria-label="재학습 흐름: 학습, 검증, 카나리 시험, 관리자 승인 순서로 통과해야 운영에 반영된다" font-family="Pretendard,'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<defs><marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1C2940"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2459D3"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1E7F56"/></marker><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#A8262A"/></marker><marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#B4690E"/></marker></defs>
+<rect width="1280" height="418" rx="20" fill="#F1F0EC"/>
+<rect x="36" y="44" width="284" height="330" rx="16" fill="#FFFFFF" stroke="#1E7F56" stroke-width="2" />
+<circle cx="76" cy="88" r="20" fill="#1E7F56"/>
+<text x="76" y="95" font-size="20" fill="#fff" font-weight="700" text-anchor="middle">1</text>
+<text x="108" y="96" font-size="25" fill="#1C2940" font-weight="800" text-anchor="start">학습</text>
+<text x="60" y="146" font-size="17" fill="#5C6472" font-weight="500" text-anchor="start">GPU 서버</text>
+<text x="60" y="192" font-size="19.5" fill="#1C2940" font-weight="500" text-anchor="start">작업자가 확정한 사진을</text>
+<text x="60" y="224" font-size="19.5" fill="#1C2940" font-weight="500" text-anchor="start">기존 데이터에 더함</text>
+<rect x="52" y="316" width="252" height="40" rx="10" fill="#F1F0EC" stroke="none" stroke-width="0" />
+<text x="178" y="342" font-size="16.5" fill="#5C6472" font-weight="700" text-anchor="middle">두 모델 약 15분</text>
+<path d="M320 209H341" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<rect x="344" y="44" width="284" height="330" rx="16" fill="#FFFFFF" stroke="#1E7F56" stroke-width="2" />
+<circle cx="384" cy="88" r="20" fill="#1E7F56"/>
+<text x="384" y="95" font-size="20" fill="#fff" font-weight="700" text-anchor="middle">2</text>
+<text x="416" y="96" font-size="25" fill="#1C2940" font-weight="800" text-anchor="start">검증</text>
+<text x="368" y="146" font-size="17" fill="#5C6472" font-weight="500" text-anchor="start">정답이 있는 사진</text>
+<text x="368" y="192" font-size="19.5" fill="#1C2940" font-weight="500" text-anchor="start">등록 기준을 통과하고</text>
+<text x="368" y="224" font-size="19.5" fill="#1C2940" font-weight="500" text-anchor="start">운영 모델보다</text>
+<text x="368" y="256" font-size="19.5" fill="#1C2940" font-weight="500" text-anchor="start">나빠지지 않아야 함</text>
+<rect x="360" y="316" width="252" height="40" rx="10" fill="#F1F0EC" stroke="none" stroke-width="0" />
+<text x="486" y="342" font-size="16.5" fill="#B4690E" font-weight="700" text-anchor="middle">못 넘으면 여기서 멈춤</text>
+<path d="M628 209H649" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<rect x="652" y="44" width="284" height="330" rx="16" fill="#FFFFFF" stroke="#1E7F56" stroke-width="2" />
+<circle cx="692" cy="88" r="20" fill="#1E7F56"/>
+<text x="692" y="95" font-size="20" fill="#fff" font-weight="700" text-anchor="middle">3</text>
+<text x="724" y="96" font-size="25" fill="#1C2940" font-weight="800" text-anchor="start">카나리</text>
+<text x="676" y="146" font-size="17" fill="#5C6472" font-weight="500" text-anchor="start">서버 1대</text>
+<text x="676" y="192" font-size="19.5" fill="#1C2940" font-weight="500" text-anchor="start">실제 라인 사진으로 10분</text>
+<text x="676" y="224" font-size="19.5" fill="#1C2940" font-weight="500" text-anchor="start">새 모델과 기존 모델</text>
+<text x="676" y="256" font-size="19.5" fill="#1C2940" font-weight="500" text-anchor="start">각각 200장 이상</text>
+<rect x="668" y="316" width="252" height="40" rx="10" fill="#F1F0EC" stroke="none" stroke-width="0" />
+<text x="794" y="342" font-size="16.5" fill="#5C6472" font-weight="700" text-anchor="middle">기존 서버는 계속 검사</text>
+<path d="M936 209H957" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<rect x="960" y="44" width="284" height="330" rx="16" fill="#FFFFFF" stroke="#2459D3" stroke-width="2" />
+<circle cx="1000" cy="88" r="20" fill="#2459D3"/>
+<text x="1000" y="95" font-size="20" fill="#fff" font-weight="700" text-anchor="middle">4</text>
+<text x="1032" y="96" font-size="25" fill="#1C2940" font-weight="800" text-anchor="start">승인 · 반영</text>
+<text x="984" y="146" font-size="17" fill="#5C6472" font-weight="500" text-anchor="start">관리자</text>
+<text x="984" y="192" font-size="19.5" fill="#1C2940" font-weight="500" text-anchor="start">화면에서 승인하면</text>
+<text x="984" y="224" font-size="19.5" fill="#1C2940" font-weight="500" text-anchor="start">라인을 멈추지 않고 교체</text>
+<rect x="976" y="316" width="252" height="40" rx="10" fill="#F1F0EC" stroke="none" stroke-width="0" />
+<text x="1102" y="342" font-size="16.5" fill="#5C6472" font-weight="700" text-anchor="middle">문제가 있으면 되돌리기</text>
+</svg>

@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 916" width="1280" height="916" role="img" aria-label="불량제로 구조도: 라인 사진이 api, RabbitMQ, 모델 서버를 거쳐 검사되고 재학습한 모델이 다시 검사에 쓰인다" font-family="Pretendard,'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<defs><marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1C2940"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2459D3"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1E7F56"/></marker><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#A8262A"/></marker><marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#B4690E"/></marker></defs>
+<rect width="1280" height="916" rx="20" fill="#F1F0EC"/>
+<rect x="250" y="24" width="1006" height="728" rx="18" fill="#FBFAF8" stroke="#1C2940" stroke-width="1.5" />
+<text x="274" y="56" font-size="18" fill="#1C2940" font-weight="700" text-anchor="start">Kubernetes 클러스터</text>
+<text x="1232" y="56" font-size="14.5" fill="#5C6472" font-weight="400" text-anchor="end">제어 노드 3 · 워커 4 · GPU 1  |  stage와 prod 분리</text>
+<rect x="290" y="76" width="156" height="62" rx="12" fill="#FFFFFF" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="368.0" y="103.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">Traefik</text>
+<text x="368.0" y="125.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">입구</text>
+<rect x="476" y="76" width="156" height="62" rx="12" fill="#FFFFFF" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="554.0" y="103.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">web</text>
+<text x="554.0" y="125.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">화면 · 2개</text>
+<rect x="662" y="76" width="156" height="62" rx="12" fill="#FFFFFF" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="740.0" y="103.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">llm-api</text>
+<text x="740.0" y="125.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">질문 접수 · 2개</text>
+<rect x="848" y="76" width="156" height="62" rx="12" fill="#FFFFFF" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="926.0" y="103.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">LLM</text>
+<text x="926.0" y="125.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">GPU · 사내 실행</text>
+<path d="M446 107H473" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<path d="M632 107H659" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<path d="M818 107H845" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<rect x="268" y="168" width="970" height="128" rx="14" fill="#E6ECFA" stroke="none" stroke-width="0" />
+<text x="290" y="192" font-size="15" fill="#2459D3" font-weight="700" text-anchor="start">검사</text>
+<rect x="290" y="206" width="156" height="70" rx="12" fill="#FFFFFF" stroke="#2459D3" stroke-width="1.5" />
+<text x="368.0" y="237.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">api</text>
+<text x="368.0" y="259.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">접수 · 2~3개</text>
+<rect x="476" y="206" width="156" height="70" rx="12" fill="#FFFFFF" stroke="#2459D3" stroke-width="1.5" />
+<text x="554.0" y="237.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">publisher</text>
+<text x="554.0" y="259.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">작업 전달 · 2개</text>
+<rect x="662" y="206" width="156" height="70" rx="12" fill="#FFFFFF" stroke="#2459D3" stroke-width="1.5" />
+<text x="740.0" y="237.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">RabbitMQ</text>
+<text x="740.0" y="259.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">대기열 · 3대</text>
+<rect x="848" y="206" width="156" height="70" rx="12" fill="#FFFFFF" stroke="#2459D3" stroke-width="1.5" />
+<text x="926.0" y="237.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">consumer</text>
+<text x="926.0" y="259.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">검사 작업자 · 5개</text>
+<rect x="1034" y="206" width="156" height="70" rx="12" fill="#FFFFFF" stroke="#2459D3" stroke-width="1.5" />
+<text x="1112.0" y="237.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">모델 서버</text>
+<text x="1112.0" y="259.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">판정 · 2~4개</text>
+<path d="M632 241H659" fill="none" stroke="#2459D3" stroke-width="2" marker-end="url(#ab)" />
+<path d="M818 241H845" fill="none" stroke="#2459D3" stroke-width="2" marker-end="url(#ab)" />
+<path d="M1004 241H1031" fill="none" stroke="#2459D3" stroke-width="2" marker-end="url(#ab)" />
+<path d="M554.0 138V154H368.0V203" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<rect x="268" y="336" width="970" height="108" rx="14" fill="#E7E6E1" stroke="none" stroke-width="0" />
+<text x="290" y="360" font-size="15" fill="#5C6472" font-weight="700" text-anchor="start">저장</text>
+<rect x="290" y="370" width="342" height="60" rx="12" fill="#FFFFFF" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="461.0" y="396.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">PostgreSQL</text>
+<text x="461.0" y="418.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">검사 기록 · 할 일 목록 · 계정 | 2대, 자동 전환</text>
+<rect x="662" y="370" width="528" height="60" rx="12" fill="#FFFFFF" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="926.0" y="396.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">SeaweedFS</text>
+<text x="926.0" y="418.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">제품 사진 · 학습 데이터 · 모델 파일 | 노드들이 함께 쓰는 폴더</text>
+<path d="M368.0 276V333" fill="none" stroke="#2459D3" stroke-width="2" marker-end="url(#ab)" />
+<text x="378.0" y="317" font-size="13" fill="#2459D3" font-weight="600" text-anchor="start">사진 · 할 일 저장</text>
+<path d="M584.0 336V279" fill="none" stroke="#2459D3" stroke-width="2" marker-end="url(#ab)" />
+<text x="594.0" y="317" font-size="13" fill="#2459D3" font-weight="600" text-anchor="start">보낼 일 확인</text>
+<path d="M926.0 276V333" fill="none" stroke="#2459D3" stroke-width="2" marker-end="url(#ab)" />
+<text x="936.0" y="317" font-size="13" fill="#2459D3" font-weight="600" text-anchor="start">사진 읽기 · 결과 저장</text>
+<rect x="268" y="484" width="970" height="128" rx="14" fill="#E0EFE7" stroke="none" stroke-width="0" />
+<text x="290" y="508" font-size="15" fill="#1E7F56" font-weight="700" text-anchor="start">재학습</text>
+<rect x="290" y="522" width="156" height="70" rx="12" fill="#FFFFFF" stroke="#1E7F56" stroke-width="1.5" />
+<text x="368.0" y="553.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">학습 서버</text>
+<text x="368.0" y="575.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">GPU</text>
+<rect x="476" y="522" width="156" height="70" rx="12" fill="#FFFFFF" stroke="#1E7F56" stroke-width="1.5" />
+<text x="554.0" y="553.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">MLflow</text>
+<text x="554.0" y="575.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">모델 기록 · 후보 등록</text>
+<rect x="662" y="522" width="156" height="70" rx="12" fill="#FFFFFF" stroke="#1E7F56" stroke-width="1.5" />
+<text x="740.0" y="553.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">카나리</text>
+<text x="740.0" y="575.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">서버 1대로 먼저 시험</text>
+<rect x="848" y="522" width="156" height="70" rx="12" fill="#FFFFFF" stroke="#1E7F56" stroke-width="1.5" />
+<text x="926.0" y="553.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">관리자 승인</text>
+<text x="926.0" y="575.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">사람이 결정</text>
+<rect x="1034" y="522" width="156" height="70" rx="12" fill="#FFFFFF" stroke="#1E7F56" stroke-width="1.5" />
+<text x="1112.0" y="553.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">운영 반영</text>
+<text x="1112.0" y="575.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">라인 멈춤 없이 교체</text>
+<path d="M446 557H473" fill="none" stroke="#1E7F56" stroke-width="2" marker-end="url(#ag)" />
+<path d="M632 557H659" fill="none" stroke="#1E7F56" stroke-width="2" marker-end="url(#ag)" />
+<path d="M818 557H845" fill="none" stroke="#1E7F56" stroke-width="2" marker-end="url(#ag)" />
+<path d="M1004 557H1031" fill="none" stroke="#1E7F56" stroke-width="2" marker-end="url(#ag)" />
+<path d="M368.0 444V519" fill="none" stroke="#1E7F56" stroke-width="2" marker-end="url(#ag)" />
+<text x="378.0" y="470" font-size="13" fill="#1E7F56" font-weight="600" text-anchor="start">작업자가 확정한 사진</text>
+<path d="M1190 557H1222V241H1193" fill="none" stroke="#1E7F56" stroke-width="2" marker-end="url(#ag)" />
+<text x="1212" y="470" font-size="13" fill="#1E7F56" font-weight="600" text-anchor="end">새 모델</text>
+<rect x="268" y="628" width="970" height="110" rx="14" fill="#F6EBDB" stroke="none" stroke-width="0" />
+<text x="290" y="652" font-size="15" fill="#B4690E" font-weight="700" text-anchor="start">관측</text>
+<rect x="290" y="664" width="156" height="60" rx="12" fill="#FFFFFF" stroke="#DDBE93" stroke-width="1.5" />
+<text x="368.0" y="690.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">Prometheus</text>
+<text x="368.0" y="712.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">지표 · 2개</text>
+<rect x="476" y="664" width="156" height="60" rx="12" fill="#FFFFFF" stroke="#DDBE93" stroke-width="1.5" />
+<text x="554.0" y="690.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">Alertmanager</text>
+<text x="554.0" y="712.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">경보 · 2개</text>
+<rect x="662" y="664" width="156" height="60" rx="12" fill="#FFFFFF" stroke="#DDBE93" stroke-width="1.5" />
+<text x="740.0" y="690.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">Grafana</text>
+<text x="740.0" y="712.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">그래프 · 2개</text>
+<rect x="848" y="664" width="156" height="60" rx="12" fill="#FFFFFF" stroke="#DDBE93" stroke-width="1.5" />
+<text x="926.0" y="690.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">Loki · Alloy</text>
+<text x="926.0" y="712.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">로그</text>
+<rect x="1034" y="664" width="156" height="60" rx="12" fill="#FFFFFF" stroke="#DDBE93" stroke-width="1.5" />
+<text x="1112.0" y="690.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">장애 주입</text>
+<text x="1112.0" y="712.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">복구 시험</text>
+<rect x="24" y="76" width="186" height="62" rx="12" fill="#FFFFFF" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="117.0" y="103.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">작업자 · 관리자</text>
+<text x="117.0" y="125.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">웹 브라우저</text>
+<path d="M210 107H287" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<rect x="24" y="206" width="186" height="70" rx="12" fill="#FFFFFF" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="117.0" y="237.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">생산 라인</text>
+<text x="117.0" y="259.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">사진을 계속 전송</text>
+<path d="M210 241H287" fill="none" stroke="#2459D3" stroke-width="2" marker-end="url(#ab)" />
+<text x="117" y="166" font-size="13" fill="#5C6472" font-weight="400" text-anchor="middle">HTTPS · 로그인</text>
+<rect x="24" y="776" width="1232" height="116" rx="16" fill="#FFFFFF" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="48" y="840" font-size="15" fill="#1C2940" font-weight="700" text-anchor="start">배포</text>
+<rect x="118" y="800" width="198" height="68" rx="12" fill="#F7F6F3" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="217.0" y="830.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">Gitea</text>
+<text x="217.0" y="852.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">PR 검토 · 병합</text>
+<rect x="346" y="800" width="198" height="68" rx="12" fill="#F7F6F3" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="445.0" y="830.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">Tekton</text>
+<text x="445.0" y="852.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">테스트 · 이미지 빌드</text>
+<rect x="574" y="800" width="198" height="68" rx="12" fill="#F7F6F3" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="673.0" y="830.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">zot</text>
+<text x="673.0" y="852.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">이미지 보관</text>
+<rect x="802" y="800" width="198" height="68" rx="12" fill="#F7F6F3" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="901.0" y="830.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">Argo CD</text>
+<text x="901.0" y="852.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">Git과 같게 유지</text>
+<rect x="1030" y="800" width="198" height="68" rx="12" fill="#F7F6F3" stroke="#C9C7C0" stroke-width="1.5" />
+<text x="1129.0" y="830.0" font-size="17" fill="#1C2940" font-weight="700" text-anchor="middle">stage → prod</text>
+<text x="1129.0" y="852.0" font-size="13.5" fill="#5C6472" font-weight="400" text-anchor="middle">stage 자동 · prod 승격 PR</text>
+<path d="M316 834H343" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<path d="M544 834H571" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<path d="M772 834H799" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<path d="M1000 834H1027" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+<path d="M1129 800V755" fill="none" stroke="#1C2940" stroke-width="2" marker-end="url(#ai)" />
+</svg>

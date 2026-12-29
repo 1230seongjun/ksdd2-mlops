@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1196" width="1280" height="1196" role="img" aria-label="불량제로 팀 대시보드. 팀원 5명, 커밋 415개, 합친 PR 188개, 작업한 날 39일. 날짜별 커밋, 사용한 언어, 만든 서비스 6가지" font-family="Pretendard,'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif"><rect width="1280" height="1196" rx="20" fill="#0B0F17"/>
+<circle cx="166" cy="150" r="112" fill="#05070C" stroke="#283248" stroke-width="3"/><path d="M112 98H220V120L152 178H220V202H112V180L180 122H112Z" fill="#6E9BFF"/><path d="M112 98H220V120H112ZM112 180V202H220V178H140Z" fill="#9CC6FF"/>
+<text x="40" y="318" font-size="38" fill="#F4F7FC" font-weight="800" text-anchor="start">불량제로</text>
+<text x="40" y="350" font-size="20" fill="#A3AFC4" font-weight="400" text-anchor="start">@team-zerodefect</text>
+<rect x="40" y="376" width="86" height="34" rx="17" fill="#6E9BFF" fill-opacity=".16" stroke="#6E9BFF" stroke-opacity=".6"/><circle cx="57" cy="393" r="4.5" fill="#6E9BFF"/>
+<text x="68" y="399" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">MLOps</text>
+<rect x="133.60000000000002" y="376" width="119" height="34" rx="17" fill="#54C08A" fill-opacity=".16" stroke="#54C08A" stroke-opacity=".6"/><circle cx="150.60000000000002" cy="393" r="4.5" fill="#54C08A"/>
+<text x="161.60000000000002" y="399" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">온프레미스</text>
+<rect x="40" y="420" width="140" height="34" rx="17" fill="#F0A83C" fill-opacity=".16" stroke="#F0A83C" stroke-opacity=".6"/><circle cx="57" cy="437" r="4.5" fill="#F0A83C"/>
+<text x="68" y="443" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">스마트 팩토리</text>
+<text x="40" y="492" font-size="18.5" fill="#A3AFC4" font-weight="400" text-anchor="start">NHN Cloud AI 팩토리 부트캠프</text>
+<text x="40" y="524" font-size="18.5" fill="#A3AFC4" font-weight="400" text-anchor="start">2026년 10월 ~ 12월</text>
+<text x="40" y="556" font-size="18.5" fill="#A3AFC4" font-weight="400" text-anchor="start">서버 8대로 직접 만든 클러스터</text>
+<text x="40" y="614" font-size="22" fill="#F4F7FC" font-weight="700" text-anchor="start">팀원</text>
+<circle cx="64" cy="668" r="24" fill="#F0A83C" fill-opacity=".2" stroke="#F0A83C"/>
+<text x="64" y="675" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">성준</text>
+<text x="102" y="664" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">조성준</text>
+<text x="102" y="688" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">CI · 보안 · 알림</text>
+<circle cx="64" cy="760" r="24" fill="#54C08A" fill-opacity=".2" stroke="#54C08A"/>
+<text x="64" y="767" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">찬희</text>
+<text x="102" y="756" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">김찬희</text>
+<text x="102" y="780" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">클러스터 · LLM</text>
+<circle cx="64" cy="852" r="24" fill="#E77A9B" fill-opacity=".2" stroke="#E77A9B"/>
+<text x="64" y="859" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">준환</text>
+<text x="102" y="848" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">장준환</text>
+<text x="102" y="872" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">웹 · 관제</text>
+<circle cx="64" cy="944" r="24" fill="#6E9BFF" fill-opacity=".2" stroke="#6E9BFF"/>
+<text x="64" y="951" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">연궁</text>
+<text x="102" y="940" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">지연궁</text>
+<text x="102" y="964" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">비동기 검사 · 재학습</text>
+<circle cx="64" cy="1036" r="24" fill="#B58CF2" fill-opacity=".2" stroke="#B58CF2"/>
+<text x="64" y="1043" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">성윤</text>
+<text x="102" y="1032" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">우성윤</text>
+<text x="102" y="1056" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">검사 이력 · 데이터</text>
+<rect x="352" y="36" width="892" height="92" rx="14" fill="#121825" stroke="#283248"/>
+<text x="380" y="76" font-size="25" fill="#F4F7FC" font-weight="700" text-anchor="start">공장 안에서 도는 표면 결함 검사 시스템</text>
+<text x="380" y="107" font-size="18.5" fill="#A3AFC4" font-weight="400" text-anchor="start">검사, 재학습, 모델 교체, 장애 대응을 다섯 명이 함께 만들었습니다</text>
+<rect x="352.0" y="144" width="211.0" height="116" rx="14" fill="#121825" stroke="#283248"/>
+<text x="457.5" y="206" font-size="46" fill="#F4F7FC" font-weight="800" text-anchor="middle">5</text>
+<text x="457.5" y="238" font-size="18.5" fill="#A3AFC4" font-weight="500" text-anchor="middle">팀원</text>
+<rect x="579.0" y="144" width="211.0" height="116" rx="14" fill="#121825" stroke="#283248"/>
+<text x="684.5" y="206" font-size="46" fill="#F4F7FC" font-weight="800" text-anchor="middle">415</text>
+<text x="684.5" y="238" font-size="18.5" fill="#A3AFC4" font-weight="500" text-anchor="middle">커밋</text>
+<rect x="806.0" y="144" width="211.0" height="116" rx="14" fill="#121825" stroke="#283248"/>
+<text x="911.5" y="206" font-size="46" fill="#F4F7FC" font-weight="800" text-anchor="middle">188</text>
+<text x="911.5" y="238" font-size="18.5" fill="#A3AFC4" font-weight="500" text-anchor="middle">합친 PR</text>
+<rect x="1033.0" y="144" width="211.0" height="116" rx="14" fill="#121825" stroke="#283248"/>
+<text x="1138.5" y="206" font-size="46" fill="#F4F7FC" font-weight="800" text-anchor="middle">39</text>
+<text x="1138.5" y="238" font-size="18.5" fill="#A3AFC4" font-weight="500" text-anchor="middle">작업한 날</text>
+<rect x="352" y="276" width="892" height="310" rx="14" fill="#121825" stroke="#283248"/>
+<text x="380" y="314" font-size="21" fill="#F4F7FC" font-weight="700" text-anchor="start">날짜별 커밋</text>
+<text x="1216" y="314" font-size="18.5" fill="#A3AFC4" font-weight="500" text-anchor="end">총 415개</text>
+<text x="453.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">11/2</text>
+<rect x="424" y="358" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="424" y="385" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<rect x="424" y="412" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="424" y="439" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="424" y="466" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="424" y="493" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="424" y="520" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<text x="516.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">11/9</text>
+<rect x="487" y="358" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="487" y="385" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="487" y="412" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="487" y="439" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<rect x="487" y="466" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="487" y="493" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="487" y="520" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<text x="579.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">11/16</text>
+<rect x="550" y="358" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<rect x="550" y="385" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<rect x="550" y="412" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="550" y="439" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="550" y="466" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<rect x="550" y="493" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="550" y="520" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<text x="642.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">11/23</text>
+<rect x="613" y="358" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="613" y="385" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="613" y="412" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="613" y="439" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="613" y="466" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="613" y="493" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<rect x="613" y="520" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
+<text x="705.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">11/30</text>
+<rect x="676" y="358" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="676" y="385" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<rect x="676" y="412" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="676" y="439" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="676" y="466" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="676" y="493" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="676" y="520" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<text x="768.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">12/7</text>
+<rect x="739" y="358" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<rect x="739" y="385" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="739" y="412" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="739" y="439" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="739" y="466" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="739" y="493" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<rect x="739" y="520" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
+<text x="831.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">12/14</text>
+<rect x="802" y="358" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<rect x="802" y="385" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
+<rect x="802" y="412" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
+<rect x="802" y="439" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
+<rect x="802" y="466" width="58" height="22" rx="5" fill="#B9D0FF"></rect>
+<rect x="802" y="493" width="58" height="22" rx="5" fill="#23407F"></rect>
+<rect x="802" y="520" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
+<text x="894.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">12/21</text>
+<rect x="865" y="358" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
+<rect x="865" y="385" width="58" height="22" rx="5" fill="#B9D0FF"></rect>
+<rect x="865" y="412" width="58" height="22" rx="5" fill="#B9D0FF"></rect>
+<rect x="865" y="439" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
+<rect x="865" y="466" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="865" y="493" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<rect x="865" y="520" width="58" height="22" rx="5" fill="#1B2436"></rect>
+<text x="408" y="375" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="end">월</text>
+<text x="408" y="429" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="end">수</text>
+<text x="408" y="483" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="end">금</text>
+<text x="408" y="537" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="end">일</text>
+<circle cx="956" cy="380" r="6" fill="#6E9BFF"/><path d="M956 390V432" stroke="#283248" stroke-width="2"/>
+<text x="974" y="386" font-size="18" fill="#F4F7FC" font-weight="700" text-anchor="start">11월 25일</text>
+<text x="974" y="410" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">1차 마무리</text>
+<circle cx="956" cy="442" r="6" fill="#6E9BFF"/><path d="M956 452V494" stroke="#283248" stroke-width="2"/>
+<text x="974" y="448" font-size="18" fill="#F4F7FC" font-weight="700" text-anchor="start">12월 18일</text>
+<text x="974" y="472" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">하루 43개로 최다</text>
+<circle cx="956" cy="504" r="6" fill="#6E9BFF"/>
+<text x="974" y="510" font-size="18" fill="#F4F7FC" font-weight="700" text-anchor="start">12월 24일</text>
+<text x="974" y="534" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">운영 환경에 반영</text>
+<text x="424" y="572" font-size="14.5" fill="#A3AFC4" font-weight="400" text-anchor="start">적음</text>
+<rect x="462" y="560" width="19" height="13" rx="3" fill="#23407F"/>
+<rect x="486" y="560" width="19" height="13" rx="3" fill="#2F5FC4"/>
+<rect x="510" y="560" width="19" height="13" rx="3" fill="#5B8CFF"/>
+<rect x="534" y="560" width="19" height="13" rx="3" fill="#B9D0FF"/>
+<text x="564" y="572" font-size="14.5" fill="#A3AFC4" font-weight="400" text-anchor="start">많음 · 자동 배포와 병합 커밋은 제외</text>
+<rect x="352" y="602" width="438.0" height="232" rx="14" fill="#121825" stroke="#283248"/>
+<text x="380" y="642" font-size="21" fill="#F4F7FC" font-weight="700" text-anchor="start">핵심 기술</text>
+<rect x="380" y="662" width="133" height="34" rx="17" fill="#5B8CFF" fill-opacity=".16" stroke="#5B8CFF" stroke-opacity=".6"/><circle cx="397" cy="679" r="4.5" fill="#5B8CFF"/>
+<text x="408" y="685" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">Kubernetes</text>
+<rect x="521.2" y="662" width="114" height="34" rx="17" fill="#FF8A3D" fill-opacity=".16" stroke="#FF8A3D" stroke-opacity=".6"/><circle cx="538.2" cy="679" r="4.5" fill="#FF8A3D"/>
+<text x="549.2" y="685" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">RabbitMQ</text>
+<rect x="643.36" y="662" width="105" height="34" rx="17" fill="#F2694B" fill-opacity=".16" stroke="#F2694B" stroke-opacity=".6"/><circle cx="660.36" cy="679" r="4.5" fill="#F2694B"/>
+<text x="671.36" y="685" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">PyTorch</text>
+<rect x="380" y="705" width="105" height="34" rx="17" fill="#2DB89B" fill-opacity=".16" stroke="#2DB89B" stroke-opacity=".6"/><circle cx="397" cy="722" r="4.5" fill="#2DB89B"/>
+<text x="408" y="728" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">FastAPI</text>
+<rect x="492.64" y="705" width="133" height="34" rx="17" fill="#7DA2F5" fill-opacity=".16" stroke="#7DA2F5" stroke-opacity=".6"/><circle cx="509.64" cy="722" r="4.5" fill="#7DA2F5"/>
+<text x="520.64" y="728" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">PostgreSQL</text>
+<rect x="633.84" y="705" width="95" height="34" rx="17" fill="#3BB2F0" fill-opacity=".16" stroke="#3BB2F0" stroke-opacity=".6"/><circle cx="650.84" cy="722" r="4.5" fill="#3BB2F0"/>
+<text x="661.84" y="728" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">MLflow</text>
+<rect x="380" y="748" width="100" height="34" rx="17" fill="#F28C64" fill-opacity=".16" stroke="#F28C64" stroke-opacity=".6"/><circle cx="397" cy="765" r="4.5" fill="#F28C64"/>
+<text x="408" y="771" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">Argo CD</text>
+<rect x="488.22" y="748" width="95" height="34" rx="17" fill="#F2C230" fill-opacity=".16" stroke="#F2C230" stroke-opacity=".6"/><circle cx="505.22" cy="765" r="4.5" fill="#F2C230"/>
+<text x="516.22" y="771" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">Cilium</text>
+<rect x="591.34" y="748" width="133" height="34" rx="17" fill="#F07A52" fill-opacity=".16" stroke="#F07A52" stroke-opacity=".6"/><circle cx="608.34" cy="765" r="4.5" fill="#F07A52"/>
+<text x="619.34" y="771" font-size="17" fill="#F4F7FC" font-weight="500" text-anchor="start">Prometheus</text>
+<rect x="806.0" y="602" width="438.0" height="232" rx="14" fill="#121825" stroke="#283248"/>
+<circle cx="910.0" cy="720" r="62" fill="none" stroke="#4B8BD4" stroke-width="28" stroke-dasharray="174.2 215.3" transform="rotate(-90.0 910.0 720)"/>
+<circle cx="910.0" cy="720" r="62" fill="none" stroke="#F2D64B" stroke-width="28" stroke-dasharray="151.4 238.2" transform="rotate(72.9 910.0 720)"/>
+<circle cx="910.0" cy="720" r="62" fill="none" stroke="#9B6BDF" stroke-width="28" stroke-dasharray="34.0 355.6" transform="rotate(214.6 910.0 720)"/>
+<circle cx="910.0" cy="720" r="62" fill="none" stroke="#F0693B" stroke-width="28" stroke-dasharray="7.7 381.8" transform="rotate(247.8 910.0 720)"/>
+<circle cx="910.0" cy="720" r="62" fill="none" stroke="#6B7890" stroke-width="28" stroke-dasharray="12.2 377.3" transform="rotate(256.8 910.0 720)"/>
+<text x="910.0" y="727" font-size="19" fill="#A3AFC4" font-weight="500" text-anchor="middle">언어</text>
+<circle cx="1012.0" cy="642" r="7" fill="#4B8BD4"/>
+<text x="1030.0" y="648" font-size="19" fill="#F4F7FC" font-weight="400" text-anchor="start">Python</text>
+<text x="1218.0" y="648" font-size="19" fill="#A3AFC4" font-weight="500" text-anchor="end">45%</text>
+<circle cx="1012.0" cy="680" r="7" fill="#F2D64B"/>
+<text x="1030.0" y="686" font-size="19" fill="#F4F7FC" font-weight="400" text-anchor="start">JavaScript</text>
+<text x="1218.0" y="686" font-size="19" fill="#A3AFC4" font-weight="500" text-anchor="end">39%</text>
+<circle cx="1012.0" cy="718" r="7" fill="#9B6BDF"/>
+<text x="1030.0" y="724" font-size="19" fill="#F4F7FC" font-weight="400" text-anchor="start">CSS</text>
+<text x="1218.0" y="724" font-size="19" fill="#A3AFC4" font-weight="500" text-anchor="end">9%</text>
+<circle cx="1012.0" cy="756" r="7" fill="#F0693B"/>
+<text x="1030.0" y="762" font-size="19" fill="#F4F7FC" font-weight="400" text-anchor="start">HTML</text>
+<text x="1218.0" y="762" font-size="19" fill="#A3AFC4" font-weight="500" text-anchor="end">2%</text>
+<circle cx="1012.0" cy="794" r="7" fill="#6B7890"/>
+<text x="1030.0" y="800" font-size="19" fill="#F4F7FC" font-weight="400" text-anchor="start">기타</text>
+<text x="1218.0" y="800" font-size="19" fill="#A3AFC4" font-weight="500" text-anchor="end">4%</text>
+<text x="352" y="882" font-size="23" fill="#F4F7FC" font-weight="700" text-anchor="start">우리가 만든 것</text>
+<rect x="352.0" y="900" width="438.0" height="80" rx="14" fill="#121825" stroke="#283248"/>
+<text x="374.0" y="933" font-size="20" fill="#6E9BFF" font-weight="700" text-anchor="start">비동기 검사</text>
+<text x="374.0" y="961" font-size="17.5" fill="#A3AFC4" font-weight="400" text-anchor="start">사진이 몰려도 라인은 기다리지 않음</text>
+<rect x="683" y="913" width="91" height="26" rx="13" fill="#FF8A3D" fill-opacity=".18"/>
+<text x="728.4" y="931" font-size="15" fill="#FF8A3D" font-weight="600" text-anchor="middle">RabbitMQ</text>
+<rect x="806.0" y="900" width="438.0" height="80" rx="14" fill="#121825" stroke="#283248"/>
+<text x="828.0" y="933" font-size="20" fill="#6E9BFF" font-weight="700" text-anchor="start">통합 관제</text>
+<text x="828.0" y="961" font-size="17.5" fill="#A3AFC4" font-weight="400" text-anchor="start">라인과 서버 상태를 한 화면에서</text>
+<rect x="1145" y="913" width="83" height="26" rx="13" fill="#F28C64" fill-opacity=".18"/>
+<text x="1186.6" y="931" font-size="15" fill="#F28C64" font-weight="600" text-anchor="middle">Grafana</text>
+<rect x="352.0" y="992" width="438.0" height="80" rx="14" fill="#121825" stroke="#283248"/>
+<text x="374.0" y="1025" font-size="20" fill="#6E9BFF" font-weight="700" text-anchor="start">재학습과 모델 교체</text>
+<text x="374.0" y="1053" font-size="17.5" fill="#A3AFC4" font-weight="400" text-anchor="start">시험하고 승인한 모델만 라인에 반영</text>
+<rect x="700" y="1005" width="74" height="26" rx="13" fill="#3BB2F0" fill-opacity=".18"/>
+<text x="736.8" y="1023" font-size="15" fill="#3BB2F0" font-weight="600" text-anchor="middle">MLflow</text>
+<rect x="806.0" y="992" width="438.0" height="80" rx="14" fill="#121825" stroke="#283248"/>
+<text x="828.0" y="1025" font-size="20" fill="#6E9BFF" font-weight="700" text-anchor="start">분석 LLM</text>
+<text x="828.0" y="1053" font-size="17.5" fill="#A3AFC4" font-weight="400" text-anchor="start">원인을 말로 묻고 그림으로 확인</text>
+<rect x="1132" y="1005" width="96" height="26" rx="13" fill="#B58CF2" fill-opacity=".18"/>
+<text x="1180.15" y="1023" font-size="15" fill="#B58CF2" font-weight="600" text-anchor="middle">llama.cpp</text>
+<rect x="352.0" y="1084" width="438.0" height="80" rx="14" fill="#121825" stroke="#283248"/>
+<text x="374.0" y="1117" font-size="20" fill="#6E9BFF" font-weight="700" text-anchor="start">장애 대응</text>
+<text x="374.0" y="1145" font-size="17.5" fill="#A3AFC4" font-weight="400" text-anchor="start">일부러 고장 내고 복구를 확인</text>
+<rect x="666" y="1097" width="108" height="26" rx="13" fill="#5B8CFF" fill-opacity=".18"/>
+<text x="720.0" y="1115" font-size="15" fill="#5B8CFF" font-weight="600" text-anchor="middle">Kubernetes</text>
+<rect x="806.0" y="1084" width="438.0" height="80" rx="14" fill="#121825" stroke="#283248"/>
+<text x="828.0" y="1117" font-size="20" fill="#6E9BFF" font-weight="700" text-anchor="start">자동 배포</text>
+<text x="828.0" y="1145" font-size="17.5" fill="#A3AFC4" font-weight="400" text-anchor="start">코드를 합치면 시험 환경까지 자동</text>
+<rect x="1149" y="1097" width="79" height="26" rx="13" fill="#54C08A" fill-opacity=".18"/>
+<text x="1188.55" y="1115" font-size="15" fill="#54C08A" font-weight="600" text-anchor="middle">Argo CD</text>
+</svg>
