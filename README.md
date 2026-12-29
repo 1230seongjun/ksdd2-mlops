@@ -125,11 +125,11 @@
 <img src="docs/images/team-hub.svg" alt="불량제로 팀 대시보드. 팀원 5명의 역할, 날짜별 커밋 415개, 핵심 기술, 사용한 언어, 만든 서비스 6가지" width="100%">
 
 <p align="center">
-<a href="https://github.com/1230seongjun"><img src="docs/images/team-1230seongjun.svg" alt="조성준. CI · 보안 · 알림. 코드 저장소 관리, 통신 정책, 장애 주입" width="18.5%"></a>
-<a href="https://github.com/cksgml0614"><img src="docs/images/team-cksgml0614.svg" alt="김찬희. 클러스터 · LLM. 클러스터 구축과 이전, stage/prod 분리, 모델 개발과 승격" width="18.5%"></a>
-<a href="https://github.com/junhwan12"><img src="docs/images/team-junhwan12.svg" alt="장준환. 웹 · 관제. 웹 서비스와 UI, 추론 API, 인증, 모니터링, 라인 데이터" width="18.5%"></a>
-<a href="https://github.com/wonair1"><img src="docs/images/team-wonair1.svg" alt="지연궁. 비동기 검사 · 재학습. RabbitMQ 비동기 처리, 재학습과 모델 배포, prod 승격 관리, 모델 개발" width="18.5%"></a>
-<a href="https://github.com/seongyunu6"><img src="docs/images/team-seongyunu6.svg" alt="우성윤. 검사 이력 · 데이터. 검사 이력 조회, CSV 내보내기, MLflow, DB 연동, 환경변수 관리" width="18.5%"></a>
+<a href="https://github.com/1230seongjun"><img src="docs/images/team-1230seongjun.svg" alt="조성준. 팀장 · 보안과 알림. 코드 저장소 관리, 통신 정책, 장애 주입" width="18.5%"></a>
+<a href="https://github.com/seongyunu6"><img src="docs/images/team-seongyunu6.svg" alt="우성윤. 서버와 클러스터. 검사 이력 조회, CSV 내보내기, MLflow, DB 연동, 환경변수 관리" width="18.5%"></a>
+<a href="https://github.com/junhwan12"><img src="docs/images/team-junhwan12.svg" alt="장준환. 모니터링과 관제. 웹 서비스와 UI, 추론 API, 인증, 모니터링, 라인 데이터" width="18.5%"></a>
+<a href="https://github.com/wonair1"><img src="docs/images/team-wonair1.svg" alt="지연궁. 검사와 AI 모델. RabbitMQ 비동기 처리, 재학습과 모델 배포, prod 승격 관리, 모델 개발" width="18.5%"></a>
+<a href="https://github.com/cksgml0614"><img src="docs/images/team-cksgml0614.svg" alt="김찬희. 배포와 분석 LLM. 클러스터 구축과 이전, stage/prod 분리, 모델 개발과 승격" width="18.5%"></a>
 </p>
 
 ## 실행하기

@@ -15,23 +15,23 @@
 <circle cx="64" cy="668" r="24" fill="#F0A83C" fill-opacity=".2" stroke="#F0A83C"/>
 <text x="64" y="675" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">성준</text>
 <text x="102" y="664" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">조성준</text>
-<text x="102" y="688" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">CI · 보안 · 알림</text>
-<circle cx="64" cy="760" r="24" fill="#54C08A" fill-opacity=".2" stroke="#54C08A"/>
-<text x="64" y="767" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">찬희</text>
-<text x="102" y="756" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">김찬희</text>
-<text x="102" y="780" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">클러스터 · LLM</text>
+<text x="102" y="688" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">팀장 · 보안과 알림</text>
+<circle cx="64" cy="760" r="24" fill="#B58CF2" fill-opacity=".2" stroke="#B58CF2"/>
+<text x="64" y="767" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">성윤</text>
+<text x="102" y="756" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">우성윤</text>
+<text x="102" y="780" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">서버와 클러스터</text>
 <circle cx="64" cy="852" r="24" fill="#E77A9B" fill-opacity=".2" stroke="#E77A9B"/>
 <text x="64" y="859" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">준환</text>
 <text x="102" y="848" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">장준환</text>
-<text x="102" y="872" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">웹 · 관제</text>
+<text x="102" y="872" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">모니터링과 관제</text>
 <circle cx="64" cy="944" r="24" fill="#6E9BFF" fill-opacity=".2" stroke="#6E9BFF"/>
 <text x="64" y="951" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">연궁</text>
 <text x="102" y="940" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">지연궁</text>
-<text x="102" y="964" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">비동기 검사 · 재학습</text>
-<circle cx="64" cy="1036" r="24" fill="#B58CF2" fill-opacity=".2" stroke="#B58CF2"/>
-<text x="64" y="1043" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">성윤</text>
-<text x="102" y="1032" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">우성윤</text>
-<text x="102" y="1056" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">검사 이력 · 데이터</text>
+<text x="102" y="964" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">검사와 AI 모델</text>
+<circle cx="64" cy="1036" r="24" fill="#54C08A" fill-opacity=".2" stroke="#54C08A"/>
+<text x="64" y="1043" font-size="17" fill="#F4F7FC" font-weight="700" text-anchor="middle">찬희</text>
+<text x="102" y="1032" font-size="20" fill="#F4F7FC" font-weight="700" text-anchor="start">김찬희</text>
+<text x="102" y="1056" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">배포와 분석 LLM</text>
 <rect x="352" y="36" width="892" height="92" rx="14" fill="#121825" stroke="#283248"/>
 <text x="380" y="76" font-size="25" fill="#F4F7FC" font-weight="700" text-anchor="start">공장 안에서 도는 표면 결함 검사 시스템</text>
 <text x="380" y="107" font-size="18.5" fill="#A3AFC4" font-weight="400" text-anchor="start">검사, 재학습, 모델 교체, 장애 대응을 다섯 명이 함께 만들었습니다</text>

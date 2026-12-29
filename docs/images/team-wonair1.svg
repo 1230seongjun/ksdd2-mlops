@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 330" width="256" height="330" role="img" aria-label="지연궁. 비동기 검사 · 재학습. RabbitMQ 비동기 처리, 재학습과 모델 배포, prod 승격 관리, 모델 개발" font-family="Pretendard,'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 330" width="256" height="330" role="img" aria-label="지연궁. 검사와 AI 모델. RabbitMQ 비동기 처리, 재학습과 모델 배포, prod 승격 관리, 모델 개발" font-family="Pretendard,'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
 <rect x="1" y="1" width="254" height="328" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
 <circle cx="128" cy="66" r="38" fill="#2459D3"/>
 <text x="128" y="75" font-size="25" fill="#fff" font-weight="800" text-anchor="middle">연궁</text>
 <text x="128" y="138" font-size="25" fill="#1C2940" font-weight="800" text-anchor="middle">지연궁</text>
-<text x="128" y="168" font-size="18.5" fill="#2459D3" font-weight="700" text-anchor="middle">비동기 검사 · 재학습</text>
+<text x="128" y="168" font-size="18.5" fill="#2459D3" font-weight="700" text-anchor="middle">검사와 AI 모델</text>
 <path d="M36 186H220" stroke="#D8D6CF" stroke-width="1.5"/>
 <text x="128" y="218" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="middle">RabbitMQ 비동기 처리</text>
 <text x="128" y="247" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="middle">재학습과 모델 배포</text>
