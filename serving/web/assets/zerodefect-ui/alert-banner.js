@@ -159,9 +159,9 @@
       if (focused) (box.querySelector(`[data-part="${focused}"]`) ?? close).focus({ preventScroll: true });
     }
     let serial = 0;
-    function show({ level = "info", title, text: body, brief = body, action, simulated = false }) {
+    function show({ level = "info", title, text: body, brief = body, action }) {
       attach();
-      const name = (simulated ? "[시연] " : "") + title;
+      const name = title;
       const card = cards.get(name) ?? create(name);
       card.items.unshift({ id: `item-${++serial}`, level, title: name, text: body, brief, action, at: Date.now() });
       card.items.length = Math.min(card.items.length, 50);

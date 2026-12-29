@@ -16,7 +16,7 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: tekton-t
 ---
 apiVersion: triggers.tekton.dev/v1beta1
 kind: TriggerBinding
-metadata: {name: gitea-push}
+metadata: {name: github-push}
 spec:
   params:
     - {name: revision, value: $(body.after)}
@@ -38,7 +38,6 @@ spec:
           - name: source
             volumeClaimTemplate:
               spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
-          - {name: git-read, secret: {secretName: git-read}}
           - {name: git-write, secret: {secretName: git-write}}
 ---
 apiVersion: triggers.tekton.dev/v1beta1
@@ -51,7 +50,7 @@ spec:
       interceptors:
         - ref: {name: github}
           params:
-            - {name: secretRef, value: {secretName: gitea-webhook, secretKey: token}}
+            - {name: secretRef, value: {secretName: github-webhook, secretKey: token}}
             - {name: eventTypes, value: [push]}
         - ref: {name: cel}
           params:
@@ -59,29 +58,36 @@ spec:
               value: >-
                 body.ref == 'refs/heads/main' &&
                 !body.commits.all(c, c.added.all(f, f.startsWith('deploy/')) && c.removed.all(f, f.startsWith('deploy/')) && c.modified.all(f, f.startsWith('deploy/')))
-      bindings: [{ref: gitea-push}]
+      bindings: [{ref: github-push}]
       template: {ref: ksdd2-build}
+    # 공개 저장소라 누구나 포크에서 PR 을 열 수 있다. 모르는 코드가 클러스터에서 돌지 않게 우리 저장소 안의 브랜치만 검사한다
     - name: pr-test
       interceptors:
         - ref: {name: github}
           params:
-            - {name: secretRef, value: {secretName: gitea-webhook, secretKey: token}}
+            - {name: secretRef, value: {secretName: github-webhook, secretKey: token}}
             - {name: eventTypes, value: [pull_request]}
         - ref: {name: cel}
           params:
             - name: filter
               value: >-
                 body.pull_request.base.ref == 'main' &&
-                body.action in ['opened', 'reopened', 'synchronized']
-      bindings: [{ref: gitea-pr}]
+                body.pull_request.head.repo.full_name == body.repository.full_name &&
+                body.action in ['opened', 'reopened', 'synchronize']
+      bindings: [{ref: github-pr}]
       template: {ref: ksdd2-pr}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
-metadata: {name: el-ksdd2}
+metadata:
+  name: el-ksdd2
+  annotations:   # 인증서는 stage 의 것(web-tls)을 같이 쓴다 (Traefik 이 주소로 고른다)
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
   ingressClassName: traefik
   rules:
-    - http:
+    - host: stage.zerodefect.bond
+      http:
         paths:
           - {path: /hooks/ksdd2, pathType: Exact, backend: {service: {name: el-ksdd2, port: {number: 8080}}}}

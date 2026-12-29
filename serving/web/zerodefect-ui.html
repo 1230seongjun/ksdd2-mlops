@@ -16,12 +16,13 @@
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/integrated-inspection.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/noc.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/noc-chaos.css">
-<link rel="stylesheet" href="./assets/zerodefect-ui/styles/retrain-pipeline.css">
+<!-- data-lazy: 그 탭을 처음 열 때 읽는다 (session.js). 적용 순서가 바뀌지 않게 자리는 여기 둔다 -->
+<link rel="stylesheet" data-lazy="training" data-href="./assets/zerodefect-ui/styles/retrain-pipeline.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/motion.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/skin.css">
 <link rel="stylesheet" href="./assets/zerodefect-ui/styles/llm-chat.css">
-<link rel="stylesheet" href="./assets/zerodefect-ui/styles/llm-tab.css">
-<link rel="stylesheet" href="./assets/zerodefect-ui/styles/automation.css">
+<link rel="stylesheet" data-lazy="llm" data-href="./assets/zerodefect-ui/styles/llm-tab.css">
+<link rel="stylesheet" data-lazy="automation" data-href="./assets/zerodefect-ui/styles/automation.css">
 </head>
 <body>
 <header class="console-header">

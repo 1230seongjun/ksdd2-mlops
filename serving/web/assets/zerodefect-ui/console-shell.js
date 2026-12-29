@@ -63,7 +63,7 @@
     if (changed) enterPage();
   }
   // 나가는 화면은 즉시 숨긴다 (두 화면이 겹쳐 보이거나 클릭이 막히는 시간 없음)
-  const BLOCKS = '.card, .ii-head, #history-search, .hr-summary, #history-list, #history-detail, .acc-summary > div, .tr-head, .noc-bar, .noc-main > *, .noc-bottom > *, .lv-pane, .lv-chat, .plv > *, #iv-summary > *, .iv-hub, #iv-coverage, .ops > .ops-w3, .ops-grid > *, .aa-root';
+  const BLOCKS = '.card, .ii-head, #history-search, .hr-summary, #history-list, #history-detail, .acc-summary > div, .tr-head, .noc-main > *, .noc-bottom > *, .lv-pane, .lv-chat, .plv > *, #iv-summary > *, .iv-hub, #iv-coverage, .ops > .ops-w3, .ops-grid > *, .aa-root';
   let enterFrame = 0;
   function enterPage() {
     if (!M || M.off()) return;

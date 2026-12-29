@@ -29,7 +29,9 @@
       const LAZY = { monitor: ["monitor-console.js", "infra-console.js", "tech-logos.js", "monitor-panels.js", "infra-view.js", "infra-hub.js", "ops-state.js", "ops-console.js", "defect-analysis.js", "line-view.js", "noc.js"], training: ["training-insight.js", "retrain-pipeline.js"], alerts: ["alert-admin.js"] };
       LAZY.automation = ["automation.js"];
       LAZY.llm = ["llm/llm-visual.js", "llm/llm-tab.js"];
-      const loadLazy = name => ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js")
+      const loadStyles = name => Promise.all([...document.querySelectorAll(`link[data-lazy="${name}"]:not([href])`)].map(link =>
+        new Promise(done => { link.onload = link.onerror = done; link.href = link.dataset.href; })));
+      const loadLazy = name => Promise.all([ZeroDefectQuery.script("./assets/zerodefect-ui/console-ui.js"), loadStyles(name)])
         .then(() => LAZY[name].reduce((ready, file) => ready.then(() => ZeroDefectQuery.script(`./assets/zerodefect-ui/${file}`)), Promise.resolve()));
 
       function canOpenTab(name) {

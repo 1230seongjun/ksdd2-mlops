@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from mlflow import MlflowClient
 from psycopg.types.json import Jsonb
 
 import db
@@ -23,7 +22,6 @@ import obs_metrics   # TX15 모델 호출 결과 지표
 import pipeline_metrics as pm   # TX15 지표 (검사 로직과 무관)
 from job_images import ImageIntegrityError, image_relative_path, read_image
 from job_queue import QUEUE, close, open_channel, retry_or_fail
-from model_service import load_model
 from run_inference import ImageInputError, run_inference, validate_image
 
 logger = logging.getLogger("inspection_consumer")
@@ -124,6 +122,8 @@ def process(db, root, body, infer):
 
 def load_models():
     """API 와 같은 모델을 올린다. 분류 모델이 없으면 API 처럼 탐지만 한다."""
+    from model_service import load_model   # 모델 서버를 쓰면 필요 없어 여기서 불러온다 (mlflow · pandas 메모리)
+
     tracking_uri = os.environ["MLFLOW_TRACKING_URI"]
     detector_uri, classifier_uri = os.environ["MODEL_URI"], os.getenv("CLASSIFIER_MODEL_URI", "")
     detector, classifier = load_model(tracking_uri, detector_uri), None
@@ -164,6 +164,8 @@ def champion_changed(client, uris):
 
 def watch_model(stop):
     """운영 모델이 바뀌면 하던 검사를 끝내고 꺼진다. 쿠버네티스가 다시 켜면 새 모델을 올린다 (모델 두 벌을 올리지 않음)."""
+    from mlflow import MlflowClient   # 모델을 직접 올릴 때만 쓴다
+
     client = MlflowClient(tracking_uri=os.environ["MLFLOW_TRACKING_URI"])
     uris = os.environ["MODEL_URI"], os.getenv("CLASSIFIER_MODEL_URI", "")
     while not stop.wait(MODEL_CHECK_SECONDS):

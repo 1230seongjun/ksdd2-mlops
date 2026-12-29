@@ -4,7 +4,7 @@ metadata: {name: ksdd2-ci, namespace: argocd}
 spec:
   project: default
   source:
-    repoURL: ssh://git@git.zerodefect.internal:2222/zerodefect/ksdd2-mlops.git
+    repoURL: https://github.com/team-zerodefect/zerodefect.git
     targetRevision: main
     path: ci/tekton
   destination: {server: https://kubernetes.default.svc, namespace: ksdd2-ci}

@@ -6,7 +6,7 @@
 #
 # --build 는 아래 빌드 명령 4개를 하나씩 차례로 실행하는 것과 같다 (동시에 빌드하면 디스크 · 메모리를 한꺼번에 써서
 # 작은 VM 에서 실패하기 쉽다). 바뀌지 않은 단계는 빌드 캐시를 써서 금방 끝난다.
-#   (데이터셋 · 모델은 --build 와 상관없이 데이터 버전이 바뀔 때만 받는다: git clone --depth 1 --branch <ref> <repo> .assets)
+#   (데이터셋 · 모델은 --build 와 상관없이 데이터 버전이 바뀔 때만 받는다: assets.sh)
 #   podman build --network host -f containers/db/Containerfile  -t localhost/ksdd2/db:v1  .
 #   podman build --network host -f containers/zd-torch-base-cpu/Containerfile -t localhost/ksdd2/zd-torch-base-cpu:v1 .
 #   podman build --network host -f containers/app/Containerfile -t localhost/ksdd2/app:v1 .
@@ -19,8 +19,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ROOT="$(cd ../.. && pwd)"
-# 사내 저장소 주소 (없으면 공개 주소: PyPI · 공개 Gitea)
-[ -f "$ROOT/infra/local/site.env" ] && . "$ROOT/infra/local/site.env"
+# 사내 저장소 주소 (없으면 공개 주소: PyPI · GitHub Release)
+[ -f site.env ] && . ./site.env
+. ./assets.sh
 LOG_DIR="$ROOT/logs"
 TIERS=(db app web)
 MIN_PODMAN="4.9"
@@ -229,33 +230,8 @@ if [ "$BUILD" -eq 1 ]; then
     done
 fi
 
-# 데이터셋 · 모델 · 사전학습 가중치: 이미지 밖 볼륨(ksdd2-assets)에 한 번 풀어 둔다 (ref 가 바뀌면 다시)
-ASSETS_DIR="$ROOT/.assets"
-ASSETS_REPO="${ZD_ASSETS_REPO:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["repo"])' "$ROOT/containers/app/runtime/assets.json")}"
-ASSETS_REF="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["ref"])' "$ROOT/containers/app/runtime/assets.json")"
-podman volume exists ksdd2-assets || podman volume create ksdd2-assets >/dev/null
-if [ "$(podman run --rm -v ksdd2-assets:/a:ro localhost/ksdd2/app:v1 cat /a/.ref 2>/dev/null || true)" != "$ASSETS_REF" ]; then
-    section "데이터" "데이터셋 · 모델 · 가중치 ($ASSETS_REF)"
-    if [ "$(git -C "$ASSETS_DIR" describe --tags 2>/dev/null || true)" != "$ASSETS_REF" ]; then
-        rm -rf "$ASSETS_DIR"
-        run_step "받기" assets.log \
-            git clone --quiet --depth 1 --branch "$ASSETS_REF" "$ASSETS_REPO" "$ASSETS_DIR"
-    fi
-    if grep -rlI '^version https://git-lfs' --exclude-dir=.git "$ASSETS_DIR" >/dev/null; then
-        rm -rf "$ASSETS_DIR"
-        die "LFS 파일 본문을 받지 못했습니다 → git-lfs 설치 후 'git lfs install' 하고 다시 실행"
-    fi
-    run_step "볼륨에 풀기" assets-volume.log \
-        podman run --rm -e "REF=$ASSETS_REF" \
-            -v ksdd2-assets:/a -v "$ASSETS_DIR:/src:ro,Z" localhost/ksdd2/app:v1 sh -euc '
-                rm -rf /a/dataset /a/models /a/cache /a/.ref
-                mkdir -p /a/dataset /a/models /a/cache
-                tar -xzf /src/dataset/ksdd2-dataset.tar.gz -C /a/dataset
-                tar -xzf /src/weights/pretrained-weights.tar.gz -C /a/cache
-                cp /src/models/*/*.tar.gz /a/models/
-                cp /app/local/assets.json /a/assets.json
-                printf "%s" "$REF" > /a/.ref'
-fi
+# 데이터셋 · 모델 · 사전학습 가중치: 이미지 밖 볼륨(ksdd2-assets)에 한 번 풀어 둔다 (assets.json 의 ref 가 바뀌면 다시)
+fetch_assets localhost/ksdd2/app:v1 full
 
 section "1/2" "Pod 실행 (ksdd2)"
 run_step "Pod 실행" pod.log podman kube play --replace --configmap demo-config.yaml ksdd2.yaml

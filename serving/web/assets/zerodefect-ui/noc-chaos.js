@@ -1,4 +1,4 @@
-// 장애 주입 콘솔 (관리자). 실제 장애를 일으킨다. 화면만 바꾸는 가상 시연은 noc-demo.js.
+// 장애 주입 콘솔 (관리자). 실제 장애를 일으킨다.
 // 실행은 별도 서비스 chaos-console 이 한다. /api/monitoring/chaos 가 enabled 를 주지 않으면(chaos 피처를 안 켠 환경) 버튼도 만들지 않는다.
 (() => {
   const noc = window.ZeroDefectNoc, tools = document.querySelector('.noc-head-tools');
@@ -116,17 +116,16 @@
   function draw() {
     if (!state?.enabled) return;
     if (!built) build();
-    const key = [...picked].sort().join(), demo = !!window.ZeroDefectDemo?.active;
+    const key = [...picked].sort().join();
     for (const b of bundles.children) b.setAttribute('aria-pressed', String(b.dataset.faults === key));
     for (const box of list.querySelectorAll('input')) box.checked = picked.has(box.value);
     count.textContent = `장애 선택 (${picked.size})`;
     lineBox.hidden = ratioBox.hidden = holdBox.hidden = !picked.has('defect'); gapBox.hidden = picked.size < 2;
     rateBox.hidden = !picked.has('surge'); drawRate();
-    inject.disabled = sending || lost || demo || state.busy || !state.ready || !picked.size || (picked.has('surge') && rate.value === '1') || confirm.value.trim() !== state.namespace;
+    inject.disabled = sending || lost || state.busy || !state.ready || !picked.size || (picked.has('surge') && rate.value === '1') || confirm.value.trim() !== state.namespace;
     restore.disabled = sending || lost;
     const error = state.errors.at(-1);
     if (!message.dataset.sticky) message.textContent = lost ? '연결이 끊겼습니다. DB 전환 중일 수 있으며 자동으로 다시 연결합니다.'
-      : demo ? '가상 시연 중에는 주입할 수 없습니다.'
       : state.waiting.length ? `다음 주입: ${state.waiting[0]} (${hms(state.next_at)})`
       : state.busy ? '주입한 장애의 복구를 확인하는 중입니다.'
       : error ? `주입하지 않음: ${error.label} — ${error.reason}` : '';
@@ -136,7 +135,6 @@
   }
   rate.addEventListener('input', draw);
   confirm.addEventListener('input', () => { delete message.dataset.sticky; draw(); });
-  document.addEventListener('zerodefect:demo', draw);
 
   async function send(action, body) {
     sending = true; delete message.dataset.sticky; draw();

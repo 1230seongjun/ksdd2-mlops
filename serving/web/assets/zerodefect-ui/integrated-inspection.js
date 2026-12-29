@@ -606,7 +606,7 @@
   $('manual').onclick = () => { if (manual && !manual.open) manual.showModal(); };
 
   // 새 조회를 만들지 않고 이 화면이 이미 3초마다 받는 /api/lines 결과와 조회 실패만으로 판단한다.
-  const impactState = {prev: null, recover: null, demo: null, hideTimer: 0, key: ''};
+  const impactState = {prev: null, recover: null, hideTimer: 0, key: ''};
   function realImpact() {
     const at = state.lastSuccess ? state.lastSuccess.toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : null;
     if (state.failing) return {kind: 'conn', level: state.lastSuccess ? 'warn' : 'fault', title: '검사 화면 갱신 실패',
@@ -646,8 +646,6 @@
       ? {level: 'recovery', title: '연결 복구', text: '최신 데이터로 다시 갱신되었습니다.'}
       : impactState.recover.done ? {level: 'ok', title: '처리 복구', text: '새 검사 완료를 확인했습니다. 정상적으로 처리 중입니다.'}
         : {level: 'recovery', title: '복구 확인 중', text: '지연 · 실패 상태가 해소되었습니다. 새 검사 완료를 기다리는 중입니다.'});
-    const demo = impactState.demo;
-    if (demo?.active && demo.impact && demo.impact.level !== 'ok') items.push({level: demo.impact.level, title: '시연 · 가상', text: demo.impact.text, sim: true});
     const admin = state.role === 'admin';
     const key = JSON.stringify([items, admin]);
     if (key === impactState.key) return;   // 같은 내용이면 DOM 을 다시 쓰지 않는다 (스크린리더 반복 낭독 방지)
@@ -655,15 +653,14 @@
     box.hidden = !items.length;
     box.replaceChildren(...items.map(it => {
       const row = el('div', {className: 'ii-impact-item'}, el('i', {}), el('b', {textContent: it.title}), el('span', {textContent: it.text}));
-      row.dataset.level = it.level; if (it.sim) row.dataset.sim = '';
-      if (admin && it.level !== 'ok') row.append(el('button', {type: 'button', className: 'link', textContent: it.sim ? '시연 도구 →' : '모니터링에서 보기 →',
+      row.dataset.level = it.level;
+      if (admin && it.level !== 'ok') row.append(el('button', {type: 'button', className: 'link', textContent: '모니터링에서 보기 →',
         onclick: () => window.ZeroDefectNav?.go?.({tab: 'monitor'}) || document.querySelector('.console-nav [data-tab="monitor"]')?.click()}));
       return row;
     }));
     clearTimeout(impactState.hideTimer);
     if (impactState.recover?.done) impactState.hideTimer = setTimeout(renderImpact, 8200);
   }
-  document.addEventListener('zerodefect:demo', e => { impactState.demo = e.detail; renderImpact(); });
 
   function sync() {
     const signedIn = document.getElementById('logout-button')?.hidden === false;
@@ -679,6 +676,6 @@
     root.scrollIntoView({block: 'start'});
   }};
   new MutationObserver(sync).observe(document.getElementById('inspection-screen'), {attributes: true, subtree: true, attributeFilter: ['hidden', 'style']});
-  window.addEventListener('session-ready', () => { reviewsAt = 0; Object.assign(impactState, {prev: null, recover: null, demo: null, key: ''}); state.failing = false; state.lastSuccess = null; renderImpact(); state.line = 'all'; state.selected = null; state.draft = null; state.records = []; state.follow = false; state.list = 'queue'; state.loaded = false; Object.assign(state, {got: {}, failed: {}, parts: {feed: [], reviews: []}, lines: [], pendingTotals: null, hour: null}); shots.clear(); thumbs.clear(); queueItems.clear(); sync(); render(); });
+  window.addEventListener('session-ready', () => { reviewsAt = 0; Object.assign(impactState, {prev: null, recover: null, key: ''}); state.failing = false; state.lastSuccess = null; renderImpact(); state.line = 'all'; state.selected = null; state.draft = null; state.records = []; state.follow = false; state.list = 'queue'; state.loaded = false; Object.assign(state, {got: {}, failed: {}, parts: {feed: [], reviews: []}, lines: [], pendingTotals: null, hour: null}); shots.clear(); thumbs.clear(); queueItems.clear(); sync(); render(); });
   sync();
 })();

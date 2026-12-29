@@ -7,19 +7,15 @@ spec:
     - {name: revision, type: string}
   workspaces:
     - {name: source}
-    - {name: ssh, readOnly: true}
   results:
     - {name: tag, description: first 12 characters of the commit}
   steps:
     - name: clone
       image: docker.io/alpine/git:v2.56.1
       workingDir: $(workspaces.source.path)
-      env:
-        - {name: GIT_SSH_COMMAND, value: "ssh -i /tmp/key -o UserKnownHostsFile=$(workspaces.ssh.path)/known_hosts"}
       script: |
         #!/bin/sh
         set -eu
-        install -m 600 "$(workspaces.ssh.path)/ssh-privatekey" /tmp/key
         git init -q .
         git remote add origin "$(params.url)"
         git fetch -q --depth 1 origin "$(params.revision)"
@@ -52,7 +48,7 @@ spec:
       script: |
         #!/bin/sh
         set -eu
-        tag=$(cat "containers/$(params.name)/Containerfile" containers/app/requirements.txt | sha256sum | cut -c1-12)
+        tag=$(cat "containers/$(params.name)/Containerfile" containers/app/requirements.txt containers/app/runtime/slim.sh | sha256sum | cut -c1-12)
         printf %s "$(params.registry)/ksdd2/$(params.name):$tag" > "$(results.image.path)"
     - name: build-if-missing
       image: quay.io/buildah/stable:v1.46.1
@@ -118,6 +114,7 @@ metadata: {name: deploy-stage}
 spec:
   params:
     - {name: tag, type: string}
+    - {name: push_url, type: string, default: "ssh://git@github.com/team-zerodefect/zerodefect.git"}
   workspaces:
     - {name: source}
     - {name: ssh, readOnly: true}
@@ -133,6 +130,7 @@ spec:
         #!/bin/sh
         set -eu
         install -m 600 "$(workspaces.ssh.path)/ssh-privatekey" /tmp/key
+        git remote set-url --push origin "$(params.push_url)"   # 공개 저장소라 읽기는 https, 쓰기만 배포 키(git-write)
         for try in 1 2 3; do
           git fetch -q --depth 1 origin main
           git checkout -q -B deploy FETCH_HEAD
@@ -149,18 +147,17 @@ kind: Pipeline
 metadata: {name: ksdd2-build}
 spec:
   params:
-    - {name: url, type: string, default: "ssh://git@git.zerodefect.internal:2222/zerodefect/ksdd2-mlops.git"}
+    - {name: url, type: string, default: "https://github.com/team-zerodefect/zerodefect.git"}
     - {name: revision, type: string, default: main}
     - {name: registry, type: string, default: "registry.zerodefect.internal:5000"}
   workspaces:
     - {name: source}
-    - {name: git-read}
     - {name: git-write}
   tasks:
     - name: clone
       taskRef: {name: git-clone}
       params: [{name: url, value: $(params.url)}, {name: revision, value: $(params.revision)}]
-      workspaces: [{name: source, workspace: source}, {name: ssh, workspace: git-read}]
+      workspaces: [{name: source, workspace: source}]
     - name: test
       runAfter: [clone]
       taskRef: {name: test}

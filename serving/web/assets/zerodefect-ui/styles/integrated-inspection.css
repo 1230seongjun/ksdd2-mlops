@@ -573,7 +573,6 @@ button.link { background:none; border:0; color:var(--blue-ink); padding:var(--sp
 .ii-impact-item[data-level="recovery"] { --tone: var(--blue-ink); --tone-bg: var(--blue-soft); }
 .ii-impact-item[data-level="ok"] { --tone: var(--normal-ink); --tone-bg: var(--normal-bg); }
 .ii-impact-item[data-level="info"] { --tone: var(--muted); --tone-bg: var(--surface-subtle); }
-.ii-impact-item[data-sim] { border-style: dashed; border-width: 1.5px; }
 
 .hr-export { position: fixed; z-index: 45; width: min(420px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; display: grid; gap: 10px; padding: 14px;
   border: 1px solid var(--input-line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px -12px rgb(16 24 40 / .28); }
