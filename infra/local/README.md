@@ -1,8 +1,31 @@
 # deploy — 로컬 실행 구성
 
-노트북 한 대에서 불량제로를 실행하기 위한 Podman 구성입니다. 운영에서는 NHN Cloud 서버 두 대와 사설 네트워크를 썼지만, 여기서는 같은 기능을 **db · app · web 3계층**(Pod 하나)으로 다시 묶었습니다. 왜 이렇게 바꿨는지는 [로컬 실행 설계](../docs/local-run-design.md)에 있습니다.
+노트북 한 대에서 불량제로를 실행하기 위한 Podman 구성입니다. 운영에서는 NHN Cloud 서버 두 대와 사설 네트워크를 썼지만, 여기서는 같은 기능을 **db · app · web 3계층**(Pod 하나)으로 다시 묶었습니다. 왜 이렇게 바꿨는지는 [로컬 실행 설계](../../docs/local-run-design.md)에 있습니다.
 
-## 실행
+## 경량 실행 (노트북 권장)
+
+검사 화면, 라인 검사, 이력, 재검토만 필요하면 이쪽을 씁니다. 컨테이너 4개만 뜨고 GPU가 없어도 됩니다.
+
+```bash
+infra/local/lite.sh                 # 실행 (처음에는 이미지 빌드와 데이터 받기 포함) → http://localhost:8090
+infra/local/lite.sh --build         # 코드를 바꾼 뒤 다시 빌드하고 실행
+infra/local/lite.sh status          # 컨테이너별 메모리
+infra/local/lite.sh down            # 종료 (데이터 유지, --volumes 를 붙이면 경량 실행의 데이터 삭제)
+LITE_LINES=0 infra/local/lite.sh    # 라인 없이 화면 검사만 (다른 값: lite.sh --help)
+```
+
+| 기존 구성 | 경량 실행 |
+|---|---|
+| RabbitMQ · Publisher · Consumer · 모델 서버 | API 안의 스레드 하나가 같은 함수로 처리 (`containers/app-lite/lite_main.py`) |
+| MLflow 서버 | SQLite 파일 (MLflow 화면은 없음) |
+| Prometheus · Grafana · Alertmanager · Loki | 없음. 인프라 · OPS 화면의 해당 값은 "미수집"으로 보임 |
+| 학습 서버 · LLM | 없음. 재학습 실행과 LLM 답변은 되지 않음 |
+
+필요한 것: Podman 4.9 이상, curl, python3. 모델과 데이터셋(약 280MB)은 처음 한 번 GitHub Release `assets-v1`에서 받아 sha256을 확인합니다.
+
+이름 · 볼륨 · 포트가 아래 구성과 달라 함께 있어도 됩니다. 데이터셋 · 모델 볼륨(`ksdd2-assets`)만 읽기 전용으로 같이 씁니다.
+
+## 실행 (전체 구성)
 
 ```bash
 # 저장소 최상위에서

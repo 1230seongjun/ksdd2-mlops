@@ -1,6 +1,6 @@
 {
-  "_설명": "app 이미지에 넣는 파일 목록. repo 의 ref(태그)에서 받는다. 사내 Gitea 는 ZD_ASSETS_REPO 로 덮어씀",
-  "repo": "https://git.zerodefect.bond/zerodefect/ksdd2-assets.git",
+  "_설명": "볼륨 ksdd2-assets 에 넣는 파일 목록. infra/local/assets.sh 가 받아 sha256 을 확인한다. url 이 없으면 release 에서 받고, ZD_ASSETS_URL 을 주면 모두 그 주소에서 받는다",
+  "release": "https://github.com/team-zerodefect/zerodefect/releases/download/assets-v1",
   "ref": "assets-v2",
   "dataset": {
     "file": "ksdd2-dataset.tar.gz",
@@ -24,6 +24,28 @@
       "tags": {
         "prod_version": "2"
       }
+    }
+  ],
+  "weights": [
+    {
+      "_설명": "재학습에만 쓰는 공개 사전학습 가중치 (이상 탐지 백본)",
+      "file": "wide_resnet50_2-95faca4d.pth",
+      "sha256": "95faca4d11227dddf8633dbb5ff6c8a9003c1aa5b8945c73834b8007b10950b8",
+      "url": "https://download.pytorch.org/models/wide_resnet50_2-95faca4d.pth",
+      "cache": "torch/hub/checkpoints/wide_resnet50_2-95faca4d.pth"
+    },
+    {
+      "_설명": "결함 분류 U-Net 인코더",
+      "file": "resnet34.imagenet.safetensors",
+      "sha256": "6549ccd46a2d20a0a74fca866cfc5c6f9b3672d468b0a92aa94a58545a61103e",
+      "url": "https://huggingface.co/smp-hub/resnet34.imagenet/resolve/7a57b34f723329ff020b3f8bc41771163c519d0c/model.safetensors",
+      "cache": "huggingface/hub/models--smp-hub--resnet34.imagenet/snapshots/7a57b34f723329ff020b3f8bc41771163c519d0c/model.safetensors"
+    },
+    {
+      "file": "resnet34.imagenet.config.json",
+      "sha256": "01bf2cf24eb29b405c28c159f46ceda92c098ab85868be88fb100967db47166e",
+      "url": "https://huggingface.co/smp-hub/resnet34.imagenet/resolve/7a57b34f723329ff020b3f8bc41771163c519d0c/config.json",
+      "cache": "huggingface/hub/models--smp-hub--resnet34.imagenet/snapshots/7a57b34f723329ff020b3f8bc41771163c519d0c/config.json"
     }
   ]
 }

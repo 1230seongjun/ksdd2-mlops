@@ -1,0 +1,109 @@
+# 경량 실행 Pod: web · api · db · line (실행은 infra/local/lite.sh)
+# 기존 ksdd2 Pod 와 이름 · 볼륨 · 포트가 겹치지 않아 함께 있어도 된다. 데이터셋 · 모델 볼륨(ksdd2-assets)만 읽기 전용으로 같이 쓴다
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zd-lite-pgdata
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+# 모델 저장소(SQLite) · 검사 이미지
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zd-lite-data
+  annotations:
+    volume.podman.io/uid: "10001"
+    volume.podman.io/gid: "10001"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: zd-lite
+  labels: {app: zd-lite}
+spec:
+  containers:
+    - name: db
+      image: localhost/ksdd2/db-lite:v1
+      imagePullPolicy: IfNotPresent
+      args: [postgres, -c, shared_buffers=32MB]
+      env:
+        - {name: POSTGRES_DB, value: mlflow}
+        - name: POSTGRES_USER
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+        - name: POSTGRES_PASSWORD
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+        - name: GRAFANA_READER_PASSWORD
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: grafana-reader-password}}
+      volumeMounts:
+        - {name: pgdata, mountPath: /var/lib/postgresql/data}
+
+    # 추론 API + 라인 검사 처리 (모델은 여기 한 벌만 올린다)
+    - name: api
+      image: localhost/ksdd2/app-lite:v1
+      imagePullPolicy: IfNotPresent
+      command: [sh, /app/lite/start-api.sh]
+      env:
+        - {name: MLFLOW_TRACKING_URI, value: "sqlite:////data/mlflow/mlflow.db"}
+        - {name: INFERENCE_DB_HOST, value: 127.0.0.1}
+        - {name: INFERENCE_DB_PORT, value: "5432"}
+        - {name: INFERENCE_DB_NAME, value: inference}
+        - name: INFERENCE_DB_USER
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-user}}
+        - name: INFERENCE_DB_PASSWORD
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: db-password}}
+        - {name: INFERENCE_IMAGE_STORE, value: local}
+        - {name: INFERENCE_IMAGE_DIR, value: /data/inference}
+        - {name: INSPECTION_STORAGE_DIR, value: /data/inspection}
+        - {name: STORAGE_PATHS, value: /data}
+        # Prometheus · Alertmanager 가 없으므로 경보 계산과 장애 동기화를 끈다
+        - {name: ALARM_TICK_SECONDS, value: "0"}
+        - {name: INCIDENT_SYNC_SECONDS, value: "0"}
+        - name: ADMIN_EMAIL
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-email}}
+        - name: ADMIN_PASSWORD
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-password}}
+        - name: OMP_NUM_THREADS
+          valueFrom: {configMapKeyRef: {name: zd-lite-options, key: threads}}
+        - name: LITE_LINES
+          valueFrom: {configMapKeyRef: {name: zd-lite-options, key: lines}}
+      volumeMounts:
+        - {name: data, mountPath: /data}
+        - {name: assets, mountPath: /opt/ksdd2, readOnly: true}
+
+    # 라인 시뮬레이터
+    - name: line
+      image: localhost/ksdd2/app-lite:v1
+      imagePullPolicy: IfNotPresent
+      command: [sh, /app/lite/start-lines.sh]
+      env:
+        - {name: API_URL, value: "http://127.0.0.1:8000"}
+        - {name: LINE_ASYNC, value: "true"}
+        - {name: DATASET_DIR, value: /opt/ksdd2/dataset}
+        - name: LINE_EMAIL
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-email}}
+        - name: LINE_PASSWORD
+          valueFrom: {configMapKeyRef: {name: ksdd2-demo, key: admin-password}}
+        - name: LITE_LINES
+          valueFrom: {configMapKeyRef: {name: zd-lite-options, key: lines}}
+        - name: LITE_INTERVAL
+          valueFrom: {configMapKeyRef: {name: zd-lite-options, key: interval}}
+        - name: LITE_DEFECT_RATIO
+          valueFrom: {configMapKeyRef: {name: zd-lite-options, key: defect-ratio}}
+      volumeMounts:
+        - {name: assets, mountPath: /opt/ksdd2, readOnly: true}
+
+    - name: web
+      image: localhost/ksdd2/web-lite:v1
+      imagePullPolicy: IfNotPresent
+      ports:
+        - {containerPort: 8080, hostPort: 8090, hostIP: 127.0.0.1}
+
+  volumes:
+    - {name: pgdata, persistentVolumeClaim: {claimName: zd-lite-pgdata}}
+    - {name: data, persistentVolumeClaim: {claimName: zd-lite-data}}
+    - {name: assets, persistentVolumeClaim: {claimName: ksdd2-assets}}

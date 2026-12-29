@@ -3,7 +3,7 @@
 이 저장소를 받아 **노트북 한 대에서 불량제로를 빌드하고 실행하는 방법**입니다. 명령을 위에서부터 순서대로 따라 하면 됩니다. 받은 뒤에는 `infra/local/up.sh --build` 한 번으로 빌드부터 실행까지 합니다.
 
 - 구성: db · app · web 3계층(Podman Pod 하나). 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 이미지에 들어가 실행 직후 바로 검사할 수 있습니다.
-- 왜 이렇게 구성했는지는 [로컬 실행 설계](docs/local-run-design.md), 프로젝트 전체 소개는 [README](README.md)에 있습니다.
+- 왜 이렇게 구성했는지는 [로컬 실행 설계](local-run-design.md), 프로젝트 전체 소개는 [README](README.md)에 있습니다.
 
 ---
 
@@ -228,7 +228,7 @@ infra/local/up.sh --build        # 바뀐 이미지만 실제로 다시 빌드�
 | 실행 중 `✗ … 종료되거나 다시 시작됐습니다` | 그 아래에 나온 컨테이너 로그가 원인입니다. 단계별 전체 출력은 `logs/` |
 | 로그인할 때 "로그인 요청에 실패했습니다" | API가 아직 시작 중입니다(502). 1분쯤 기다렸다 다시 시도합니다. 계속되면 `podman logs ksdd2-api` |
 | 검사할 때 "선택 모델을 불러오는 중"이 계속됨 | 모델을 불러오는 중입니다. `curl -s http://localhost:8080/api/health`에서 두 값이 `true`가 될 때까지 기다립니다 |
-| 검사 결과 대신 "추론 실패", API가 다시 시작됨 | `sudo dmesg -T \| tail`에 `invalid opcode`가 보이면 오래된 CPU(AVX2 없음) 문제입니다. `podman logs ksdd2-api \| grep cpu-env`가 `MKL_CBWR=COMPATIBLE`인지 확인합니다(자동으로 켜짐). 원인은 [설계 문서 8절](docs/local-run-design.md#8-직접-실행해-보며-고친-것) |
+| 검사 결과 대신 "추론 실패", API가 다시 시작됨 | `sudo dmesg -T \| tail`에 `invalid opcode`가 보이면 오래된 CPU(AVX2 없음) 문제입니다. `podman logs ksdd2-api \| grep cpu-env`가 `MKL_CBWR=COMPATIBLE`인지 확인합니다(자동으로 켜짐). 원인은 [설계 문서 8절](local-run-design.md#8-직접-실행해-보며-고친-것) |
 | 결함 분류 재학습이 `code=137`로 끝남 | 메모리 부족입니다(배치 8은 학습 프로세스만 2GB 이상). 메모리 8GB 이상에서 실행하거나, 다른 프로그램을 끄고 다시 시도합니다 |
 | `포트 … 를 다른 프로그램이 쓰고 있습니다` | 8080 · 5000 · 8502 포트를 쓰는 프로그램을 끄고 다시 `infra/local/up.sh` |
 | `linger 가 꺼져 있어…` 경고 | 일반 사용자로 실행할 때 SSH를 끊으면 컨테이너가 멈출 수 있습니다. `sudo loginctl enable-linger <사용자>` |

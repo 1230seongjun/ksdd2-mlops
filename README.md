@@ -142,7 +142,7 @@ cd zerodefect
 infra/local/up.sh --build
 ```
 
-Podman 4.9 이상, git-lfs, 디스크 15GB, 메모리 4GB(재학습은 8GB)가 필요합니다. 실행이 끝나면 `http://localhost:8080`으로 접속합니다. 자세한 내용은 [로컬 실행 안내](infra/local/README.md)에 있습니다.
+Podman 4.9 이상, 디스크 15GB, 메모리 4GB(재학습은 8GB)가 필요합니다. 실행이 끝나면 `http://localhost:8080`으로 접속합니다. 자세한 내용은 [로컬 실행 안내](infra/local/README.md)에 있습니다.
 
 ## 저장소 구성
 

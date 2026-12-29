@@ -6,7 +6,8 @@ app 이미지(`containers/app/Containerfile`)에 `/app/local/`로 들어가는 �
 
 | 파일 | 내용 |
 |---|---|
-| `assets.json` | 데이터셋 · 모델 · 가중치를 받을 Gitea 저장소(`ksdd2-assets`)와 태그, 모델 목록 |
+| `assets.json` | 데이터셋 · 모델 · 가중치를 받을 주소와 sha256, 모델 목록 (받는 코드는 `infra/local/assets.sh`) |
+| `slim.sh` | 이미지에서 실행에 쓰지 않는 라이브러리 파일(C++ 헤더 · 자체 테스트)을 뺌 |
 
 ## 실행할 때
 
