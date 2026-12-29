@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 438" width="1280" height="438" role="img" aria-label="저장소 구성. serving: 검사 서비스, api · consumer · publisher · 모델 서버 · 웹 화면 / model: 모델, 이상 탐지 · 색 분류 학습 코드와 등록 기준 / deploy: 배포 설정, base 공통 · features 기능별 · overlays 환경별 · argocd / ci/tekton: 자동화, PR 테스트 · 이미지 빌드 · stage 배포 / containers: 이미지, 서비스와 학습 서버의 이미지 정의 / infra: 기반, DB 스키마 · 모니터링 설정 · 로컬 실행 / ops: 운영 도구, 장애 시연과 점검에 쓰는 도구 / docs: 문서, 자세한 설계 · 1차 README · 그림" font-family="Pretendard,'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect x="1" y="1" width="634" height="100" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<path d="M27 35a5 5 0 0 1 5-5h13l7 8h20a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H32a5 5 0 0 1-5-5z" fill="#2459D3"/>
+<text x="97" y="44" font-size="23" font-weight="700" fill="#1C2940">serving/</text>
+<text x="611" y="43" font-size="18" fill="#2459D3" font-weight="700" text-anchor="end">검사 서비스</text>
+<text x="97" y="75" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="start">api · consumer · publisher · 모델 서버 · 웹 화면</text>
+<rect x="645" y="1" width="634" height="100" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<path d="M671 35a5 5 0 0 1 5-5h13l7 8h20a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H676a5 5 0 0 1-5-5z" fill="#1E7F56"/>
+<text x="741" y="44" font-size="23" font-weight="700" fill="#1C2940">model/</text>
+<text x="1255" y="43" font-size="18" fill="#1E7F56" font-weight="700" text-anchor="end">모델</text>
+<text x="741" y="75" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="start">이상 탐지 · 색 분류 학습 코드와 등록 기준</text>
+<rect x="1" y="113" width="634" height="100" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<path d="M27 147a5 5 0 0 1 5-5h13l7 8h20a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H32a5 5 0 0 1-5-5z" fill="#D9861A"/>
+<text x="97" y="156" font-size="23" font-weight="700" fill="#1C2940">deploy/</text>
+<text x="611" y="155" font-size="18" fill="#D9861A" font-weight="700" text-anchor="end">배포 설정</text>
+<text x="97" y="187" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="start">base 공통 · features 기능별 · overlays 환경별 · argocd</text>
+<rect x="645" y="113" width="634" height="100" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<path d="M671 147a5 5 0 0 1 5-5h13l7 8h20a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H676a5 5 0 0 1-5-5z" fill="#C24A72"/>
+<text x="741" y="156" font-size="23" font-weight="700" fill="#1C2940">ci/tekton/</text>
+<text x="1255" y="155" font-size="18" fill="#C24A72" font-weight="700" text-anchor="end">자동화</text>
+<text x="741" y="187" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="start">PR 테스트 · 이미지 빌드 · stage 배포</text>
+<rect x="1" y="225" width="634" height="100" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<path d="M27 259a5 5 0 0 1 5-5h13l7 8h20a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H32a5 5 0 0 1-5-5z" fill="#7C54C4"/>
+<text x="97" y="268" font-size="23" font-weight="700" fill="#1C2940">containers/</text>
+<text x="611" y="267" font-size="18" fill="#7C54C4" font-weight="700" text-anchor="end">이미지</text>
+<text x="97" y="299" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="start">서비스와 학습 서버의 이미지 정의</text>
+<rect x="645" y="225" width="634" height="100" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<path d="M671 259a5 5 0 0 1 5-5h13l7 8h20a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H676a5 5 0 0 1-5-5z" fill="#2A8FA8"/>
+<text x="741" y="268" font-size="23" font-weight="700" fill="#1C2940">infra/</text>
+<text x="1255" y="267" font-size="18" fill="#2A8FA8" font-weight="700" text-anchor="end">기반</text>
+<text x="741" y="299" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="start">DB 스키마 · 모니터링 설정 · 로컬 실행</text>
+<rect x="1" y="337" width="634" height="100" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<path d="M27 371a5 5 0 0 1 5-5h13l7 8h20a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H32a5 5 0 0 1-5-5z" fill="#A8262A"/>
+<text x="97" y="380" font-size="23" font-weight="700" fill="#1C2940">ops/</text>
+<text x="611" y="379" font-size="18" fill="#A8262A" font-weight="700" text-anchor="end">운영 도구</text>
+<text x="97" y="411" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="start">장애 시연과 점검에 쓰는 도구</text>
+<rect x="645" y="337" width="634" height="100" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<path d="M671 371a5 5 0 0 1 5-5h13l7 8h20a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H676a5 5 0 0 1-5-5z" fill="#5C6472"/>
+<text x="741" y="380" font-size="23" font-weight="700" fill="#1C2940">docs/</text>
+<text x="1255" y="379" font-size="18" fill="#5C6472" font-weight="700" text-anchor="end">문서</text>
+<text x="741" y="411" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="start">자세한 설계 · 1차 README · 그림</text>
+</svg>

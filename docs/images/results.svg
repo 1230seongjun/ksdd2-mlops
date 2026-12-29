@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 208" width="1280" height="208" role="img" aria-label="평소의 최대 8배로 사진을 보냈을 때 실패 0건. 주 DB를 지운 뒤 4.2초 만에 쓰기 재개. 라인 5개의 사진을 초당 5장 처리. 제어 노드 3대 중 1대를 멈췄을 때 웹 접속 유지" font-family="Pretendard,'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect x="1" y="1" width="312" height="206" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<text x="157" y="86" font-size="46" fill="#1E7F56" font-weight="800" text-anchor="middle">실패 0건</text>
+<text x="157" y="136" font-size="21" fill="#3C4658" font-weight="400" text-anchor="middle">평소의 최대 8배로</text>
+<text x="157" y="168" font-size="21" fill="#3C4658" font-weight="400" text-anchor="middle">사진을 보냈을 때</text>
+<rect x="323" y="1" width="312" height="206" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<text x="479" y="86" font-size="46" fill="#2459D3" font-weight="800" text-anchor="middle">4.2초</text>
+<text x="479" y="136" font-size="21" fill="#3C4658" font-weight="400" text-anchor="middle">주 DB를 지운 뒤</text>
+<text x="479" y="168" font-size="21" fill="#3C4658" font-weight="400" text-anchor="middle">쓰기가 돌아온 시간</text>
+<rect x="645" y="1" width="312" height="206" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<text x="801" y="86" font-size="46" fill="#2459D3" font-weight="800" text-anchor="middle">초당 5장</text>
+<text x="801" y="136" font-size="21" fill="#3C4658" font-weight="400" text-anchor="middle">라인 5개 사진을</text>
+<text x="801" y="168" font-size="21" fill="#3C4658" font-weight="400" text-anchor="middle">접수한 만큼 처리</text>
+<rect x="967" y="1" width="312" height="206" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<text x="1123" y="86" font-size="46" fill="#1E7F56" font-weight="800" text-anchor="middle">접속 유지</text>
+<text x="1123" y="136" font-size="21" fill="#3C4658" font-weight="400" text-anchor="middle">제어 노드 3대 중</text>
+<text x="1123" y="168" font-size="21" fill="#3C4658" font-weight="400" text-anchor="middle">1대를 멈췄을 때 웹</text>
+</svg>

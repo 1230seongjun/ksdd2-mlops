@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 330" width="256" height="330" role="img" aria-label="김찬희. 클러스터 · LLM. 클러스터 구축과 이전, stage/prod 분리, 모델 개발과 승격" font-family="Pretendard,'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif">
+<rect x="1" y="1" width="254" height="328" rx="16" fill="#fff" stroke="#D8D6CF" stroke-width="1.5"/>
+<circle cx="128" cy="66" r="38" fill="#1E7F56"/>
+<text x="128" y="75" font-size="25" fill="#fff" font-weight="800" text-anchor="middle">찬희</text>
+<text x="128" y="138" font-size="25" fill="#1C2940" font-weight="800" text-anchor="middle">김찬희</text>
+<text x="128" y="168" font-size="18.5" fill="#1E7F56" font-weight="700" text-anchor="middle">클러스터 · LLM</text>
+<path d="M36 186H220" stroke="#D8D6CF" stroke-width="1.5"/>
+<text x="128" y="218" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="middle">클러스터 구축과 이전</text>
+<text x="128" y="247" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="middle">stage/prod 분리</text>
+<text x="128" y="276" font-size="18.5" fill="#3C4658" font-weight="400" text-anchor="middle">모델 개발과 승격</text>
+</svg>
