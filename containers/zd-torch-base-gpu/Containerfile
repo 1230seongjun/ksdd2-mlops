@@ -5,7 +5,9 @@ ARG PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/cu126
 ARG PIP_TRUSTED_HOST
 ARG PIP_DEFAULT_TIMEOUT=120
 
-RUN pip install --no-cache-dir torch==2.11.0+cu126 torchvision==0.26.0+cu126
+# PyTorch (slim.sh: 실행에 쓰지 않는 헤더 · 테스트 파일을 뺀다)
+COPY containers/app/runtime/slim.sh /tmp/slim.sh
+RUN pip install --no-cache-dir torch==2.11.0+cu126 torchvision==0.26.0+cu126 && sh /tmp/slim.sh
 
 COPY containers/app/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && sh /tmp/slim.sh && rm /tmp/requirements.txt /tmp/slim.sh

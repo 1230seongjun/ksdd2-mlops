@@ -52,7 +52,7 @@ spec:
       script: |
         #!/bin/sh
         set -eu
-        tag=$(cat "containers/$(params.name)/Containerfile" containers/app/requirements.txt | sha256sum | cut -c1-12)
+        tag=$(cat "containers/$(params.name)/Containerfile" containers/app/requirements.txt containers/app/runtime/slim.sh | sha256sum | cut -c1-12)
         printf %s "$(params.registry)/ksdd2/$(params.name):$tag" > "$(results.image.path)"
     - name: build-if-missing
       image: quay.io/buildah/stable:v1.46.1
