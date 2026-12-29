@@ -78,21 +78,21 @@ NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트 · 2026.10.29 – 11.
 
 ## 💻 로컬에서 실행하기
 
-운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 3계층으로 다시 구성했습니다. 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 함께 들어가서, 실행하면 바로 검사할 수 있습니다. 자세한 순서 · 확인 명령 · 문제 해결은 [실행 가이드(docs/build.md)](docs/build.md)에, 바꾼 이유와 구성, 실행해 보며 고친 문제는 [로컬 실행 설계](docs/local-run-design.md)에 정리했습니다.
+운영은 NHN Cloud 서버 두 대와 사설 네트워크 위에서 했기 때문에, 같은 기능을 **노트북 한 대에서 확인할 수 있도록** db · app · web 3계층으로 다시 구성했습니다. 운영 때 쓰던 최종 모델(이상 탐지 · 결함 분류)과 데이터셋이 함께 들어가서, 실행하면 바로 검사할 수 있습니다. 자세한 순서 · 확인 명령 · 문제 해결은 [실행 가이드(docs/build.md)](build.md)에, 바꾼 이유와 구성, 실행해 보며 고친 문제는 [로컬 실행 설계](local-run-design.md)에 정리했습니다.
 
-**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상 · 디스크 여유 15GB 정도(app 이미지에 PyTorch가 들어갑니다) · 메모리 4GB 이상(결함 분류 재학습은 8GB 권장) · git-lfs · 인터넷(PyPI · Docker Hub · 공개 Gitea). 사내 저장소(Gitea · zot · devpi)를 쓰려면 [ci/README.md](ci/README.md)
+**필요한 것:** [Podman](https://podman.io/docs/installation) 4.9 이상 · 디스크 여유 15GB 정도(app 이미지에 PyTorch가 들어갑니다) · 메모리 4GB 이상(결함 분류 재학습은 8GB 권장) · 인터넷(PyPI · Docker Hub · GitHub). 사내 저장소(zot · devpi)를 쓰려면 [ci/README.md](../ci/README.md)
 
 ### 1. 빌드하고 실행하기
 
 ```bash
-git clone https://git.zerodefect.bond/zerodefect/ksdd2-mlops.git
-cd ksdd2-mlops
+git clone https://github.com/team-zerodefect/zerodefect.git
+cd zerodefect
 infra/local/up.sh --build      # 점검 → 이미지 3개 빌드 → db · app · web 실행
 ```
 
 - 처음 빌드는 PyTorch를 받느라 시간이 걸립니다.
-- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`containers/` 아래 `db` · `app` · `web`의 `Containerfile`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. 데이터셋 · 모델 · 사전학습 가중치는 이미지에 넣지 않고, Gitea `ksdd2-assets`(LFS)에서 받아 볼륨 `ksdd2-assets`에 한 번 풀어 둡니다(버전이 바뀌면 다시). 라이브러리 · 베이스 이미지는 기본으로 PyPI · Docker Hub에서, 사내 저장소가 있으면 `infra/local/site.env`로 바꿉니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
-- 이미 빌드했으면 `infra/local/up.sh`(빌드 없이 실행), 점검만 하려면 `infra/local/up.sh --check`. 빌드를 따로 하는 방법은 [docs/build.md](docs/build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
+- `up.sh --build`는 실행 전 점검(Podman · 디스크 · 메모리 · 포트) → 이미지 3개(`containers/` 아래 `db` · `app` · `web`의 `Containerfile`)를 하나씩 빌드 → 계층마다 준비될 때까지 진행을 보여 줍니다. 데이터셋 · 모델 · 사전학습 가중치는 이미지에 넣지 않고, GitHub Release와 공개 원본 주소에서 받아(sha256 확인) 볼륨 `ksdd2-assets`에 한 번 풀어 둡니다(버전이 바뀌면 다시). 라이브러리 · 베이스 이미지는 기본으로 PyPI · Docker Hub에서, 사내 저장소가 있으면 `infra/local/site.env`로 바꿉니다. 마지막에 `✓ 모델 불러오기`가 나오면 바로 검사할 수 있습니다.
+- 이미 빌드했으면 `infra/local/up.sh`(빌드 없이 실행), 점검만 하려면 `infra/local/up.sh --check`. 빌드를 따로 하는 방법은 [docs/build.md](build.md#3-빌드하고-실행-명령-한-번)에 있습니다.
 
 | 주소 | 내용 |
 |---|---|
@@ -122,12 +122,12 @@ Pod 하나(`ksdd2`)에 계층별 컨테이너를 넣고, 컨테이너끼리 loca
 | app | `api` · `mlflow` · `trainer` · `experiments-ui` · `prometheus` · `grafana` | 추론 API · MLflow · 학습 서버 · 실험 대시보드 · 모니터링 (이미지 하나, 실행 명령만 다름) |
 | db | `db` | PostgreSQL (MLflow 메타데이터, 검사 이력) |
 
-- **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 app 이미지를 빌드할 때 Gitea `ksdd2-assets`(LFS, 태그 `assets-v2`)에서 받아 넣습니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
+- **모델과 데이터:** 운영 최종 모델(이상 탐지 운영 v5 · 결함 분류 운영 v2)과 약 50MB 데이터셋(KolektorSDD2 가공, CC BY-NC-SA 4.0)을 처음 실행할 때 GitHub Release에서 받아 볼륨에 넣습니다. 처음 실행하면 두 모델이 로컬 MLflow에 각각 v1로 등록됩니다(운영 번호는 태그 `prod_version`).
 - **CPU 학습:** GPU 없이 돌도록 이상 탐지는 파인튜닝을 끄고 coreset 후보 수를 줄였습니다. 결함 분류는 운영과 같은 설정(최대 60에폭 · 조기 종료 15 · 배치 8)이라 CPU에서는 오래 걸립니다(2코어 기준 에폭당 약 12분).
 - **오래된 CPU:** AVX2가 없는 CPU에서는 PyTorch 수학 라이브러리(MKL)가 검사 중 죽는 문제를 막는 설정이 자동으로 켜집니다(`containers/app/runtime/cpu-env.sh`). AVX2 이상 CPU에서는 아무것도 바꾸지 않습니다.
 - **종료:** `infra/local/down.sh` (데이터 유지) · `infra/local/down.sh --volumes` (처음 상태로)
 - 포트는 모두 `127.0.0.1`에만 열립니다. 가상머신에서 실행했다면 SSH 터널(`ssh -L 8080:127.0.0.1:8080 …`)로 접속합니다.
-- 데모 계정 · 비밀번호는 로컬 전용 값이며 [`infra/local/demo-config.yaml`](infra/local/demo-config.yaml)에 있습니다.
+- 데모 계정 · 비밀번호는 로컬 전용 값이며 [`infra/local/demo-config.yaml`](../infra/local/demo-config.yaml)에 있습니다.
 
 <br>
 
@@ -168,7 +168,7 @@ flowchart LR
 
 ### 1단계 · 이상 탐지 (PatchCore)
 
-<!-- 이상 탐지 구조 이미지는 모델 확정 후 추가: ![이상 탐지 모델 구조](docs/model_patchcore.png) -->
+<!-- 이상 탐지 구조 이미지는 모델 확정 후 추가: ![이상 탐지 모델 구조](model_patchcore.png) -->
 
 - **특징 추출:** 이 데이터에 맞게 파인튜닝한 Wide ResNet50-2(ImageNet V1 가중치)의 layer2 · layer3 출력을 합쳐, 이미지 한 장을 1536차원 패치 1,725개로 바꿉니다. 이웃 패치는 3×3 평균으로 묶습니다.
 - **학습:** 정상 이미지의 패치 30만 개 중 coreset(greedy k-center)으로 1만 개를 골라 메모리 뱅크로 저장합니다. 결함 이미지는 학습에 쓰지 않고, 임계값을 정하고 평가할 때만 씁니다.
@@ -211,7 +211,7 @@ PatchCore 적용 뒤 AP가 0.96~0.97에서 더 오르지 않아, 사전학습 �
 
 ### 2단계 · 결함 유형 분류 (U-Net)
 
-![결함 유형 분류 모델 구조](docs/model_unet.png)
+![결함 유형 분류 모델 구조](model_unet.webp)
 
 - **구조:** ImageNet 사전학습 ResNet34 인코더 + 디코더 5단계(skip 연결)로 픽셀마다 5개 클래스(배경 + 결함 4종)를 예측합니다.
 - **입력:** 32의 배수가 되도록 608 × 192로 패딩하고, 출력은 원래 크기로 잘라 씁니다.
@@ -315,7 +315,7 @@ PatchCore 적용 뒤 AP가 0.96~0.97에서 더 오르지 않아, 사전학습 �
 
 NHN Cloud VPC를 **Public · Private 서브넷**으로 나누고, 인스턴스 3대에 역할을 나눴습니다.
 
-![인프라 구성도](docs/architecture.png)
+![인프라 구성도](architecture.webp)
 
 | 구성 | 위치 | 역할 |
 |---|---|---|
@@ -375,11 +375,11 @@ flowchart LR
 | **작업자** | 검사, 재검토 라벨링, 내 검사 이력 조회, 작업자 대시보드 조회 |
 | **관리자** | 작업자 기능 + 작업자 계정 초대, 모든 검사 이력 조회, 작업자 · 관리자 대시보드 조회, 재학습 실행 |
 
-서비스 로그인 세션을 Nginx · FastAPI가 검증한 뒤 사용자 식별자를 Grafana 인증 헤더로 전달합니다. Grafana 내부 권한과 UI 역할 분기로 대시보드 접근을 구분합니다. 인증 · 주소 · 검증 범위는 [서비스 문서](infra/service/README.md), 검사 · 저장 계약은 [API 문서](serving/api/README.md), 화면 구조는 [웹 문서](serving/web/README.md)에 정리했습니다.
+서비스 로그인 세션을 Nginx · FastAPI가 검증한 뒤 사용자 식별자를 Grafana 인증 헤더로 전달합니다. Grafana 내부 권한과 UI 역할 분기로 대시보드 접근을 구분합니다. 인증 · 주소 · 검증 범위는 [서비스 문서](../infra/service/README.md), 검사 · 저장 계약은 [API 문서](../serving/api/README.md), 화면 구조는 [웹 문서](../serving/web/README.md)에 정리했습니다.
 
 > 운영 작업자 패널에는 폐기한 0.88 기준이 남아 있습니다. 패널 담당자와 집계 의미를 맞춘 뒤 정리할 후속 항목이며, 현재 패널 수치를 웹 재검토 대기 건수와 동일하다고 보장하지 않습니다.
 
-![사용 시나리오](docs/scenario.png)
+![사용 시나리오](scenario.webp)
 
 <br>
 
@@ -387,7 +387,7 @@ flowchart LR
 
 ## 🔄 CI/CD
 
-운영 당시에는 GitHub Actions + NHN 셀프 호스티드 러너로 빌드 · 배포했습니다. 지금은 Gitea webhook → Jenkins(buildah 에이전트) → zot으로 이미지 3개를 빌드 · push합니다(`Jenkinsfile`, 구성 방법은 [ci/README.md](ci/README.md)). 쿠버네티스 단계에서 Tekton → Argo CD로 옮길 예정입니다(릴리즈 1.0).
+운영 당시에는 GitHub Actions + NHN 셀프 호스티드 러너로 빌드 · 배포했습니다. 지금은 Gitea webhook → Jenkins(buildah 에이전트) → zot으로 이미지 3개를 빌드 · push합니다(`Jenkinsfile`, 구성 방법은 [ci/README.md](../ci/README.md)). 쿠버네티스 단계에서 Tekton → Argo CD로 옮길 예정입니다(릴리즈 1.0).
 
 <br>
 
@@ -475,7 +475,7 @@ python summary.py
 - [x] 검사 결과 DB 기반 성능 저하 감지 → Slack · 카카오톡 알림 (13개 규칙)
 - [x] 작업자 · 관리자 접근 구분, 재검토 최종 판정 · 유형 · 박스 DB 저장
 - [x] 검사 이미지 저장 · 작업자가 확정한 이미지로 재학습 (로컬 실행. 운영은 저장 비용 때문에 저장하지 않음)
-- [x] 노트북 한 대에서 실행하는 3계층 로컬 구성 (데이터셋 · 모델은 사내 Gitea LFS)
+- [x] 노트북 한 대에서 실행하는 3계층 로컬 구성 (데이터셋 · 모델은 GitHub Release)
 - [ ] 폐기한 0.88 기준의 Grafana 패널 · 변수 · iframe URL · 관련 알림 정리
 - [ ] 재검사 후 이전 재검토 대기 기록 처리 검증
 - [x] GPU 서버 재학습 (cron 주 1회 · 관리자 버튼) → MLflow 등록 → 자동 배포

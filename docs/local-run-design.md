@@ -92,7 +92,7 @@ Prometheus와 Grafana는 공식 이미지를 버전을 고정해 씁니다(`dock
 - DB 초기화 방식: 빈 데이터 폴더로 처음 뜰 때 `inference` DB를 만들고 스키마를 순서대로 적용
 - 실행할 때마다 검사 이력 DB를 지금 코드에 맞추기(`upgrade.sh` 방식): 이미 쓰던 DB에도 나중에 추가된 SQL(005)을 적용 → `infra/local/up.sh`
 - 실행 전 점검과 계층별 진행 표시(점 · 걸린 시간 · 실패하면 그 컨테이너의 마지막 로그, 단계별 로그 파일) → `infra/local/up.sh`
-- Grafana 작업자 대시보드(`worker-dashboard.json`)와, 관리자 탭에 `backend-flow.json`을 uid만 바꿔 쓰는 방식: 검사 화면의 모니터링 탭이 이 uid로 대시보드를 부름
+- 관리자 탭에 `backend-flow.json`을 uid만 바꿔 쓰는 방식: 검사 화면의 모니터링 탭이 이 uid로 대시보드를 부름
 - nginx resolver를 컨테이너 DNS 주소로 채우는 템플릿(Docker와 Podman 모두 동작)
 - 학습 코드 `config.py`의 `DATASET_ROOT` 덮어쓰기(이상 탐지 · 결함 분류): 팀 학습 코드를 거의 건드리지 않고 학습 폴더만 바꿀 수 있음
 
