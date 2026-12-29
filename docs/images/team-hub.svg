@@ -48,91 +48,37 @@
 <text x="1138.5" y="206" font-size="46" fill="#F4F7FC" font-weight="800" text-anchor="middle">39</text>
 <text x="1138.5" y="238" font-size="18.5" fill="#A3AFC4" font-weight="500" text-anchor="middle">작업한 날</text>
 <rect x="352" y="276" width="892" height="310" rx="14" fill="#121825" stroke="#283248"/>
-<text x="380" y="314" font-size="21" fill="#F4F7FC" font-weight="700" text-anchor="start">날짜별 커밋</text>
+<text x="380" y="314" font-size="21" fill="#F4F7FC" font-weight="700" text-anchor="start">주별 커밋 수</text>
 <text x="1216" y="314" font-size="18.5" fill="#A3AFC4" font-weight="500" text-anchor="end">총 415개</text>
-<text x="453.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">11/2</text>
-<rect x="424" y="358" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="424" y="385" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<rect x="424" y="412" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="424" y="439" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="424" y="466" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="424" y="493" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="424" y="520" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<text x="516.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">11/9</text>
-<rect x="487" y="358" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="487" y="385" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="487" y="412" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="487" y="439" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<rect x="487" y="466" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="487" y="493" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="487" y="520" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<text x="579.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">11/16</text>
-<rect x="550" y="358" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<rect x="550" y="385" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<rect x="550" y="412" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="550" y="439" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="550" y="466" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<rect x="550" y="493" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="550" y="520" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<text x="642.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">11/23</text>
-<rect x="613" y="358" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="613" y="385" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="613" y="412" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="613" y="439" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="613" y="466" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="613" y="493" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<rect x="613" y="520" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
-<text x="705.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">11/30</text>
-<rect x="676" y="358" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="676" y="385" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<rect x="676" y="412" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="676" y="439" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="676" y="466" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="676" y="493" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="676" y="520" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<text x="768.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">12/7</text>
-<rect x="739" y="358" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<rect x="739" y="385" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="739" y="412" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="739" y="439" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="739" y="466" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="739" y="493" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<rect x="739" y="520" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
-<text x="831.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">12/14</text>
-<rect x="802" y="358" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<rect x="802" y="385" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
-<rect x="802" y="412" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
-<rect x="802" y="439" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
-<rect x="802" y="466" width="58" height="22" rx="5" fill="#B9D0FF"></rect>
-<rect x="802" y="493" width="58" height="22" rx="5" fill="#23407F"></rect>
-<rect x="802" y="520" width="58" height="22" rx="5" fill="#2F5FC4"></rect>
-<text x="894.0" y="347" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="middle">12/21</text>
-<rect x="865" y="358" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
-<rect x="865" y="385" width="58" height="22" rx="5" fill="#B9D0FF"></rect>
-<rect x="865" y="412" width="58" height="22" rx="5" fill="#B9D0FF"></rect>
-<rect x="865" y="439" width="58" height="22" rx="5" fill="#5B8CFF"></rect>
-<rect x="865" y="466" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="865" y="493" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<rect x="865" y="520" width="58" height="22" rx="5" fill="#1B2436"></rect>
-<text x="408" y="375" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="end">월</text>
-<text x="408" y="429" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="end">수</text>
-<text x="408" y="483" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="end">금</text>
-<text x="408" y="537" font-size="15.5" fill="#A3AFC4" font-weight="400" text-anchor="end">일</text>
-<circle cx="956" cy="380" r="6" fill="#6E9BFF"/><path d="M956 390V432" stroke="#283248" stroke-width="2"/>
-<text x="974" y="386" font-size="18" fill="#F4F7FC" font-weight="700" text-anchor="start">11월 25일</text>
-<text x="974" y="410" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">1차 마무리</text>
-<circle cx="956" cy="442" r="6" fill="#6E9BFF"/><path d="M956 452V494" stroke="#283248" stroke-width="2"/>
-<text x="974" y="448" font-size="18" fill="#F4F7FC" font-weight="700" text-anchor="start">12월 18일</text>
-<text x="974" y="472" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">하루 43개로 최다</text>
-<circle cx="956" cy="504" r="6" fill="#6E9BFF"/>
-<text x="974" y="510" font-size="18" fill="#F4F7FC" font-weight="700" text-anchor="start">12월 24일</text>
-<text x="974" y="534" font-size="17" fill="#A3AFC4" font-weight="400" text-anchor="start">운영 환경에 반영</text>
-<text x="424" y="572" font-size="14.5" fill="#A3AFC4" font-weight="400" text-anchor="start">적음</text>
-<rect x="462" y="560" width="19" height="13" rx="3" fill="#23407F"/>
-<rect x="486" y="560" width="19" height="13" rx="3" fill="#2F5FC4"/>
-<rect x="510" y="560" width="19" height="13" rx="3" fill="#5B8CFF"/>
-<rect x="534" y="560" width="19" height="13" rx="3" fill="#B9D0FF"/>
-<text x="564" y="572" font-size="14.5" fill="#A3AFC4" font-weight="400" text-anchor="start">많음 · 자동 배포와 병합 커밋은 제외</text>
+<path d="M380 512H1216" stroke="#283248" stroke-width="2"/>
+<rect x="400" y="487" width="74" height="25" rx="7" fill="#6F87B5"/>
+<text x="437.5" y="477.2063492063492" font-size="22" fill="#F4F7FC" font-weight="700" text-anchor="middle">22</text>
+<text x="437.5" y="538" font-size="17" fill="#A3AFC4" font-weight="500" text-anchor="middle">11/2~8</text>
+<rect x="504" y="488" width="74" height="24" rx="7" fill="#6F87B5"/>
+<text x="540.5" y="478.3333333333333" font-size="22" fill="#F4F7FC" font-weight="700" text-anchor="middle">21</text>
+<text x="540.5" y="538" font-size="17" fill="#A3AFC4" font-weight="500" text-anchor="middle">11/9~15</text>
+<rect x="606" y="470" width="74" height="42" rx="7" fill="#6F87B5"/>
+<text x="643.5" y="460.3015873015873" font-size="22" fill="#F4F7FC" font-weight="700" text-anchor="middle">37</text>
+<text x="643.5" y="538" font-size="17" fill="#A3AFC4" font-weight="500" text-anchor="middle">11/16~22</text>
+<rect x="710" y="465" width="74" height="47" rx="7" fill="#6F87B5"/>
+<text x="746.5" y="454.6666666666667" font-size="22" fill="#F4F7FC" font-weight="700" text-anchor="middle">42</text>
+<text x="746.5" y="538" font-size="17" fill="#A3AFC4" font-weight="500" text-anchor="middle">11/23~29</text>
+<rect x="812" y="497" width="74" height="15" rx="7" fill="#6E9BFF"/>
+<text x="849.5" y="487.3492063492063" font-size="22" fill="#F4F7FC" font-weight="700" text-anchor="middle">13</text>
+<text x="849.5" y="538" font-size="17" fill="#A3AFC4" font-weight="500" text-anchor="middle">11/30~6</text>
+<rect x="916" y="473" width="74" height="39" rx="7" fill="#6E9BFF"/>
+<text x="952.5" y="462.55555555555554" font-size="22" fill="#F4F7FC" font-weight="700" text-anchor="middle">35</text>
+<text x="952.5" y="538" font-size="17" fill="#A3AFC4" font-weight="500" text-anchor="middle">12/7~13</text>
+<rect x="1018" y="370" width="74" height="142" rx="7" fill="#6E9BFF"/>
+<text x="1055.5" y="360.0" font-size="22" fill="#F4F7FC" font-weight="700" text-anchor="middle">126</text>
+<text x="1055.5" y="538" font-size="17" fill="#A3AFC4" font-weight="500" text-anchor="middle">12/14~20</text>
+<rect x="1122" y="378" width="74" height="134" rx="7" fill="#6E9BFF"/>
+<text x="1158.5" y="367.8888888888889" font-size="22" fill="#F4F7FC" font-weight="700" text-anchor="middle">119</text>
+<text x="1158.5" y="538" font-size="17" fill="#A3AFC4" font-weight="500" text-anchor="middle">12/21~27</text>
+<path d="M400 550H784" stroke="#9DB2D9" stroke-width="3" stroke-linecap="round"/>
+<text x="592.0" y="574" font-size="17.5" fill="#9DB2D9" font-weight="700" text-anchor="middle">1차 프로젝트</text>
+<path d="M812 550H1196" stroke="#6E9BFF" stroke-width="3" stroke-linecap="round"/>
+<text x="1004.0" y="574" font-size="17.5" fill="#6E9BFF" font-weight="700" text-anchor="middle">2차 프로젝트</text>
 <rect x="352" y="602" width="438.0" height="232" rx="14" fill="#121825" stroke="#283248"/>
 <text x="380" y="642" font-size="21" fill="#F4F7FC" font-weight="700" text-anchor="start">핵심 기술</text>
 <rect x="380" y="662" width="133" height="34" rx="17" fill="#5B8CFF" fill-opacity=".16" stroke="#5B8CFF" stroke-opacity=".6"/><circle cx="397" cy="679" r="4.5" fill="#5B8CFF"/>

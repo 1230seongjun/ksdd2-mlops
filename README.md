@@ -1,6 +1,4 @@
-<p align="center"><img src="https://capsule-render.vercel.app/api?type=waving&amp;color=0:1C2940,100:2459D3&amp;height=220&amp;text=%EB%B6%88%EB%9F%89%EC%A0%9C%EB%A1%9C&amp;fontColor=ffffff&amp;fontSize=62&amp;fontAlignY=34&amp;desc=ZeroDefect%20%7C%20%EA%B3%B5%EC%9E%A5%20%EC%95%88%EC%97%90%EC%84%9C%20%EB%8F%84%EB%8A%94%20%ED%91%9C%EB%A9%B4%20%EA%B2%B0%ED%95%A8%20%EA%B2%80%EC%82%AC%20%EC%8B%9C%EC%8A%A4%ED%85%9C&amp;descSize=18&amp;descAlignY=57&amp;animation=fadeIn" alt="불량제로 ZeroDefect. 공장 안에서 도는 표면 결함 검사 시스템" width="100%"></p>
-
-<p align="center"><img src="https://readme-typing-svg.demolab.com?font=Noto+Sans+KR&amp;weight=600&amp;size=22&amp;duration=2800&amp;pause=1400&amp;color=2459D3&amp;center=true&amp;vCenter=true&amp;width=720&amp;height=46&amp;lines=%EC%82%AC%EC%A7%84%EC%9D%B4+%EB%AA%B0%EB%A0%A4%EB%8F%84+%EB%9D%BC%EC%9D%B8%EC%9D%80+%EA%B8%B0%EB%8B%A4%EB%A6%AC%EC%A7%80+%EC%95%8A%EC%8A%B5%EB%8B%88%EB%8B%A4;%EC%83%88+%EB%AA%A8%EB%8D%B8%EC%9D%80+%EC%8B%9C%ED%97%98%EA%B3%BC+%EC%8A%B9%EC%9D%B8%EC%9D%84+%EA%B1%B0%EC%B3%90+%EB%B0%94%EA%BF%89%EB%8B%88%EB%8B%A4;%EC%84%9C%EB%B2%84+%ED%95%9C+%EB%8C%80%EA%B0%80+%EB%A9%88%EC%B6%B0%EB%8F%84+%EC%9B%B9+%EC%A0%91%EC%86%8D%EC%9D%80+%EC%9D%B4%EC%96%B4%EC%A7%91%EB%8B%88%EB%8B%A4;%EC%9B%90%EC%9D%B8%EC%9D%80+LLM%EC%97%90%EA%B2%8C+%EB%A7%90%EB%A1%9C+%EB%AC%BC%EC%96%B4%EB%B4%85%EB%8B%88%EB%8B%A4" alt="사진이 몰려도 라인은 기다리지 않습니다. 새 모델은 시험과 승인을 거쳐 바꿉니다. 서버 한 대가 멈춰도 웹 접속은 이어집니다. 원인은 LLM에게 말로 물어봅니다."></p>
+<img src="docs/images/banner.gif" alt="불량제로 ZeroDefect. 공장의 폐쇄망 안에서 제품 표면의 결함을 찾는 AI 검사 플랫폼. 마스코트가 벨트 위 제품을 검사해 정상과 불량을 가려낸다" width="100%">
 
 <p align="center">
   <img alt="마지막 커밋" src="https://img.shields.io/github/last-commit/team-zerodefect/zerodefect?style=flat-square&amp;color=2459D3">
@@ -8,13 +6,12 @@
   <img alt="방문 수" src="https://hits.sh/github.com/team-zerodefect/zerodefect.svg?style=flat-square&amp;label=visitors&amp;color=1E7F56">
 </p>
 
-<img src="docs/images/line.svg" alt="카메라 아래로 제품이 지나가면 정상과 불량을 가려내는 검사 라인" width="100%">
-
 <p align="center">
   <a href="#서비스"><img alt="서비스" src="https://img.shields.io/badge/%EC%84%9C%EB%B9%84%EC%8A%A4-1C2940?style=for-the-badge"></a>
   <a href="#구조도"><img alt="구조도" src="https://img.shields.io/badge/%EA%B5%AC%EC%A1%B0%EB%8F%84-1C2940?style=for-the-badge"></a>
   <a href="#직접-시험한-결과"><img alt="시험 결과" src="https://img.shields.io/badge/%EC%8B%9C%ED%97%98_%EA%B2%B0%EA%B3%BC-1C2940?style=for-the-badge"></a>
   <a href="#기술-스택"><img alt="기술 스택" src="https://img.shields.io/badge/%EA%B8%B0%EC%88%A0_%EC%8A%A4%ED%83%9D-1C2940?style=for-the-badge"></a>
+  <a href="#활용한-데이터와-모델"><img alt="데이터와 모델" src="https://img.shields.io/badge/%EB%8D%B0%EC%9D%B4%ED%84%B0%EC%99%80_%EB%AA%A8%EB%8D%B8-1C2940?style=for-the-badge"></a>
   <a href="#팀"><img alt="팀" src="https://img.shields.io/badge/%ED%8C%80-1C2940?style=for-the-badge"></a>
   <a href="#실행하기"><img alt="실행하기" src="https://img.shields.io/badge/%EC%8B%A4%ED%96%89%ED%95%98%EA%B8%B0-1C2940?style=for-the-badge"></a>
   <a href="docs/phase2.md"><img alt="자세한 문서" src="https://img.shields.io/badge/%EC%9E%90%EC%84%B8%ED%95%9C_%EB%AC%B8%EC%84%9C-2459D3?style=for-the-badge"></a>
@@ -86,6 +83,43 @@
 
 <p align="center">각 기술을 고른 이유는 <a href="docs/phase2.md#기술을-고른-이유">기술 선택</a>에 정리했습니다.</p>
 
+## 활용한 데이터와 모델
+
+<table>
+<tr>
+<th width="230">이름</th>
+<th width="530">어디에 썼나</th>
+<th width="250">라이선스 · 출처</th>
+</tr>
+<tr>
+<td width="230"><b><a href="https://www.vicos.si/resources/kolektorsdd2/">KolektorSDD2</a></b></td>
+<td width="530">제품 표면 사진 데이터셋. 원본은 정상 2,979장, 결함 356장입니다. 가운데를 184×597로 자르고 검수해 정상 2,978장, 결함 279장을 썼습니다.</td>
+<td width="250"><b>CC BY-NC-SA 4.0</b><br>비상업 용도만 가능, 출처 표기, 같은 라이선스로 공유<br>Kolektor Group · ViCoS Lab</td>
+</tr>
+<tr>
+<td width="230"><b>PatchCore<br>+ Wide ResNet50-2</b></td>
+<td width="530">1단계 검사. 정상 사진만 배워서 다른 점이 있으면 불량으로 판정합니다.</td>
+<td width="250">CVPR 2022 논문을 직접 구현<br>torchvision 사전학습 가중치</td>
+</tr>
+<tr>
+<td width="230"><b>U-Net<br>+ ResNet34</b></td>
+<td width="530">2단계 검사. 불량의 위치와 색 유형 4가지를 구분합니다.</td>
+<td width="250"><a href="https://github.com/qubvel-org/segmentation_models.pytorch">segmentation_models.pytorch</a><br>MIT</td>
+</tr>
+<tr>
+<td width="230"><b><a href="https://huggingface.co/Qwen/Qwen2.5-14B-Instruct">Qwen2.5-14B-Instruct</a></b></td>
+<td width="530">분석 LLM. 지금 상황과 원인을 말로 설명합니다. 4비트로 줄인 파일을 사내 GPU에서 돌립니다.</td>
+<td width="250">Apache 2.0</td>
+</tr>
+<tr>
+<td width="230"><b><a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a></b></td>
+<td width="530">위 LLM을 인터넷 없이 실행합니다.</td>
+<td width="250">MIT</td>
+</tr>
+</table>
+
+데이터셋 논문 인용과 라벨 검수 과정, 모델 성능은 [1차 README](docs/phase1-README.md)에 있습니다. 이 저장소에는 데이터셋 사진을 넣지 않았습니다.
+
 ## 팀
 
 <img src="docs/images/team-hub.svg" alt="불량제로 팀 대시보드. 팀원 5명의 역할, 날짜별 커밋 415개, 핵심 기술, 사용한 언어, 만든 서비스 6가지" width="100%">
@@ -121,7 +155,5 @@ Podman 4.9 이상, git-lfs, 디스크 15GB, 메모리 4GB(재학습은 8GB)가 �
 <a href="docs/phase1-README.md"><img src="docs/images/doc-phase1.svg" alt="1차 README" width="32%"></a>
 <a href="docs/local-run-design.md"><img src="docs/images/doc-local.svg" alt="로컬 실행 설계" width="32%"></a>
 </p>
-
-<sub>데이터: <a href="https://www.vicos.si/resources/kolektorsdd2/">KolektorSDD2</a> (CC BY-NC-SA 4.0, 비상업 용도). NHN Cloud AI 팩토리 MLOps 부트캠프 팀 프로젝트.</sub>
 
 <img src="https://capsule-render.vercel.app/api?type=waving&amp;color=0:1C2940,100:2459D3&amp;height=110&amp;section=footer" alt="" width="100%">
